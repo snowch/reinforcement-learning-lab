@@ -126,8 +126,15 @@ test('Stop terminates a real nonterminating Python loop and a fresh worker recov
 
 test('large actual stdout is bounded; narrow source and output do not force page overflow',async({page},testInfo)=>{
  test.setTimeout(240_000);await open(page);
- const output=await exec(page,'print("X" * 35000)\n');
- expect(output).toContain('XXXX');expect(output).toMatch(/omit|truncat|limit/i);
+ // Reserve exactly three bytes after a long ASCII prefix, then print a
+ // four-byte Unicode character. The worker must stop before that character,
+ // not substitute U+FFFD (whose three bytes would fit the remaining budget).
+ const marker='\n[Output limit reached; remaining output omitted.]\n';
+ const prefixLength=30*1024-Buffer.byteLength(marker,'utf8')-3;
+ const boundarySource=`print('a' * ${prefixLength} + '😀' + 'Z' * 10)\n`;
+ const output=await exec(page,boundarySource);
+ expect(output).toBe('a'.repeat(prefixLength)+marker);
+ expect(output).not.toContain('\ufffd');
  expect(Buffer.byteLength(output,'utf8')).toBeLessThanOrEqual(30*1024);
  const a=await runArchive(page);expect(a).toMatchObject({stopReason:'complete',executionStarted:true,output,outputLimitReached:true});
  // A real exception after already capped multibyte stdout must not append
