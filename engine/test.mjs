@@ -454,6 +454,56 @@ test('worker protocol: actual WASM messages, stale generation, errors and repeat
     worker.postMessage({ type: 'repeat', runId: 12, environment: 'bandit-study-v1', seed: 16, horizon: 2,
       mode: 'manual', trials: 2 });
     assert.match((await waitFor(matching(12, 'error'))).message, /automatic policy/);
+    worker.postMessage({ type: 'init', runId: 13, environment: 'context-study-v1', seed: 16, horizon: 2,
+      mode: 'manual', epsilon: 0.2 });
+    const contextualReady = await waitFor(matching(13, 'ready'));
+    assert.equal(contextualReady.observation.context, 1);
+    assert.equal(contextualReady.observation.steps, 0);
+    assert.deepEqual(contextualReady.observation.contextCounts, [[0, 0], [0, 0]]);
+    assert.ok(!('oracle' in contextualReady.observation));
+    worker.postMessage({ type: 'step', runId: 13, action: 0 });
+    const contextTrace = await waitFor(matching(13, 'trace'));
+    assert.equal(contextTrace.transition.observation.context, 1);
+    assert.equal(contextTrace.transition.nextObservation.context, 0);
+    assert.equal(contextTrace.transition.info.oracle.context, 1);
+    assert.deepEqual(contextTrace.transition.nextObservation.contextCounts, [[0, 0], [1, 0]]);
+    worker.postMessage({ type: 'step', runId: 13, action: 1 });
+    const contextFinal = await waitFor(m => m.type === 'trace' && m.runId === 13 && m.transition.step === 2);
+    assert.equal(contextFinal.transition.nextObservation.context, null);
+    assert.equal(contextFinal.transition.truncated, true);
+    worker.postMessage({ type: 'evaluateContext', runId: 14, mode: 'contextual-epsilon', trainSeed: 16,
+      trainHorizon: 40, epsilon: 0.2, evalSeed: 1, evalHorizon: 40, trials: 4 });
+    worker.postMessage({ type: 'pauseEvaluation', runId: 14 });
+    const evalPaused = await waitFor(matching(14, 'evaluationPaused'));
+    assert.equal(evalPaused.completed, 0);
+    const evalReady = await waitFor(matching(14, 'evaluationReady'));
+    assert.deepEqual(evalReady.training.contextCounts, [[4, 19], [16, 1]]);
+    assert.deepEqual(evalReady.training.contextRewardSums, [[1, 16], [15, 0]]);
+    assert.deepEqual(evalReady.policyActions, [1, 0]);
+    await wait(90);
+    assert.equal(history.filter(matching(14, 'evaluationProgress')).length, 0);
+    worker.postMessage({ type: 'resumeEvaluation', runId: 14 });
+    await waitFor(matching(14, 'evaluationResumed'));
+    const evalComplete = await waitFor(matching(14, 'evaluationComplete'));
+    assert.deepEqual(evalComplete.training, evalReady.training);
+    assert.deepEqual(evalComplete.holdoutSeeds, evalReady.holdoutSeeds);
+    assert.deepEqual(evalComplete.rows.map(row => row.totalReward), [27, 31, 36, 26]);
+    assert.deepEqual(evalComplete.rows.map(row => row.regret), [0, 0, 0, 0]);
+    worker.postMessage({ type: 'evaluateContext', runId: 15, mode: 'contextual-epsilon', trainSeed: 1364076727,
+      trainHorizon: 40, epsilon: 0.2, evalSeed: 1, evalHorizon: 40, trials: 4 });
+    assert.match((await waitFor(matching(15, 'error'))).message, /overlaps the training seed/);
+    worker.postMessage({ type: 'evaluateContext', runId: 16, mode: 'uniform', trainSeed: 16,
+      trainHorizon: 40, epsilon: 0.2, evalSeed: 1, evalHorizon: 4, trials: 2 });
+    const baselineReady = await waitFor(matching(16, 'evaluationReady'));
+    assert.equal(baselineReady.training, null);
+    assert.equal(baselineReady.policyActions, null);
+    const baselineComplete = await waitFor(matching(16, 'evaluationComplete'));
+    assert.equal(baselineComplete.training, null);
+    assert.ok(baselineComplete.rows.every(r => r.steps === 4));
+    worker.postMessage({ type: 'repeat', runId: 17, environment: 'context-study-v1', mode: 'pooled-epsilon',
+      seed: 1, horizon: 40, trials: 4, epsilon: 0.2 });
+    const contextRepeat = await waitFor(matching(17, 'repeatComplete'));
+    assert.deepEqual(contextRepeat.rows.map(r => [r.totalReward, r.regret]), [[18,11.5],[25,12],[22,13],[16,10]]);
     worker.postMessage({ type: 'repeat', runId: 7, environment: 'delivery-v1', seed: 1, horizon: 4, mode: 'random', trials: 100 });
     await waitFor(matching(7, 'repeatProgress'));
     worker.postMessage({ type: 'pauseRepeat', runId: 7 });
@@ -474,7 +524,7 @@ test('worker protocol: actual WASM messages, stale generation, errors and repeat
 // Chapter 3 bandit fixtures. Use standard Math.log/sqrt independently of
 // the freestanding C numerical routines, and hand-calculated seeded outcomes.
 const banditReasons = ['', 'manual', 'fixed', 'uniform', 'greedy', 'epsilon-explore',
-  'epsilon-exploit', 'optimistic-unseen', 'optimistic-greedy', 'ucb-unseen', 'ucb-score'];
+  'epsilon-exploit', 'optimistic-unseen', 'optimistic-greedy', 'ucb-unseen', 'ucb-score', 'cold-start'];
 const nullablePair = getter => [getter(0), getter(1)].map(v => v < 0 ? null : v);
 function banditObservation(w) {
   const o = { ...observe(w), terminated: !!w.rl_terminated(), sampleSD: nullablePair(w.rl_bandit_sd),
@@ -737,4 +787,274 @@ test('invalid bandit modes, schedule, epsilon and action reject atomically', () 
   assert.equal(w.rl_reset(1, 8), 0); // Legacy reset after a bandit run is exact.
   assert.equal(w.rl_step(1, 0), 0);
   assert.deepEqual(observe(w), wasmRun(1, 8, 1)[1]);
+});
+
+// Chapter 4 context fixtures independently derived from the specified third
+// random stream and crossing conditional rates. No unchosen outcome is stored.
+const matrixOf = getter => [[getter(0, 0), getter(0, 1)], [getter(1, 0), getter(1, 1)]];
+const nullableMatrixOf = getter => matrixOf(getter).map(row => row.map(x => x < 0 ? null : x));
+function contextObserve(w, previousContext = null) {
+  const o = banditObservation(w);
+  const current = w.rl_context_current();
+  o.context = current < 0 ? null : current;
+  o.contextCounts = matrixOf(w.rl_context_count);
+  o.contextMeans = nullableMatrixOf(w.rl_context_mean);
+  o.contextSD = nullableMatrixOf(w.rl_context_sd);
+  if (o.info) {
+    delete o.info.oracle.regime;
+    o.info.oracle.context = previousContext;
+    o.info.selectionScope = ['none', 'pooled', 'context'][w.rl_context_scope()];
+  }
+  return o;
+}
+function contextRun(seed, horizon, mode, epsilon = 0.2, actions = '') {
+  const w = instance();
+  assert.equal(w.rl_reset_context(seed, horizon, epsilon), 0);
+  const trace = [contextObserve(w)];
+  while (!w.rl_truncated()) {
+    if (mode === 0 && w.rl_steps() >= actions.length) break;
+    const c = w.rl_context_current();
+    assert.equal(w.rl_step(mode, mode === 0 ? Number(actions[w.rl_steps()]) : 0), 0);
+    trace.push(contextObserve(w, c));
+  }
+  if (w.rl_truncated()) {
+    assert.equal(w.rl_step(mode, 0), 3);
+    assert.deepEqual(contextObserve(w, trace.at(-2).context), trace.at(-1));
+  }
+  return trace;
+}
+function nativeContext(seed, horizon, mode, epsilon = 0.2, actions = '') {
+  return execFileSync(native, ['--context', seed, horizon, mode, epsilon, actions].map(String),
+    { encoding: 'utf8' }).trim().split('\n').map(JSON.parse);
+}
+const matrixTotal = matrix => matrix.flat().reduce((sum, value) => sum + value, 0);
+
+test('context is prepared before action; only actual selected cell updates, pooled counts are exact', () => {
+  const trace = contextRun(16, 8, 0, 0.2, '01011001');
+  assert.equal(trace[0].context, 1);
+  assert.equal(trace[0].steps, 0);
+  assert.deepEqual(trace[0].contextCounts, [[0, 0], [0, 0]]);
+  assert.deepEqual(trace[0].contextMeans, [[null, null], [null, null]]);
+  assert.deepEqual(trace[0].contextSD, [[null, null], [null, null]]);
+  assert.equal(trace[0].info, undefined);
+  assert.deepEqual(trace.map(o => o.context), [1, 0, 1, 1, 0, 0, 1, 1, null]);
+  assert.deepEqual(trace.slice(1).map(o => o.lastReward), [1, 1, 1, 0, 1, 0, 1, 0]);
+  assert.deepEqual(trace.at(-1).contextCounts, [[1, 2], [3, 2]]);
+  assert.deepEqual(trace.at(-1).contextMeans, [[0, 1], [1, 0]]);
+  assert.deepEqual(trace.at(-1).contextSD, [[null, 0], [0, 0]]);
+  assert.deepEqual(trace.at(-1).means, [0.75, 0.5]);
+  assert.equal(trace.at(-1).totalReward, 5);
+  assert.equal(trace.at(-1).info.oracle.cumulativeRegret, 1.5);
+  assert.deepEqual(trace.at(-1).actionMask, [false, false]);
+
+  let regret = 0;
+  for (let i = 1; i < trace.length; i++) {
+    const before = trace[i - 1], after = trace[i];
+    const context = before.context, action = after.action;
+    const rates = context === 0 ? [0.25, 0.75] : [0.75, 0.25];
+    assert.deepEqual(after.info.oracle.probabilities, rates);
+    assert.equal(after.info.oracle.context, context);
+    regret += 0.75 - rates[action];
+    assert.equal(after.info.oracle.cumulativeRegret, regret);
+    assert.equal(after.info.selectionScope, 'none');
+    for (let c = 0; c < 2; c++) for (let a = 0; a < 2; a++) {
+      const selected = c === context && a === action;
+      assert.equal(after.contextCounts[c][a], before.contextCounts[c][a] + Number(selected));
+      if (!selected) assert.equal(after.contextMeans[c][a], before.contextMeans[c][a]);
+      else {
+        const n = after.contextCounts[c][a];
+        const oldMean = before.contextMeans[c][a] ?? 0;
+        assert.ok(Math.abs(after.contextMeans[c][a] - (oldMean + (after.lastReward - oldMean) / n)) < 1e-12);
+      }
+    }
+    assert.equal(matrixTotal(after.contextCounts), i);
+    for (let a = 0; a < 2; a++) {
+      assert.equal(after.counts[a], after.contextCounts[0][a] + after.contextCounts[1][a]);
+      const sums = after.contextMeans.map((row, c) => (row[a] ?? 0) * after.contextCounts[c][a]);
+      if (after.counts[a]) assert.ok(Math.abs(after.means[a] - (sums[0] + sums[1]) / after.counts[a]) < 1e-12);
+    }
+  }
+});
+test('context and reward draws match across policies, with independent policy scope decisions', () => {
+  const pooled = contextRun(16, 8, 10);
+  const contextual = contextRun(16, 8, 11);
+  assert.deepEqual(pooled.slice(1).map(o => o.action), [0, 1, 0, 0, 1, 0, 1, 0]);
+  assert.deepEqual(pooled.slice(1).map(o => o.lastReward), [1, 1, 1, 1, 1, 0, 0, 1]);
+  assert.equal(pooled.at(-1).totalReward, 6);
+  assert.deepEqual(contextual.slice(1).map(o => o.action), [0, 0, 1, 0, 1, 1, 0, 0]);
+  assert.deepEqual(contextual.slice(1).map(o => o.lastReward), [1, 0, 0, 1, 1, 0, 1, 1]);
+  assert.equal(contextual.at(-1).totalReward, 5);
+  for (const mode of [1, 5, 10, 11]) {
+    const trace = contextRun(16, 40, mode);
+    assert.deepEqual(trace.map(o => o.context), contextRun(16, 40, 1).map(o => o.context));
+    const manual = contextRun(16, 40, 0, 0.2, trace.slice(1).map(o => o.action).join(''));
+    assert.deepEqual(manual.slice(1).map(o => o.lastReward), trace.slice(1).map(o => o.lastReward));
+  }
+  // Actual scopes inspect different observations, even if both raw matrices
+  // are retained for descriptive comparisons.
+  assert.equal(pooled[2].info.selectionScope, 'pooled');
+  assert.deepEqual(pooled[2].info.selectionEstimates, [1, null]);
+  assert.equal(contextual[2].info.selectionScope, 'context');
+  assert.deepEqual(contextual[2].info.selectionEstimates, [null, null]);
+  assert.equal(contextual[2].action, 0);
+});
+test('same cold-start rule within each estimate scope; epsilon endpoints after both arms observed', () => {
+  const uniform = contextRun(16, 30, 5);
+  for (const mode of [10, 11]) for (const epsilon of [0, 1]) {
+    const trace = contextRun(16, 30, mode, epsilon);
+    for (let i = 1; i < trace.length; i++) {
+      const before = trace[i - 1], after = trace[i], scope = mode === 10 ? 'pooled' : 'context';
+      const counts = mode === 10 ? before.counts : before.contextCounts[before.context];
+      const means = mode === 10 ? before.means : before.contextMeans[before.context];
+      assert.equal(after.info.selectionScope, scope);
+      assert.deepEqual(after.info.selectionEstimates, means); // actual observed means, null if unseen
+      if (counts.includes(0)) {
+        assert.equal(after.action, counts.indexOf(0));
+        assert.equal(after.info.decisionReason, 'cold-start');
+        assert.deepEqual(after.info.selectionScores, [null, null]);
+      } else if (epsilon === 0) {
+        assert.equal(after.info.decisionReason, 'epsilon-exploit');
+        assert.equal(after.action, means[1] > means[0] ? 1 : 0);
+      } else {
+        assert.equal(after.info.decisionReason, 'epsilon-explore');
+        assert.equal(after.action, uniform[i].action);
+      }
+    }
+  }
+});
+test('context native/WASM trace parity and input errors leave prepared context/RNG unchanged', () => {
+  for (const seed of [0, 16, 42, 0xffffffff]) for (const horizon of [1, 8, 40, 100]) {
+    for (const [mode, epsilon] of [[0, 0.2], [1, 0.2], [5, 0.2], [10, 0], [10, 0.2], [10, 1], [11, 0], [11, 0.2], [11, 1]]) {
+      const actions = '01'.repeat(50).slice(0, horizon);
+      assert.deepEqual(contextRun(seed, horizon, mode, epsilon, actions), nativeContext(seed, horizon, mode, epsilon, actions));
+    }
+  }
+  const w = instance();
+  assert.equal(w.rl_reset_context(16, 8, 0.2), 0);
+  const before = contextObserve(w);
+  for (let i = 0; i < 50; i++) assert.deepEqual(contextObserve(w), before);
+  assert.equal(w.rl_step(0, 2), 2);
+  for (const mode of [2, 3, 4, 6, 7, 8, 9, 12]) assert.equal(w.rl_step(mode, 0), 1);
+  assert.equal(w.rl_reset_context(16, 0, 0.2), 1);
+  assert.equal(w.rl_reset_context(16, 101, 0.2), 1);
+  assert.equal(w.rl_reset_context(16, 8, NaN), 1);
+  assert.equal(w.rl_reset_context(16, 8, 1.1), 1);
+  assert.deepEqual(contextObserve(w), before);
+  assert.equal(w.rl_step(11, 0), 0);
+  assert.deepEqual(contextObserve(w, before.context), contextRun(16, 8, 11)[1]);
+});
+function contextTrialRow(w, seed) {
+  return { seed, totalReward: w.rl_total_reward(), steps: w.rl_steps(),
+    terminated: !!w.rl_terminated(), truncated: !!w.rl_truncated(), regret: w.rl_bandit_regret_half() / 2,
+    counts: [w.rl_count(0), w.rl_count(1)], contextCounts: matrixOf(w.rl_context_count),
+    contextRewardSums: matrixOf(w.rl_context_sum) };
+}
+function contextSummary(w, rows) {
+  loadValues(w, rows.map(r => r.totalReward)); assert.equal(w.rl_summarize(rows.length), 0);
+  const summary = { n: rows.length, mean: w.rl_summary_mean(), min: w.rl_summary_min(), max: w.rl_summary_max() };
+  loadValues(w, rows.map(r => r.regret * 2)); assert.equal(w.rl_summarize(rows.length), 0);
+  summary.regret = { mean: w.rl_summary_mean() / 2, min: w.rl_summary_min() / 2, max: w.rl_summary_max() / 2 };
+  return summary;
+}
+function repeatContext(base, horizon, mode, epsilon, trials) {
+  const w = instance(), rows = [];
+  for (let i = 0; i < trials; i++) {
+    const seed = w.rl_repeat_seed(base, i) >>> 0;
+    assert.equal(w.rl_repeat_context(seed, horizon, mode, epsilon), 0);
+    rows.push(contextTrialRow(w, seed));
+  }
+  return { rows, summary: contextSummary(w, rows) };
+}
+test('context online repeat matched budget/rates, independent outcomes and native/WASM summaries', () => {
+  const fixtures = [
+    [1, [[18, 9], [26, 11.5], [25, 10.5], [17, 10]]],
+    [5, [[18, 11], [22, 10.5], [22, 12.5], [15, 10]]],
+    [10, [[18, 11.5], [25, 12], [22, 13], [16, 10]]],
+    [11, [[24, 3], [29, 4.5], [31, 4.5], [22, 4.5]]]
+  ];
+  for (const [mode, outcomes] of fixtures) {
+    const result = repeatContext(1, 40, mode, 0.2, 4);
+    assert.deepEqual(result.rows.map(r => r.seed), [1364076727, 2527132011, 314344336, 2535364964]);
+    assert.deepEqual(result.rows.map(r => [r.totalReward, r.regret]), outcomes);
+    assert.deepEqual(result.rows.map(r => r.contextCounts.map(row => row[0] + row[1])), [[18, 22], [23, 17], [21, 19], [20, 20]]);
+    assert.ok(result.rows.every(r => r.steps === 40 && matrixTotal(r.contextCounts) === 40 &&
+      matrixTotal(r.contextRewardSums) === r.totalReward && r.truncated && !r.terminated));
+    const lines = execFileSync(native, ['--repeat-context', '1', '40', String(mode), '0.2', '4'],
+      { encoding: 'utf8' }).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(result, { rows: lines.slice(0, -1), summary: lines.at(-1) });
+  }
+  const max = repeatContext(0xffffffff, 100, 11, 0.2, 100);
+  assert.equal(max.rows.length, 100);
+  assert.ok(max.rows.every(r => r.steps === 100 && r.regret >= 0 && r.regret <= 50));
+});
+
+function evaluateContext(trainSeed, trainHorizon, mode, epsilon, evalBase, evalHorizon, trials) {
+  const w = instance();
+  assert.equal(w.rl_context_fit(trainSeed, trainHorizon, mode, epsilon), 0);
+  const policyActions = mode === 5 ? null : [w.rl_context_fit_action(0), w.rl_context_fit_action(1)];
+  const training = mode === 1 || mode === 5 ? null : { seed: trainSeed, steps: w.rl_steps(),
+    totalReward: w.rl_total_reward(), regret: w.rl_bandit_regret_half() / 2,
+    contextCounts: matrixOf(w.rl_context_fit_count), contextRewardSums: matrixOf(w.rl_context_fit_sum), policyActions };
+  const holdoutSeeds = Array.from({ length: trials }, (_, i) => w.rl_repeat_seed(evalBase, i) >>> 0);
+  const rows = [];
+  for (const seed of holdoutSeeds) {
+    assert.equal(w.rl_context_eval_trial(seed, evalHorizon), 0);
+    rows.push(contextTrialRow(w, seed));
+    // Neither active evaluation observations nor statistics may change the fitted data.
+    assert.deepEqual([w.rl_context_fit_action(0), w.rl_context_fit_action(1)], policyActions ?? [-1, -1]);
+    assert.deepEqual(matrixOf(w.rl_context_fit_count), training?.contextCounts ?? [[0, 0], [0, 0]]);
+    assert.deepEqual(matrixOf(w.rl_context_fit_sum), training?.contextRewardSums ?? [[0, 0], [0, 0]]);
+  }
+  return { training, policyActions, holdoutSeeds, rows, summary: contextSummary(w, rows) };
+}
+test('frozen context evaluation uses immutable fitted policy on held-out seeds, not online updates', () => {
+  const contextual = evaluateContext(16, 40, 11, 0.2, 1, 40, 4);
+  const pooled = evaluateContext(16, 40, 10, 0.2, 1, 40, 4);
+  assert.deepEqual(contextual.training.contextCounts, [[4, 19], [16, 1]]);
+  assert.deepEqual(contextual.training.contextRewardSums, [[1, 16], [15, 0]]);
+  assert.deepEqual(contextual.policyActions, [1, 0]);
+  assert.deepEqual(contextual.rows.map(r => r.totalReward), [27, 31, 36, 26]);
+  assert.deepEqual(contextual.rows.map(r => r.regret), [0, 0, 0, 0]);
+  assert.ok(contextual.rows.every(r => r.contextCounts[0][0] === 0 && r.contextCounts[1][1] === 0));
+  assert.deepEqual(pooled.training.contextCounts, [[14, 9], [12, 5]]);
+  assert.deepEqual(pooled.training.contextRewardSums, [[2, 8], [11, 0]]);
+  assert.deepEqual(pooled.policyActions, [1, 1]);
+  assert.deepEqual(pooled.rows.map(r => r.totalReward), [19, 21, 24, 14]);
+  assert.deepEqual(pooled.rows.map(r => r.regret), [11, 8.5, 9.5, 10]);
+  assert.ok(pooled.rows.every(r => r.counts[0] === 0));
+  for (const mode of [1, 5, 10, 11]) {
+    const result = evaluateContext(16, 40, mode, 0.2, 1, 40, 4);
+    assert.deepEqual(result.holdoutSeeds, contextual.holdoutSeeds);
+    assert.ok(result.rows.every(r => r.steps === 40));
+    if (mode === 1 || mode === 5) assert.equal(result.training, null);
+    assert.deepEqual(result.rows.map(r => r.contextCounts.map(row => row[0] + row[1])), [[18, 22], [23, 17], [21, 19], [20, 20]]);
+    const lines = execFileSync(native, ['--evaluate-context', '16', '40', String(mode), '0.2', '1', '40', '4'],
+      { encoding: 'utf8' }).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(result, { ...lines[0], rows: lines.slice(1, -1), summary: lines.at(-1) });
+  }
+});
+test('frozen evaluation baseline has no training; unseen fallback, overlap and reset boundaries', () => {
+  const w = instance();
+  assert.equal(w.rl_context_eval_trial(1, 10), 1); // not fitted
+  assert.equal(w.rl_context_fit(16, 1, 11, 1), 0); // only Practised/Recall visited, New unknown
+  assert.deepEqual(matrixOf(w.rl_context_fit_count), [[0, 0], [1, 0]]);
+  assert.deepEqual([w.rl_context_fit_action(0), w.rl_context_fit_action(1)], [0, 0]);
+  assert.equal(w.rl_context_eval_trial(16, 10), 1); // seed overlap
+  assert.equal(w.rl_context_eval_trial(1, 101), 1);
+  assert.equal(w.rl_context_eval_trial(1, 10), 0);
+  assert.deepEqual([w.rl_count(0), w.rl_count(1)], [10, 0]); // no forced exploration after fitting
+  assert.equal(w.rl_reset_context(16, 8, 0.2), 0);
+  assert.equal(w.rl_context_eval_trial(1, 10), 1); // normal reset invalidates fit
+  assert.equal(w.rl_context_fit(16, 40, 1, 0.2), 0);
+  assert.equal(w.rl_steps(), 0);
+  assert.deepEqual(matrixOf(w.rl_context_fit_count), [[0, 0], [0, 0]]);
+  assert.deepEqual([w.rl_context_fit_action(0), w.rl_context_fit_action(1)], [0, 0]);
+  assert.equal(w.rl_context_fit(16, 40, 5, 0.2), 0);
+  assert.equal(w.rl_steps(), 0);
+  assert.deepEqual([w.rl_context_fit_action(0), w.rl_context_fit_action(1)], [-1, -1]);
+  assert.equal(w.rl_context_eval_trial(1, 8), 0);
+  assert.deepEqual([w.rl_count(0), w.rl_count(1)], contextRun(1, 8, 5).at(-1).counts);
+  // The generated holdout list, not just the base seed, must be checked.
+  assert.throws(() => execFileSync(native, ['--evaluate-context', '1364076727', '40', '11', '0.2', '1', '40', '4']));
+  assert.throws(() => execFileSync(native, ['--evaluate-context', '1', '40', '11', '0.2', '1', '40', '4']));
 });

@@ -12,7 +12,10 @@ const exports = [
   'repeat_trial', 'summarize', 'summary_mean', 'summary_min', 'summary_max',
   'reset_bandit', 'repeat_bandit', 'bandit_reason', 'bandit_estimate', 'bandit_bonus',
   'bandit_score', 'bandit_sd', 'bandit_ucb_score', 'bandit_changed', 'bandit_probability',
-  'bandit_regret_half', 'bandit_increment_half', 'bandit_first20_count', 'bandit_first20_reward'
+  'bandit_regret_half', 'bandit_increment_half', 'bandit_first20_count', 'bandit_first20_reward',
+  'reset_context', 'repeat_context', 'context_current', 'context_scope',
+  'context_count', 'context_sum', 'context_mean', 'context_sd', 'context_fit',
+  'context_eval_trial', 'context_fit_count', 'context_fit_sum', 'context_fit_action'
 ].map(name => '--export=rl_' + name);
 
 // Freestanding, zero imports, explicitly bounded one-page linear memory.

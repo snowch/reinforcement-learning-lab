@@ -52,6 +52,9 @@ Other native examples:
 /tmp/rl-study --bandit 3 16 8 9 0 0.2 ''
 /tmp/rl-study --repeat-bandit 4 1 40 9 1 0.2 4
 /tmp/rl-study --ucb 35 9 99
+/tmp/rl-study --context 16 8 0 0.2 '01011001'
+/tmp/rl-study --repeat-context 1 40 11 0.2 4
+/tmp/rl-study --evaluate-context 16 40 11 0.2 1 40 4
 ```
 
 For `--bandit`, arguments are ENV SEED HORIZON MODE DRIFT EPSILON ACTIONS;
@@ -65,6 +68,18 @@ accepts COUNT SUCCESSES COMPLETED and returns the same C score calculation
 used in the policy. Replay preserves actual zero/negative reward fields,
 and bandit observations mark an unobserved mean and unavailable score as
 JSON null.
+
+For `--context`, arguments are SEED HORIZON MODE EPSILON ACTIONS.
+For `--repeat-context`, use BASE_SEED HORIZON MODE EPSILON TRIALS.
+For `--evaluate-context`, use TRAIN_SEED TRAIN_HORIZON MODE EPSILON
+EVAL_BASE EVAL_HORIZON TRIALS. Context modes are 0 Manual, 1 Fixed,
+5 Uniform, 10 Pooled epsilon-greedy, 11 Contextual epsilon-greedy.
+Context replay includes the prepared observation before any action and
+one subsequent snapshot per actual decision; final context is null.
+Evaluation outputs a separate training/fitted-policy record, followed by
+raw held-out evaluation rows and the summary. The baseline modes produce
+a null training snapshot. These commands reproduce the synthetic models,
+not any real personal study records.
 
 ## Study model contract (study-v1)
 
@@ -388,6 +403,133 @@ Device Fixed action 0 over 40 choices has regret 0 in stationary mode and
 reward/regret pairs [(23,6),(28,5.5),(29,3.5),(23,4.5)]. Independent
 native/WASM and browser checks verify actual results against fixtures.
 
+## Contextual study bandit (context-study-v1, Chapter 4)
+
+The observation before a choice includes a context: New topic (0) or
+Practised topic (1). The two approved synthetic actions are Recall from
+cue (0) and Explain example (1). Each opportunity produces binary success
+feedback for only the selected action. The crossing model assumptions are:
+
+| Context | Recall | Explain |
+| --- | ---: | ---: |
+| New topic | 0.25 | 0.75 |
+| Practised topic | 0.75 | 0.25 |
+
+These are invented teaching numbers, not measured estimates of human
+learning. Both actions are allowed for each of the 1–100 available
+opportunities. The context and reward distribution of a later opportunity
+are unaffected by earlier actions: this is a contextual bandit, not
+sequential state-control. A uniform ideal context mix has mathematical
+fixed-action expected reward 0.5 per decision; the context-aware oracle
+would have expected reward 0.75. Neither is a guarantee for a finite run.
+
+### Preparation, streams and scoped estimates
+
+The context stream is initialized as
+`contextState = fmix32(seed XOR 0x7e95761e)`, using the same unsigned
++weyl/mix draw as the new bandits. Its high bit selects the next context.
+Reset prepares the first context with **no executed decision**. The engine
+draws one context for every available choice, prepares the next after each
+nonfinal decision, and reports no current context (null) at cutoff.
+Rendering/snapshot reads do not consume draws. The separate reward and
+policy stream domains and fixed draw schedule match Chapter 3. For a
+given seed, context sequences match across policies; context and reward
+draw order never depends on policy choices. This is a reproducible model
+with separately seeded streams, not proof of statistical independence.
+
+The actual selected context/action cell alone receives one observation.
+The engine retains the 2×2 count and success matrix even for context-blind
+policies, as descriptive statistics from the same actual events. Pooled
+action counts/sums equal the aggregate across both contexts; they are not
+additional observations. Means are null for unobserved cells, sample SD
+null for fewer than two observations, otherwise the binary sample-SD
+formula described above.
+
+Manual chooses the learner's selected action, Fixed always chooses Recall
+(action 0), Uniform chooses based on the policy's uniform draw.
+Pooled epsilon-greedy has **one** action-estimate pair, computed from
+the pooled counts/sums. Its pure selector is never passed the current
+context. Contextual epsilon-greedy instead receives the current context's
+observed count/sum pair. Both adaptive modes use the same initialization
+rule in their respective scopes: choose the lowest-index unseen action
+first. Until both actions have a real observation in that scope, the
+decision reason is cold-start and no computed selection scores are claimed.
+After initialization, the usual epsilon branch chooses uniformly over
+the two actions with probability epsilon, otherwise the larger observed
+mean (tie action 0). Epsilon=0 still enforces the initial unseen visits,
+and epsilon=1 becomes uniform only after initialization. Contextual
+learning may need more initial observations because it estimates more
+cells, so neither adaptive rule is guaranteed to win a short run.
+
+The trace identifies the selection scope (none, pooled or context),
+actual pre-action estimates, reason, context before action, chosen reward,
+and resulting matrix; the current context in the next observation is the
+one for the **next** choice, not the completed choice. The teaching oracle
+separately records current-context probabilities, regret increment and
+cumulative expected opportunity loss. The policy never receives rates,
+future contexts or unchosen outcomes. No oracle or regret is computed
+for real personal study records.
+
+### Online repeats versus frozen held-out evaluation
+
+Online repeats reset the policy and learn throughout each trial, as in
+Chapter 3. The same base seed, horizon and trial count create matched seed
+lists across modes. Raw rows include context/action counts and observed
+success sums, total reward and oracle-based expected regret. WASM computes
+means and ranges across raw outcome rows; they are descriptive samples, not
+uncertainty intervals or proof of generalisation.
+
+The separate frozen evaluation operation is different:
+
+1. For either adaptive method, train **one** online run using the declared
+   training seed and horizon with the configured epsilon. Copy its actual
+   fitted counts and sums into a separate snapshot in the WASM core.
+2. Derive the greedy action map from that frozen training data (for pooled,
+   one action for both contexts; for contextual, one per context). Use
+   selection estimate 0 for an unknown cell and break ties with action 0,
+   explicitly a fallback decision, not observed feedback.
+3. Generate the held-out seeds via the existing mixed seed list. Reject
+   evaluation base equal to training seed or any actual held-out seed equal
+   to the training seed. Select the list before fitting/evaluation. The
+   held-out seeds are new scenarios in the **same model**, not proof on a
+   new task distribution.
+4. Evaluate on these seeds with equal evaluation horizon for each compared
+   policy. No exploration or cold-start visits during this evaluation.
+   Policy selection uses only the frozen action map; active counters and
+   matrix describe actual evaluation feedback but do not alter the fitted
+   snapshot or choices.
+5. Fixed and Uniform are untrained baselines: no training decisions,
+   reported training snapshot null. Fixed map is [0,0]; Uniform has no
+   deterministic map. Keep declared training setup shared for comparison,
+   but do not imply baselines received fitting data.
+
+The worker sends the training snapshot/map, exact configuration and held-out
+seed list before starting evaluation; raw trial rows and summaries retain
+their distinct evidence origin. Pause occurs between trials; cancellation
+terminates the evaluation worker. One training run (at most 100 decisions)
+plus at most 100 held-out trials of at most 100 decisions are allowed.
+
+Independent fixture (not a record of actual human activity): seed 16,
+manual eight actions [0,1,0,1,1,0,0,1] encounter contexts
+[1,0,1,1,0,0,1,1] and rewards [1,1,1,0,1,0,1,0]. Count matrix
+[[1,2],[3,2]], success matrix [[0,2],[3,0]], total 5, expected regret 1.5.
+For training seed 16, horizon 40, epsilon 0.2, contextual training yields
+counts [[4,19],[16,1]], sums [[1,16],[15,0]], fitted map [1,0]. In four
+held-out 40-decision trials (base seed 1), expected fixture reward totals
+are [27,31,36,26] with zero expected regret. Pooled training counts
+[[14,9],[12,5]], sums [[2,8],[11,0]], map [1,1], expected fixture
+evaluation rewards [19,21,24,14]. These illustrate a specific constructed
+model and seed setup, not a guaranteed policy ranking for personal study.
+
+### Real personal tool boundary
+
+The optional personal study tool records voluntary choices and feedback
+locally, using its own versioned record store and descriptive numeric
+calculations in the browser. Its user-entered names, dates and feedback
+do not enter the synthetic worker or its WASM experiments. Do not
+interpret its summaries as comparable with synthetic model rates,
+expected regret, or held-out causal evidence.
+
 ## Supported editable language (study-v1 only)
 
 The expression is the **complete learner program** for a policy decision.
@@ -428,15 +570,17 @@ edit and replay, all five study policy modes across seeds including 0 and
 and conservation, discounted return/precision, repeated raw trials and
 summary, bandit sample averages/SD, epsilon boundaries, optimistic
 initialization and UCB score accuracy, exact drift boundary and oracle
-regret, bandit repeat raw outcomes and matched seed budgets, native/WASM
-parity, invalid input and atomic error recovery, RNG stream separation
-and memory/import bounds. A separate Node-thread protocol
+regret, bandit repeat raw outcomes and matched seed budgets, contextual
+selected-cell/pooled invariants, scope-specific cold start and epsilon
+endpoints, true prepared contexts, frozen held-out maps and unchanged fitted
+state, overlap rejection, native/WASM parity, invalid input and atomic error
+recovery, RNG stream separation and memory/import bounds. A separate Node-thread protocol
 test exercises the production worker's actual WASM loading and outputs,
 stale run IDs, sparse input rejection, pause/resume and host termination;
 browser QA separately verifies browser controls and browser asset loading.
 Independent reviewers calculate expected fixtures separately.
 
-The Chapter 3 x86-64 Linux build produced 8,809 bytes of WASM (3,868 bytes
+The Chapter 4 x86-64 Linux build produced 11,443 bytes of WASM (4,782 bytes
 when gzipped with `gzip -9c`); toolchain and browser application sizes are
 not included. Native/WASM traces match exact integer fields and observed
 means on the tested fixtures, and returns using the same C evaluation order.
