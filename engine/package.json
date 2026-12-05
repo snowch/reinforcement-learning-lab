@@ -1,0 +1,12 @@
+{
+  "name": "rl-lab-engine-build",
+  "private": true,
+  "devDependencies": {
+    "@oven/zig-linux-x64": "0.12.0-dev.1286"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node --test test.mjs",
+    "pretest": "npm run build"
+  }
+}

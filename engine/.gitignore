@@ -1,0 +1,5 @@
+/node_modules/
+/engine.wasm
+/engine.wasm.o
+/zig-cache/
+/.zig-cache/
