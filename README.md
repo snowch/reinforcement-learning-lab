@@ -6,7 +6,7 @@ An original browser-based course exploring decisions, feedback and learning from
 
 ## Development
 
-The early release is a focused study-decision simulation, not an assessment of human learning or the completed course. Its core transitions execute locally in WebAssembly. The editable numeric policy language is deliberately bounded; it is not a general-purpose programming language.
+The early course covers study decisions, a tiny delivery route and two-slot battery scheduling, cumulative and discounted returns, and repeated-seed descriptive comparisons. These are original synthetic models, not measurements of human learning or physical devices. Core transitions and numerical experiments execute locally in WebAssembly. The study lab includes a deliberately bounded numeric policy language, not a general-purpose programming language.
 
 Linux x86-64, Node 24.22.3 and a native C compiler (for parity tests):
 
