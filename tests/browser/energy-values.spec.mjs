@@ -200,7 +200,7 @@ async function planArchive(p){
  expect(a).toMatchObject({schemaVersion:1,kind:'rl-lab-planning',backend:'WebAssembly',engineVersion:'energy-mdp-v1'});
  return a;
 }
-function planTraces(a){const traces=a.traces??a.trace;expect(Array.isArray(traces)).toBe(true);return traces;}
+function planTraces(a){expect(Array.isArray(a.traces)).toBe(true);return a.traces;}
 function checkPlanTrace(trace,before,backup,after,p,gamma){
  numeric(trace.beforeValues,before);numeric(trace.backupValues,backup);numeric(trace.afterValues,after);
  const expected=qTable(backup,p,gamma);numeric(trace.qValues,expected);
@@ -232,14 +232,14 @@ async function learningStep(p,decisions){
  await button(p,'Learning step').click();await expect(panel(p,'learn-decisions')).toHaveText(String(decisions));
 }
 async function learningRun(p){
- await button(p,'Run learning').click();await expect(panel(p,'learn-status')).toContainText(/^.*(?:complete|finished).*$/i,{timeout:35_000});
+ await button(p,'Run learning').click();await expect(panel(p,'learn-status')).toContainText(/^Complete —/i,{timeout:35_000});
 }
 async function learningArchive(p){
  const a=await download(p,'Export learning');
  expect(a).toMatchObject({schemaVersion:1,kind:'rl-lab-learning',backend:'WebAssembly',engineVersion:'energy-mdp-v1'});
  return a;
 }
-function learningTraces(a){const traces=a.traces??a.trace;expect(Array.isArray(traces)).toBe(true);return traces;}
+function learningTraces(a){expect(Array.isArray(a.traces)).toBe(true);return a.traces;}
 function checkLearningSnapshot(actual,oracle){
  numeric(actual.values,oracle.values);expect(actual.valueCounts).toEqual(oracle.counts);
  expect(actual).toMatchObject({completed:oracle.complete,truncated:oracle.truncated,decisions:oracle.decisions,episodesFinished:oracle.complete+oracle.truncated});
@@ -257,7 +257,14 @@ test('tiny energy model has actual probability rows, capacity, depletion and cut
  await expect(panel(page,'plan-model')).toContainText(/Harvest/i);
  // The starting model has the stated nonterminal transition distribution.
  await planStep(page,1);
- const plan=planTraces(await planArchive(page))[0];
+ const prepared=await planArchive(page);
+ expect(prepared.model[0]).toMatchObject({state:0,actionMask:[false,false],actions:[]});
+ for(const s of [1,2])for(const a of [0,1]){
+  const modelRow=prepared.model[s].actions.find(x=>x.action===a);
+  expect(modelRow.outcomes.reduce((n,x)=>n+x.probability,0)).toBe(1);
+  for(const term of outcomes(s,a,.5))expect(modelRow.outcomes).toContainEqual({nextState:term.next,probability:term.probability,reward:term.reward});
+ }
+ const plan=planTraces(prepared)[0];
  checkPlanTrace(plan,[0,0,0],[0,0,0],[0,2,2],.5,.5);
  const one=energyEpisode({seed:9,horizon:8,choose:()=>0}).slice(0,1);
  await mainSteps(page,[0],one);
@@ -298,11 +305,15 @@ test('Bellman action backups use known probabilities and fixed evaluated continu
   checkPlanTrace(trace,[0,0,0],values,values,p,.5);
   expect(trace.qValues[1][0]).toBeCloseTo(p===.5?.75:1.5,9);
   expect(trace.qValues[1][1]).toBe(2);
+  await expand(page,'plan-backup-panel');await expect(panel(page,'plan-backups')).toBeVisible();
   await expect(panel(page,'plan-backups')).toContainText(/Harvest/i);
  }
  await planSettings(page,{algorithm:'policy-iteration',gamma:0,initial:[1,1]});await planStep(page,1);
  const zero=planTraces(await planArchive(page))[0];
  checkPlanTrace(zero,[0,0,0],[0,2,2],[0,2,2],1,0);
+ await panel(page,'plan-gamma').fill('1');await button(page,'Reset planning').click();await button(page,'Prepare planning').click();
+ await expect(panel(page,'plan-status')).toContainText(/Error:.*0.95/i);
+ await expect(button(page,'Plan step')).toBeDisabled();
 });
 
 test('synchronous value iteration visibly reduces residual; changing discount alters optimal policy',async({page},testInfo)=>{
@@ -401,7 +412,7 @@ async function controlEvaluation(p,{policy='learned',trainSeed=9,trainEpisodes=4
  }
  await panel(p,'control-eval-start').selectOption(String(evalStart));
  await button(p,'Run control evaluation').click();
- await expect(panel(p,'control-eval-status')).toContainText(/^.*evaluation complete/i,{timeout:35_000});
+ await expect(panel(p,'control-eval-status')).toContainText(/^Comparison complete —/i,{timeout:35_000});
  await expect(panel(p,'control-eval-results').locator('tbody tr')).toHaveCount(evalEpisodes);
  const archive=await download(p,'Export control evaluation');
  const trained=control({base:trainSeed,episodes:trainEpisodes,horizon:trainHorizon,gamma,epsilon});
