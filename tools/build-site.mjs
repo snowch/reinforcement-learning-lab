@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sequentialToolsBody } from './sequential-tools-page.mjs';
 import { personalStudyBody, personalStudyAssets } from './personal-study-page.mjs';
-import { environments, defaultEnvironment, getEnvironment, modeLabel, comparisonModes, defaultBanditParams, validBanditParams, defaultEnergyParams, validEnergyParams } from '../web/environments.mjs';
+import { environments, defaultEnvironment, getEnvironment, modeLabel, comparisonModes, defaultBanditParams, validBanditParams, defaultEnergyParams, validEnergyParams, defaultDetourParams, defaultRoomParams, validDetourParams, validRoomParams } from '../web/environments.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dist');
 const get = async (file) => JSON.parse(await readFile(path.join(root, file), 'utf8'));
@@ -14,21 +14,30 @@ const check = (condition, message) => { if (!condition) throw new Error(message)
 const nonempty = x => typeof x === 'string' && x.trim().length > 0;
 const strArray = x => Array.isArray(x) && x.length > 0 && x.every(nonempty);
 const slug = x => typeof x === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x);
-const allowedTools = ['returns','comparison','evaluation','planning','learning','prediction-comparison','control-evaluation'];
+const allowedTools = ['returns','comparison','evaluation','planning','learning','prediction-comparison','control-evaluation','tabular','tabular-fixture','tabular-evaluation'];
 function validatePreset(p, id) {
   check(p && Number.isInteger(p.seed) && p.seed>=0 && p.seed<=4294967295, `${id}: invalid seed`);
   const env=getEnvironment(p.environment);
+  check(env && validDetourParams(p,env)&&validRoomParams(p,env),`${id}: invalid detour or room parameters`);
   check(env && validEnergyParams(p,env), `${id}: invalid energy model parameters`);
   check(env && validBanditParams(p,env), `${id}: invalid bandit parameters`);
   check(env && env.modes.includes(p.mode), `${id}: invalid mode`);
   check((p.source===undefined && p.mode!=='code') || nonempty(p.source) && p.source.length<=256, `${id}: invalid source`);
   check(p.horizon===undefined || Number.isInteger(p.horizon) && p.horizon>=1 && p.horizon<=100, `${id}: invalid horizon`);
+  check(!p.tools?.some(tool=>['tabular','tabular-fixture','tabular-evaluation'].includes(tool))||env.detour,`${id}: tabular tools require detour-route-v1`);
+  check(!p.tools?.some(tool=>['tabular-fixture','tabular-evaluation'].includes(tool))||p.tools.includes('tabular'),`${id}: tabular fixture/eval require tabular settings`);
   check(!p.tools?.includes('prediction-comparison')||p.tools.includes('learning'),`${id}: prediction comparison requires learning settings`);
   check(!p.tools?.some(tool=>['planning','learning','prediction-comparison','control-evaluation'].includes(tool))||env.energy,`${id}: sequential tools require energy-mdp-v1`);
   check(!p.tools?.includes('evaluation')||env.context, `${id}: frozen evaluation requires context-study-v1`);
   check(p.tools===undefined || Array.isArray(p.tools) && p.tools.every(tool=>allowedTools.includes(tool)), `${id}: invalid tools`);
   const unit=(value,max)=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=max;
   const budget=value=>Number.isInteger(value)&&value>=1&&value<=100;
+  if(p.tabular!==undefined){
+    const config=p.tabular;
+    check(config&&typeof config==='object'&&['sarsa','q-learning'].includes(config.algorithm)&&Number.isInteger(config.seed)&&config.seed>=0&&config.seed<=4294967295&&
+      budget(config.episodes)&&budget(config.horizon)&&unit(config.gamma,1)&&unit(config.alpha,1)&&unit(config.epsilon,1)&&
+      (config.draft===undefined||['starter','exercise','reference'].includes(config.draft)),`${id}: invalid tabular preset`);
+  }
   if(p.planning!==undefined){
     const config=p.planning;
     check(config&&typeof config==='object'&&['value-iteration','policy-iteration'].includes(config.algorithm)&&unit(config.gamma,.95)&&
@@ -108,7 +117,7 @@ const option = (value,label)=>`<option value="${h(value)}">${h(label)}</option>`
 function workbench(id,preset,base) {
   const env=getEnvironment(preset.environment);
   const playground=id==='playground';
-  const initial={environment:defaultEnvironment,horizon:env.horizon,source:'steps % 2',...(env.bandit?defaultBanditParams:{}),...(env.energy?defaultEnergyParams:{}),...preset};
+  const initial={environment:defaultEnvironment,horizon:env.horizon,source:'steps % 2',...(env.bandit?defaultBanditParams:{}),...(env.energy?defaultEnergyParams:{}),...(env.detour?defaultDetourParams:{}),...(env.room?defaultRoomParams:{}),...preset};
   const toolVisible=tool=>playground || initial.tools?.includes(tool);
   return `<section class="workbench" id="experiment" data-lab-id="${h(id)}" data-environment="${h(initial.environment)}" data-bandit="${Boolean(env.bandit)}" data-preset="${h(JSON.stringify(initial))}" aria-labelledby="workbench-heading">
     <div class="workbench-title"><span class="eyebrow">Interactive experiment</span><h2 id="workbench-heading">${h(env.title)}</h2>
@@ -119,11 +128,20 @@ function workbench(id,preset,base) {
         <div class="field"><label for="seed">Seed</label><input id="seed" type="number" inputmode="numeric" min="0" max="4294967295" step="1" value="${initial.seed}"></div>
         <div class="field"><label for="horizon">Decisions</label><input id="horizon" type="number" inputmode="numeric" min="1" max="100" step="1" value="${initial.horizon}"></div>
         <div class="field"><label for="mode">Mode</label><select id="mode">${env.modes.map(mode=>option(mode,modeLabel(mode,env))).join('')}</select></div>
+        <div class="field" id="cross-probability-field" hidden><label for="cross-probability">Crossing probability</label><select id="cross-probability">${[0,.25,.5,.75,1].map(value=>option(value,String(value))).join('')}</select></div>
+        <div class="field room-field" hidden><label for="initial-moisture">Initial moisture</label><select id="initial-moisture">${[0,1,2,3].map(value=>option(value,String(value))).join('')}</select></div>
+        <div class="field room-field" hidden><label for="initial-energy">Initial energy</label><select id="initial-energy">${[0,1,2,3].map(value=>option(value,String(value))).join('')}</select></div>
+        <div class="field room-field" hidden><label for="observation-mode">Observation mode</label><select id="observation-mode">${option('full','Full moisture')}${option('coarse','Coarse presence')}</select></div>
+        <div class="field room-field" hidden><label for="reward-mode">Reward mode</label><select id="reward-mode">${option('proxy','Dry-count proxy')}${option('sparse','Sparse final')}${option('dense','Dense in-band')}${option('shaped','Potential-shaped sparse')}</select></div>
+        <div class="field room-field" hidden><label class="mask-checkbox"><input type="checkbox" id="moisture-guard">Moisture guard</label><p class="hint">Prevents further drying at low moisture independently of the reward.</p></div>
+        <div class="field" id="room-penalty-field" hidden><label for="room-penalty">Penalty per low step</label><input type="number" id="room-penalty" min="0" max="2" step="any" value="0"></div>
+        <div class="field" id="shaping-gamma-field" hidden><label for="shaping-gamma">Shaping discount (gamma)</label><input type="number" id="shaping-gamma" min="0" max="1" step="any" value="1"></div>
         <div class="field" id="energy-start-field" hidden><label for="energy-start">Starting energy</label><select id="energy-start">${option(1,'1 (available)')}${option(2,'2 (full)')}</select></div>
         <div class="field" id="harvest-probability-field" hidden><label for="harvest-probability">Harvest probability</label><select id="harvest-probability">${[0,.25,.5,.75,1].map(value=>option(value,String(value))).join('')}</select></div>
         <div class="field" id="schedule-field" hidden><label for="schedule">Reward schedule</label><select id="schedule">${option('stationary','Stationary')}${option('drift','Drift after 20 decisions')}</select></div>
         <div class="field" id="epsilon-field" hidden><label for="epsilon">Epsilon</label><input id="epsilon" type="number" inputmode="decimal" min="0" max="1" step="any" value="${initial.epsilon??0.2}"></div>
         <div class="field context-observation" id="context-observation" hidden><span class="hint">Current context</span><strong id="current-context">Prepare experiment to observe the first context.</strong></div>
+        <div class="field context-observation" id="mask-observation-field" hidden><span class="hint">Current observation</span><strong id="prepared-state">Prepare experiment to observe the model.</strong><p class="hint">Allowed actions: <span id="allowed-actions">—</span></p><p class="hint" id="mask-help"></p></div>
         <div class="field" id="action-field"><label for="action">Action</label><select id="action">${env.actions.map((action,i)=>option(i,action)).join('')}</select></div>
       </div>
       <p class="hint" id="mode-help"></p>
@@ -164,11 +182,16 @@ function workbench(id,preset,base) {
       </details>
       <details id="bandit-oracle"><summary>Teaching oracle</summary><p>The model's true success rates are available here to help you evaluate the policy. They are not supplied to the choosing algorithm and do not reveal unchosen sampled outcomes.</p><dl id="oracle-values"><dt>Latest decision</dt><dd>No decision yet.</dd></dl></details>
     </div>
+    <section id="room-outcomes" hidden aria-labelledby="room-outcome-heading"><h3 id="room-outcome-heading">Independent outcome measures</h3><p class="hint">These actual model outcomes are teaching evidence, not additional observations supplied to a coarse-observation policy. The target band is 1–2 abstract tokens.</p>
+      <div class="metrics comparison-metrics" role="group" aria-label="Room outcome measures"><div><span>Steps in target band</span><strong id="room-band-steps">—</strong></div><div><span>Energy used</span><strong id="room-energy-used">—</strong></div><div><span>Low violations</span><strong id="room-low-violations">—</strong></div></div>
+      <details id="room-breakdown-panel"><summary>Reward breakdown</summary><dl id="room-reward-breakdown"><dt>Latest reward</dt><dd>No decision yet.</dd></dl></details>
+      <details id="room-oracle-panel"><summary>Teaching oracle</summary><p>True moisture is separate from the coarse observation. The policy does not receive this teaching information.</p><dl id="room-oracle"><dt>Latest transition</dt><dd>No decision yet.</dd></dl></details>
+    </section>
     <h3>Decision timeline</h3>
     <p class="hint table-hint" id="timeline-hint">Scroll the table sideways if columns are out of view.</p>
     <div class="table-wrap" id="timeline-wrap" tabindex="0" role="region" aria-label="Scrollable decision timeline">
       <table id="timeline"><caption>Executed decisions, in order.</caption>
-      <thead><tr><th scope="col">Decision</th><th scope="col">Action</th><th scope="col">Reward</th><th scope="col">Total reward</th><th scope="col">Source</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State before</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State after</th><th class="bandit-column" scope="col" hidden>Decision reason</th><th class="bandit-column" scope="col" hidden>Regret increment (oracle)</th><th class="bandit-column model-period-column" scope="col" hidden>Model period (oracle)</th><th class="context-column" scope="col" hidden>Context before</th><th class="context-column" scope="col" hidden>Next context</th></tr></thead>
+      <thead><tr><th scope="col">Decision</th><th scope="col">Action</th><th scope="col">Reward</th><th scope="col">Total reward</th><th scope="col">Source</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State before</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State after</th><th class="bandit-column" scope="col" hidden>Decision reason</th><th class="bandit-column" scope="col" hidden>Regret increment (oracle)</th><th class="bandit-column model-period-column" scope="col" hidden>Model period (oracle)</th><th class="context-column" scope="col" hidden>Context before</th><th class="context-column" scope="col" hidden>Next context</th><th class="room-column" scope="col" hidden>In target band (oracle)</th><th class="room-column" scope="col" hidden>Low violation (oracle)</th><th class="mask-column" scope="col" hidden>Allowed before</th><th class="mask-column" scope="col" hidden>Allowed after</th></tr></thead>
       <tbody></tbody></table>
     </div>
     <details id="detail-inspection"><summary>Inspect the last transition</summary><p>Compare the observed values before and after one action. Terminated means a natural environment end; truncated means the selected decision limit stopped the run before a natural end. If both would coincide, termination takes priority.</p><dl id="inspector"><dt>Last transition</dt><dd>No decision yet.</dd></dl></details>
@@ -287,7 +310,7 @@ await page('using-the-workbench',chrome('Using the workbench','../',`<div class=
 for(const name of ['styles.css','workbench.mjs','worker.mjs','favicon.svg','environments.mjs','sequential-tools.mjs','lesson-note.mjs',...personalStudyAssets]) await copyFile(path.join(root,'web',name),path.join(out,'assets',name));
 await copyFile(path.join(root,'engine/engine.wasm'),path.join(out,'assets/engine.wasm'));
 await mkdir(path.join(out,'source'),{recursive:true});
-const sourceFiles=['study.c','study.h','bandit.c','bandit.h','mdp.c','mdp.h','native.c','README.md','build.mjs','test.mjs','test-worker-host.mjs','package.json','package-lock.json'];
+const sourceFiles=['study.c','study.h','bandit.c','bandit.h','mdp.c','mdp.h','control.c','control.h','native.c','README.md','build.mjs','test.mjs','test-worker-host.mjs','package.json','package-lock.json'];
 for (const name of sourceFiles) await copyFile(path.join(root,'engine',name),path.join(out,'source',name));
 for(const name of personalStudyAssets)await copyFile(path.join(root,'web',name),path.join(out,'source',name));
 await copyFile(path.join(root,'tools/personal-study-page.mjs'),path.join(out,'source/personal-study-page.mjs'));

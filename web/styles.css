@@ -64,3 +64,18 @@ details{border-top:1px solid var(--line);margin-top:1rem;padding:.75rem 0;overfl
 #learn-inspector,#learn-oracle-values,#control-eval-training{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.5rem}
 #learn-inspector dd,#learn-oracle-values dd,#control-eval-training dd{overflow-wrap:anywhere}
 @media(max-width:32rem){#planning-panel .metrics strong,#learning-panel .metrics strong,#prediction-panel .metrics strong,#control-eval-panel .metrics strong{font-size:1.27rem;overflow-wrap:anywhere}}
+.mask-checkbox{display:flex;gap:.5rem;align-items:center}
+.mask-checkbox input{width:1.15rem;height:1.15rem;min-height:0;margin:0;flex:none}
+#room-oracle,#room-reward-breakdown,#tab-inspector,#tab-update,#fixture-inputs,#tab-eval-training{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.5rem}
+#room-oracle dd,#room-reward-breakdown dd,#tab-inspector dd,#tab-update dd,#fixture-inputs dd,#tab-eval-training dd{overflow-wrap:anywhere}
+#tab-source{font-family:ui-monospace,monospace}
+#tab-source[readonly]{background:var(--soft)}
+#tab-q-table,#tab-eval-q-table,#tab-curve,#tab-eval-curve,#tab-eval-history{min-width:38rem}
+#tab-curve-chart{width:min(100%,40rem);display:block;min-height:7rem;background:var(--surface);border:1px solid var(--line);border-radius:.45rem}
+.tab-curve-axis{stroke:var(--muted);stroke-width:1}
+.tab-curve-line{fill:none;stroke:var(--accent);stroke-width:2.5;stroke-linejoin:round}
+.tab-curve-point{fill:var(--accent)}
+.tab-curve-label{font:10px system-ui;fill:var(--ink)}
+.workbench[data-environment="moisture-tokens-v1"] #timeline{min-width:44rem}
+#tab-trace{min-width:50rem}
+.workbench[data-environment="detour-route-v1"] #timeline,.workbench[data-environment="moisture-tokens-v1"] #timeline{min-width:53rem}

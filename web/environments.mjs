@@ -33,6 +33,25 @@ export const environments = Object.freeze({
     evidence:'synthetic context and feedback, not measured learning.',
     bandit:true, context:true, stateFields:[],
   },
+  'detour-route-v1': {
+    title:'Stochastic delivery detour',label:'Stochastic delivery detour',
+    description:'A fictional delivery route with a stochastic crossing and a sheltered alternative. The allowed actions depend on your current position. Rewards are model points, not physical travel advice.',
+    actions:['Forward','Detour'],modes:['manual','fixed','random','fixed-detour'],horizon:3,
+    rewardHint:'Effort costs points; arriving at Goal earns four net points.',
+    evidence:'synthetic route outcomes, not measured travel advice.',detour:true,prepare:true,
+    routePlaces:['Depot','Junction','Sheltered detour','Goal'],
+    stateFields:[{key:'position',name:'position',format:value=>`${value} (${['Depot','Junction','Sheltered detour','Goal'][value]})`}],
+    info:(info,action)=>info?.crossed===false?'Crossing failed; reached sheltered detour.':info?.crossed===true?'Crossing succeeded.':action===1?'Took the sheltered detour.':'Moved forward.',
+  },
+  'moisture-tokens-v1': {
+    title:'Toy room moisture tokens',label:'Toy room moisture tokens',
+    description:'An invented four-opportunity room model with moisture and energy tokens. This is not relative humidity, a building-control model, health advice or real device actuation.',
+    actions:['Dry','Wait'],modes:['manual','aggressive','threshold','wait','random'],horizon:4,
+    rewardHint:'Reward depends on the selected objective; inspect independent outcome measures.',
+    evidence:'abstract room tokens, not measured humidity or physical control.',room:true,prepare:true,
+    stateFields:[{key:'moisture',name:'moisture',format:value=>`${value} tokens`},{key:'present',name:'moisture present',format:value=>value?'Yes':'No'},
+      {key:'energy',name:'energy',format:value=>`${value} tokens`},{key:'time',name:'opportunity',format:value=>String(value)}],
+  },
   'energy-mdp-v1': {
     title:'Small energy service', label:'Small energy service',
     description:'A fictional two-unit energy store serves a task or attempts to harvest energy. Level zero is terminal. The model abstracts success and idle energy loss, not physical charging or equipment control.',
@@ -64,13 +83,17 @@ export const environments = Object.freeze({
 export const getEnvironment = id => { const key=id ?? defaultEnvironment; return typeof key==='string' && Object.hasOwn(environments,key)?environments[key]:undefined; };
 export const environmentOf = config => config?.environment ?? defaultEnvironment;
 export function modeLabel(mode, env) {
-  return {manual:'Manual — choose each action',fixed:`Fixed — always ${env.actions[env.fixedAction??0]}`,random:'Random','harvest-serve':'Harvest-serve',uniform:'Uniform',greedy:'Greedy',epsilon:'Epsilon-greedy','pooled-epsilon':'Context-blind epsilon-greedy','contextual-epsilon':'Contextual epsilon-greedy',optimistic:'Optimistic',ucb:'UCB',learner:'Learner',code:'Code — expression'}[mode];
+  return {manual:'Manual — choose each action',fixed:`Fixed — always ${env.actions[env.fixedAction??0]}`,random:'Random','fixed-detour':'Fixed detour',aggressive:'Aggressive (dry whenever permitted)',threshold:'Threshold (dry above band)',wait:'Wait','harvest-serve':'Harvest-serve',uniform:'Uniform',greedy:'Greedy',epsilon:'Epsilon-greedy','pooled-epsilon':'Context-blind epsilon-greedy','contextual-epsilon':'Contextual epsilon-greedy',optimistic:'Optimistic',ucb:'UCB',learner:'Learner',code:'Code — expression'}[mode];
 }
 export function modeDescription(mode, env) {
   return {
     manual:`Choose ${env.actions[0]} or ${env.actions[1]}. Step makes one decision; Run repeats your selected action until the run ends.`,
     fixed:`The rule always chooses ${env.actions[env.fixedAction??0]}, regardless of earlier feedback.`,
     random:'The engine chooses an action at random.',
+    'fixed-detour':'At Depot choose Detour; otherwise move Forward when allowed.',
+    aggressive:'Requests Dry whenever the model permits it; otherwise Wait.',
+    threshold:'Using the full moisture observation, request Dry only above the target band and when allowed; otherwise Wait.',
+    wait:'Always chooses Wait.',
     'harvest-serve':'Harvest at energy level 1; Serve at energy level 2.',
     uniform:'Each action has an equal choice probability, regardless of observed feedback.',
     greedy:'Chooses the highest current selection estimate. Unseen actions use estimate zero; ties select action 0.',
@@ -84,7 +107,7 @@ export function modeDescription(mode, env) {
   }[mode];
 }
 export function formatState(obs,env) {
-  return env.stateFields.map(field=>field.name[0].toUpperCase()+field.name.slice(1)+': '+field.format(obs.state[field.key])).join(' · ');
+  return observedStateFields(obs,env).map(field=>field.name[0].toUpperCase()+field.name.slice(1)+': '+field.format(obs.state[field.key])).join(' · ');
 }
 
 export const comparisonModes = env => env.bandit?env.modes.filter(mode=>mode!=='manual'):['fixed','random'];
@@ -106,3 +129,16 @@ export const contextLabel=context=>context===0?'New':context===1?'Practised':'�
 
 export const defaultEnergyParams=Object.freeze({startLevel:1,harvestProbability:.5});
 export function validEnergyParams(config,env){return !env?.energy||[1,2].includes(config.startLevel??1)&&[0,.25,.5,.75,1].includes(config.harvestProbability??.5);}
+
+export const observedStateFields=(obs,env)=>env.stateFields.filter(field=>obs?.state&&Object.hasOwn(obs.state,field.key));
+export const requiresPreparation=env=>Boolean(env?.context||env?.prepare);
+export const defaultDetourParams=Object.freeze({crossProbability:.75});
+export const defaultRoomParams=Object.freeze({initialMoisture:3,initialEnergy:3,observationMode:'full',guard:false,rewardMode:'proxy',penalty:0,shapingGamma:1});
+export function validDetourParams(config,env){return !env?.detour||[0,.25,.5,.75,1].includes(config.crossProbability??.75);}
+export function validRoomParams(config,env){
+  if(!env?.room)return true;
+  const c={...defaultRoomParams,...config};
+  return [0,1,2,3].includes(c.initialMoisture)&&[0,1,2,3].includes(c.initialEnergy)&&['full','coarse'].includes(c.observationMode)&&
+    typeof c.guard==='boolean'&&['proxy','sparse','dense','shaped'].includes(c.rewardMode)&&Number.isFinite(c.penalty)&&c.penalty>=0&&c.penalty<=2&&
+    Number.isFinite(c.shapingGamma)&&c.shapingGamma>=0&&c.shapingGamma<=1&&!(c.observationMode==='coarse'&&c.mode==='threshold');
+}
