@@ -174,7 +174,7 @@ test('actual SARSA caches the next behavior action; Q-learning bootstraps legal 
  await openLesson(page,'choose-and-update-a-q-cell');
  const cfg={seed:0,episodes:16,horizon:3,probability:.75,gamma:.9,alpha:.5,epsilon:.4};
  await prepareTab(page,{...cfg,algorithm:'sarsa',draft:'reference'});
- await button(page,'Tabular step').click();await expect(button(page,'Tabular step')).toBeEnabled();
+ await button(page,'Tabular step').click();await expect(field(page,'tab-decisions')).toHaveText('1');await expect(button(page,'Tabular step')).toBeEnabled();
  await runTab(page);
  const sarsa=await tabArchive(page);
  const oracle={base:cfg.seed,episodes:cfg.episodes,horizon:cfg.horizon,p:cfg.probability,gamma:cfg.gamma,alpha:cfg.alpha,epsilon:cfg.epsilon};
@@ -284,6 +284,7 @@ test('bounded editable expression rejects invalid source and runtime errors atom
  await openLesson(page,'learn-about-a-greedy-policy');
  await prepareTab(page,{seed:9,episodes:1,horizon:3,probability:0,epsilon:0,draft:'exercise',source:'1 / (reward + 3)'});
  await button(page,'Tabular step').click();
+ await expect(field(page,'tab-decisions')).toHaveText('1');
  await expect(button(page,'Export tabular control')).toBeEnabled();
  const partial=await tabArchive(page);expect(partial.traces).toHaveLength(1);
  await button(page,'Tabular step').click();
