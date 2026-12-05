@@ -20,6 +20,7 @@ const option=(value,text)=>new Option(text,value);
 const selectedValue=id=>$(id).value;
 const numberOrNull=id=>selectedValue(id)===''?null:Number(selectedValue(id));
 const prettyNumber=n=>Number.isFinite(n)?Number(n.toFixed(3)).toString():'Unknown';
+const percentProbability=p=>p>0&&p*100<0.001?'<0.001':prettyNumber(p*100);
 const originLabel=origin=>origin==='practice'?'Fictional practice':'Actual voluntary records';
 const familiarityLabel=familiarity=>familiarity==='practised'?'Practised':'New';
 const PAGE_SIZE=20;
@@ -238,6 +239,22 @@ function renderTimeline(project){
   $('personal-timeline-count').textContent=records.length?`Showing ${Math.min(records.length,timelineLimit)} of ${records.length} observations (latest dates first). Exports include every observation.`:'No completed activities recorded.';
   $('personal-timeline-more').hidden=records.length<=timelineLimit;
 }
+// Hiding an inactive section is not enough: remove the previous project's
+// derived text, controls and transient import/suggestion data from this DOM.
+function wipeInactiveProject(){
+  settingsDirty=false;pendingLimit=timelineLimit=PAGE_SIZE;
+  $('personal-create').reset();showOriginConsent();
+  $('personal-add-activity').reset();$('personal-settings').reset();resetDecisionForm();
+  $('personal-project-name').textContent='Current experiment';
+  for(const id of ['personal-project-origin','personal-project-subject','personal-mean-description','personal-saved-settings','personal-mode-help','personal-timeline-count'])$(id).textContent='';
+  for(const id of ['personal-completed-count','personal-scored-count','personal-pending-count'])$(id).textContent='0';
+  for(const id of ['personal-activities','personal-pending-list','personal-timeline','personal-chosen','personal-fixed'])$(id).replaceChildren();
+  $('personal-estimates').tBodies[0].replaceChildren();
+  $('personal-pending-more').hidden=true;$('personal-timeline-more').hidden=true;
+  for(const id of ['personal-global-status','personal-activity-status','personal-settings-status','personal-record-status','personal-pending-status','personal-timeline-status'])message(id);
+  importText=null;importSequence++;$('personal-import-file').value='';$('personal-import-confirm').disabled=true;
+  message('personal-import-preview','Choose a JSON export to preview it.');
+}
 function render(){
   storageStatus();
   const projects=store.snapshot().projects;
@@ -257,7 +274,7 @@ function render(){
   $('personal-delete-button').disabled=true;
   $('personal-clear-check').checked=false;
   $('personal-clear-button').disabled=true;
-  if(!project)return;
+  if(!project){wipeInactiveProject();return;}
   $('personal-project-name').textContent=project.title;
   $('personal-project-origin').textContent=project.origin==='practice'?'Fictional practice — these are not measured personal outcomes.':'Actual voluntary records — only enter observations you choose to share with this browser.';
   $('personal-project-subject').textContent=project.subject?`Subject: ${project.subject}`:'No subject specified.';
@@ -311,8 +328,9 @@ $('personal-suggest').addEventListener('click',()=>{
     if(!next){clearSuggestion();return;}
     clearFeedbackDraft();suggestion=next;suggestionContext=ctx;
     $('personal-chosen').value=next.activityId;
+    const scoredActivities=store.summarize(project.id,next.outcome).rows.filter(row=>row.familiarity===ctx.familiarity&&row.active&&row.n>0).length;
     const evidence=next.evidenceCount===0?'No scored observations for this activity in this familiarity group.':`${next.evidenceCount} scored observation(s); observed mean ${prettyNumber(next.observedMean)} on the chosen scale.`;
-    $('personal-suggestion').textContent=`Suggestion: ${activityName(project,next.activityId)}. ${reasonNames[next.reason]} ${familiarityLabel(ctx.familiarity)} familiarity · ${outcomeNames[next.outcome]}. ${evidence} Suggestion probability: ${prettyNumber(next.selectionProbability*100)}%. You can change the selected activity below, skip or stop. Nothing has been recorded yet.`;
+    $('personal-suggestion').textContent=`Suggestion: ${activityName(project,next.activityId)}. ${reasonNames[next.reason]} ${familiarityLabel(ctx.familiarity)} familiarity · ${outcomeNames[next.outcome]}. ${evidence} Chance of this suggestion being offered: ${percentProbability(next.selectionProbability)}% (not a success or learning probability). ${scoredActivities===1?'Only one approved activity has a scored mean here; there is no scored comparison with the unknown alternatives. ':''}You can change the selected activity below, skip or stop. Nothing has been recorded yet.`;
     message('personal-record-status');
   }catch(error){reportError('personal-record-status',error);}
 });
