@@ -71,7 +71,15 @@ const button=(p,name)=>p.getByRole('button',{name,exact:true});
 const field=(p,id)=>p.locator('#'+id);
 const exactLabel=(p,name)=>p.getByLabel(name,{exact:true});
 async function expand(p,id){const d=field(p,id);await expect(d).toBeVisible();if(!await d.evaluate(e=>e.open))await d.locator(':scope > summary').click();}
-async function openLesson(p,slug){await p.goto('lessons/'+slug+'/');await expect(button(p,'Reset')).toBeEnabled();}
+// Chapter 7's primary lesson now executes complete Python/Gymnasium code.
+// Keep the independent C/WASM inspector coverage in the real optional
+// Playground. Every numerical control is configured by the same test helpers.
+async function selectNativeDetour(p){
+ await expect(button(p,'Reset')).toBeEnabled();
+ await field(p,'environment').selectOption('detour-route-v1');
+ await expect(field(p,'tabular-panel')).toBeVisible();
+}
+async function openNativeDetour(p){await p.goto('playground/');await selectNativeDetour(p);}
 async function archive(p,label){const pending=p.waitForEvent('download');await button(p,label).click();return JSON.parse(await readFile(await(await pending).path(),'utf8'));}
 function numeric(actual,expected,digits=8){
   if(Array.isArray(expected)){expect(actual).toHaveLength(expected.length);expected.forEach((value,i)=>numeric(actual[i],value,digits));}
@@ -114,7 +122,7 @@ async function exportRun(p){
 }
 
 test('stochastic detour route exposes a real sampled transition, unavailable move and terminal/cutoff distinction',async({page})=>{
- await openLesson(page,'choose-and-update-a-q-cell');
+ await openNativeDetour(page);
  await routeSettings(page,{seed:1,probability:0});
  const action=page.getByRole('combobox',{name:'Action',exact:true});
  await action.selectOption('0');await button(page,'Step').click();
@@ -171,7 +179,7 @@ const FULL_SARSA='q + alpha * (reward + gamma * nextPolicy - q)';
 const REWARD_ONLY='q + alpha * (reward - q)';
 
 test('actual SARSA caches the next behavior action; Q-learning bootstraps legal maximum and masks invalid values',async({page},testInfo)=>{
- await openLesson(page,'choose-and-update-a-q-cell');
+ await openNativeDetour(page);
  const cfg={seed:0,episodes:16,horizon:3,probability:.75,gamma:.9,alpha:.5,epsilon:.4};
  await prepareTab(page,{...cfg,algorithm:'sarsa',draft:'reference'});
  await button(page,'Tabular step').click();await expect(field(page,'tab-decisions')).toHaveText('1');await expect(button(page,'Tabular step')).toBeEnabled();
@@ -188,7 +196,7 @@ test('actual SARSA caches the next behavior action; Q-learning bootstraps legal 
 });
 
 test('actual editable WASM update changes the trained cell and preserves separate starter, exercise and reference drafts',async({page},testInfo)=>{
- await openLesson(page,'learn-about-a-greedy-policy');
+ await openNativeDetour(page);
  const cfg={seed:9,episodes:16,horizon:3,probability:.75,gamma:.9,alpha:.5,epsilon:.4,draft:'exercise'};
  await prepareTab(page,{...cfg,source:FULL_Q});await runTab(page);
  const good=await tabArchive(page),oracleCfg={base:cfg.seed,episodes:cfg.episodes,horizon:cfg.horizon,p:cfg.probability,gamma:cfg.gamma,alpha:cfg.alpha,epsilon:cfg.epsilon};
@@ -212,7 +220,7 @@ test('actual editable WASM update changes the trained cell and preserves separat
  await expect(field(page,'tab-source')).toHaveValue(REWARD_ONLY);
  await field(page,'tab-draft').selectOption('starter');await expect(field(page,'tab-source')).toHaveValue(distinctStarter);
  await field(page,'tab-draft').selectOption('exercise');await expect(field(page,'tab-source')).toHaveValue(REWARD_ONLY);
- await page.reload();await expect(button(page,'Reset')).toBeEnabled();await expand(page,'tabular-panel');
+ await page.reload();await selectNativeDetour(page);await expand(page,'tabular-panel');
  await field(page,'tab-draft').selectOption('exercise');await expect(field(page,'tab-source')).toHaveValue(REWARD_ONLY);
  await expect(button(page,'Export tabular control')).toBeDisabled();
  await field(page,'tab-draft').selectOption('starter');await expect(field(page,'tab-source')).toHaveValue(distinctStarter);
@@ -226,7 +234,7 @@ test('actual editable WASM update changes the trained cell and preserves separat
 });
 
 test('terminal reward remains in TD target and artificial cutoff retains continuation proposal with legal mask',async({page})=>{
- await openLesson(page,'end-state-and-time-limit');
+ await openNativeDetour(page);
  const cfg={seed:9,episodes:24,probability:.75,gamma:.9,alpha:.5,epsilon:.4,draft:'reference'};
  for(const algorithm of ['sarsa','q-learning']){
   await prepareTab(page,{...cfg,algorithm,horizon:3});await runTab(page);
@@ -269,7 +277,7 @@ function checkEval(a,expected){
  numeric(a.summary.max,Math.max(...expected.map(r=>r.discountedReturn)));
 }
 test('frozen SARSA/Q policies and two simple baselines share holdout seeds and keep training out of evaluation',async({page},testInfo)=>{
- await openLesson(page,'compare-detour-policies');
+ await openNativeDetour(page);
  const cfg={seed:9,episodes:40,horizon:3,probability:.75,gamma:.9,alpha:.5,epsilon:.4,draft:'reference'};
  const summaries={};
  for(const algorithm of ['sarsa','q-learning']){
@@ -303,7 +311,7 @@ test('frozen SARSA/Q policies and two simple baselines share holdout seeds and k
 });
 
 test('bounded editable expression rejects invalid source and runtime errors atomically; correction can rerun',async({page})=>{
- await openLesson(page,'learn-about-a-greedy-policy');
+ await openNativeDetour(page);
  await prepareTab(page,{seed:9,episodes:1,horizon:3,probability:0,epsilon:0,draft:'exercise',source:'1 / (reward + 3)'});
  await button(page,'Tabular step').click();
  await expect(field(page,'tab-decisions')).toHaveText('1');
@@ -323,8 +331,8 @@ test('bounded editable expression rejects invalid source and runtime errors atom
 });
 
 test('WASM arithmetic fixture verifies hand targets, alpha boundaries and a wrong cutoff expression',async({page})=>{
- await openLesson(page,'learn-about-a-greedy-policy');
- await expand(page,'tabular-panel');await expand(page,'tab-fixture-panel');
+ await openNativeDetour(page);
+ await expand(page,'tabular-panel');await field(page,'tab-algorithm').selectOption('q-learning');await expand(page,'tab-fixture-panel');
  const values={q:.5,reward:-1,alpha:.5,gamma:.9,nextMax:3,nextPolicy:1,terminated:0,truncated:0};
  async function fixture(source,inputs,expected){
   await field(page,'tab-draft').selectOption('exercise');await field(page,'tab-source').fill(source);
@@ -356,7 +364,7 @@ test('WASM arithmetic fixture verifies hand targets, alpha boundaries and a wron
 });
 
 test('long bounded tabular worker pauses, resumes and cancels without accepting stale trace',async({page})=>{
- await openLesson(page,'learn-about-a-greedy-policy');
+ await openNativeDetour(page);
  await prepareTab(page,{seed:9,episodes:100,horizon:3,probability:0,epsilon:.4,draft:'reference'});
  await button(page,'Run tabular control').click();
  await expect(button(page,'Pause tabular control')).toBeEnabled();
