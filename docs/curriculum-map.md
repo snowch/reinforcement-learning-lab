@@ -1,6 +1,6 @@
 # Curriculum and prerequisite plan
 
-This is the authoring plan for epic #1, not the published lesson list. Chapters 0–6 have authored lesson records in `content/chapters/`. Chapters 5–6 are pending integration and independent review; later lesson names, identifiers and sketches below are plans. Never generate empty routes from this document.
+This is the authoring plan for epic #1, not the published lesson list. Chapters 0–8 have authored lesson records in `content/chapters/`. Chapters 7–8 are pending integration and independent review; later lesson names, identifiers and sketches below are plans. Never generate empty routes from this document.
 
 ## Design and provenance
 
@@ -65,7 +65,8 @@ Only synthetic models may contain known counterfactual reward distributions. Act
 - Chapters 1–2: **published**. Merged at 7d315ad (PR #19); independently verified on deployed Pages at four viewport widths (issue #4 closed).
 - Chapter 3: **published**. Merged at ef6009e (PR #20); deployed manifest and independent technical mobile smoke verified, live learner audit tracked separately.
 - Chapter 4 and Project A: **published**. Merged at 4115634 (PR #21); independent deployed learner and QA checks passed, issue #6 closed.
-- Chapters 5–6: **drafted**. Five known-model planning and four experience-value lessons, awaiting actual integration, independent review and deployment.
-- Chapters 7–16 and projects B–E: **planned** only. None of these plans represent execution, completed material or published routes.
+- Chapters 5–6: **technically verified and learner-reviewed**. Merged at 1682ce4 (PR #24); deployed verification tracked separately by integration.
+- Chapters 7–8: **drafted**. Four tabular-control and four objective/constraint/observation lessons; awaiting integrated execution, independent review and deployment.
+- Chapters 9–16 and projects B–E: **planned** only. None of these plans represent execution, completed material or published routes.
 
 Update readiness from exact-head evidence, not lesson counts or author assurance. Do not publish a complete-chapter claim until all authored content and workbench activities in that chapter are independently reviewed and deployed.
