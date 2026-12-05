@@ -70,7 +70,7 @@
       ],
       "change": [
         "Repair Own exercise's nonterminal line to return reward + gamma * np.max(next_values[next_mask]). Run code again. Compare the passing fixture and actual episode 2 update with Starter.",
-        "Reveal reference to check the complete solution without replacing your own draft. Open Source and run details and select Download source to keep your exact runnable program."
+        "Reveal reference to check the complete solution; this selects the separate read-only Reference. Select Own exercise again to return to your corrected draft, then open Source and run details and select Download source to keep your exact program."
       ],
       "exercise": "For q=.5, reward=−1, gamma=.9, next legal values [3,1], compute the Q update at alpha=.5, 0 and 1. For q=1, reward4 at terminal, alpha=.5, calculate the update. Explain why taking the chosen next action's Q instead of max legal Q implements a different target. Keep your own corrected Python source as evidence.",
       "feedback": "Correct target=1.7; updates 1.1, .5 and 1.7 respectively. Terminal target4 gives 2.5. The actual repaired target must use the maximum of the permitted next-state values; at Goal there are none, so return reward directly. The learner draft's former assertion failure came from a real mathematical discrepancy, not a failed reward goal.",
@@ -151,7 +151,7 @@
       ],
       "change": [
         "In Own exercise change only HOLDOUT_CROSSING from .75 to .25, then Run code. Compare printed training counts/maps and actual holdout outcomes with the starter. Keep TRAIN_CROSSING unchanged. The changed distribution is an explicit sensitivity test, not training.",
-        "Reveal reference to check the changed configuration. Open Source and run details; Download source saves the exact program and Download run retains the actual executed source, output and runtime metadata. If you tune a policy using these results, set aside a new untouched holdout set before a later final comparison."
+        "Reveal reference to check the changed configuration, then select Own exercise again before exporting your edited source. Open Source and run details: Download source saves the selected program and Download run retains the actual last executed source, output and runtime metadata. If you tune a policy using these results, set aside a new untouched holdout set before a later final comparison."
       ],
       "exercise": "Plan another fair comparison with a new base seed chosen in advance. State the training and test budgets, model and objective; run the program with that seed, retain its separate seed lists and raw discounted returns, and explain whether the observed evidence justifies learning instead of a simple rule.",
       "feedback": "A fair report fixes the environment, maximum episode length, objective, training algorithm settings and holdout seeds for each comparison, reports actual training decisions and raw outcome variation, and never updates from the evaluation. If a simpler rule meets the objective, choose it. Distinct seeds provide reproducible different trials, not statistical proof of universal superiority. With the prescribed seeds and changed .25 holdout crossing rate, the Forward map's eight returns are −.46 and the Detour map's returns 1.6. The trained maps/counts remain unchanged; this is a deliberately changed synthetic distribution, not a universal ranking.",
