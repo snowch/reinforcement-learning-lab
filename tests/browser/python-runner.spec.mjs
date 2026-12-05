@@ -130,6 +130,18 @@ test('large actual stdout is bounded; narrow source and output do not force page
  expect(output).toContain('XXXX');expect(output).toMatch(/omit|truncat|limit/i);
  expect(Buffer.byteLength(output,'utf8')).toBeLessThanOrEqual(30*1024);
  const a=await runArchive(page);expect(a).toMatchObject({stopReason:'complete',executionStarted:true,output,outputLimitReached:true});
+ // A real exception after already capped multibyte stdout must not append
+ // unbounded diagnostic bytes or split a UTF-8 sequence. The traceback is
+ // preserved separately in the run archive and the status still identifies it.
+ const failingSource="print('é' * 50000)\nraise ValueError('after capped output')\n";
+ const cappedError=await exec(page,failingSource,{failed:true});
+ expect(cappedError).toContain('ééé');expect(cappedError).toMatch(/omit|truncat|limit/i);
+ expect(cappedError).not.toContain('\ufffd');
+ expect(Buffer.byteLength(cappedError,'utf8')).toBeLessThanOrEqual(30*1024);
+ await expect(field(page,'status')).toContainText(/ValueError: after capped output/);
+ const failed=await runArchive(page);
+ expect(failed).toMatchObject({stopReason:'error',executionStarted:true,source:failingSource,output:cappedError,outputLimitReached:true});
+ expect(failed.error).toContain('ValueError: after capped output');
  const width=await page.evaluate(()=>({viewport:document.documentElement.clientWidth,page:document.documentElement.scrollWidth}));
  expect(width.page).toBeLessThanOrEqual(width.viewport);
  await testInfo.attach('actual-python-output.png',{body:await page.screenshot({fullPage:true,caret:'initial'}),contentType:'image/png'});
