@@ -12,3 +12,12 @@
 - Remaining scope: complete offline installation/update, broader seed/statistical qualification, real-device performance, projects and advanced chapters. Slow network can expose controls before module initialization; correction tracked in #4. No claim of full epic completion.
 
 The current release is determined by the actual published site and manifest, not by drafts or unmerged branches.
+
+## 0.2.0 — Chapters 1–2 (published)
+
+- [PR #19](https://github.com/snowch/reinforcement-learning-lab/pull/19), exact approved head `099af378b3a37844693e91b5b76335fa6e856cf8`, main `7d315adbda343c2baa877b37fb1bf321a1f722ea`.
+- [Exact PR CI](https://github.com/snowch/reinforcement-learning-lab/actions/runs/47511021417) and [main deployment](https://github.com/snowch/reinforcement-learning-lab/actions/runs/47511281941) succeeded. 102 browser cases (68 across four Chromium viewports, 17 Firefox, 17 WebKit), 16 engine tests, artifact parity and fail-closed aggregate.
+- Actual native/WASM independent oracle 1,466 transitions per backend, 196 end gates, 35 rational discount fixtures, 270 repeated trials; complete downloaded source reproduced exported comparison. [Independent learner review](https://github.com/snowch/reinforcement-learning-lab/pull/19#issuecomment-7436702768) completed all seven added lessons at 1440/768/390/320; explicit delayed-script test corrected public startup race.
+- Published manifest 0.2.0 (32 assets) identical to exact reviewed build; WASM 5388 bytes, SHA256 `f647eb82a0bc1a4552be37da33bc9113e29586316f5347b9f9d3729c22262584`, MIME application/wasm. Actual public 390px delivery rewards -1,+4, total3; discount .5 return1 and repeated delivery Random totals -4,2,1,3 mean .5 verified independently.
+- [Directory link](https://snowch.github.io/labs) verified live after [directory PR #458](https://github.com/snowch/snowch.github.io/pull/458) and [directory deployment](https://github.com/snowch/snowch.github.io/actions/runs/47510692817).
+- Whole-course checkpoint identified comparison history and narrow numeric display as usability improvements for Chapter 3, not teaching blockers. Offline installation and the rest of the epic remain outstanding.

@@ -10,7 +10,7 @@ const cwd = fileURLToPath(new URL('.', import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), 'rl-native-'));
 const native = join(temp, 'study');
 execFileSync(process.env.CC || 'cc', ['-std=c11', '-Wall', '-Wextra', '-Werror', '-O2', '-ffp-contract=off',
-  'study.c', 'native.c', '-o', native], { cwd });
+  'study.c', 'bandit.c', 'native.c', '-o', native], { cwd });
 after(() => rmSync(temp, { recursive: true, force: true }));
 
 const module = new WebAssembly.Module(readFileSync(join(cwd, 'engine.wasm')));
@@ -422,6 +422,38 @@ test('worker protocol: actual WASM messages, stale generation, errors and repeat
     assert.equal(history.filter(matching(5, 'repeatProgress')).length, 5);
     worker.postMessage({ type: 'repeat', runId: 6, environment: 'delivery-v1', seed: 1, horizon: 4, mode: 'manual', trials: 5 });
     assert.match((await waitFor(matching(6, 'error'))).message, /Fixed or Random/);
+    worker.postMessage({ type: 'init', runId: 8, environment: 'bandit-study-v1', seed: 16, horizon: 2,
+      mode: 'optimistic', schedule: 'stationary', epsilon: 0.2 });
+    const banditReady = await waitFor(matching(8, 'ready'));
+    assert.deepEqual(banditReady.observation.means, [null, null]);
+    assert.deepEqual(banditReady.observation.sampleSD, [null, null]);
+    assert.deepEqual(banditReady.observation.actionMask, [true, true]);
+    assert.ok(!('oracle' in banditReady.observation));
+    worker.postMessage({ type: 'step', runId: 8 });
+    const firstBandit = await waitFor(matching(8, 'trace'));
+    assert.deepEqual(firstBandit.transition.info.selectionEstimates, [1.1, 1.1]);
+    assert.equal(firstBandit.transition.info.decisionReason, 'optimistic-unseen');
+    assert.deepEqual(firstBandit.transition.nextObservation.means, [1, null]);
+    assert.deepEqual(firstBandit.transition.info.oracle.probabilities, [0.25, 0.75]);
+    worker.postMessage({ type: 'step', runId: 8 });
+    const lastBandit = await waitFor(m => m.type === 'trace' && m.runId === 8 && m.transition.step === 2);
+    assert.equal(lastBandit.transition.action, 1);
+    assert.deepEqual(lastBandit.transition.nextObservation.actionMask, [false, false]);
+    worker.postMessage({ type: 'repeat', runId: 9, environment: 'bandit-device-v1', seed: 1, horizon: 40,
+      mode: 'ucb', schedule: 'drift', epsilon: 0.2, trials: 4 });
+    const banditComplete = await waitFor(matching(9, 'repeatComplete'));
+    assert.deepEqual(banditComplete.rows.map(row => [row.totalReward, row.regret]), [[23, 6], [28, 5.5], [29, 3.5], [23, 4.5]]);
+    assert.deepEqual(banditComplete.summary, { n: 4, mean: 25.75, min: 23, max: 29,
+      regret: { mean: 4.875, min: 3.5, max: 6 } });
+    worker.postMessage({ type: 'init', runId: 10, environment: 'bandit-study-v1', seed: 16, horizon: 2,
+      mode: 'epsilon', epsilon: '0.2' });
+    assert.match((await waitFor(matching(10, 'error'))).message, /Epsilon/);
+    worker.postMessage({ type: 'init', runId: 11, environment: 'bandit-study-v1', seed: 16, horizon: 2,
+      mode: 'uniform', schedule: 'drift' });
+    assert.match((await waitFor(matching(11, 'error'))).message, /only for the device/);
+    worker.postMessage({ type: 'repeat', runId: 12, environment: 'bandit-study-v1', seed: 16, horizon: 2,
+      mode: 'manual', trials: 2 });
+    assert.match((await waitFor(matching(12, 'error'))).message, /automatic policy/);
     worker.postMessage({ type: 'repeat', runId: 7, environment: 'delivery-v1', seed: 1, horizon: 4, mode: 'random', trials: 100 });
     await waitFor(matching(7, 'repeatProgress'));
     worker.postMessage({ type: 'pauseRepeat', runId: 7 });
@@ -437,4 +469,272 @@ test('worker protocol: actual WASM messages, stale generation, errors and repeat
   } finally {
     await worker.terminate();
   }
+});
+
+// Chapter 3 bandit fixtures. Use standard Math.log/sqrt independently of
+// the freestanding C numerical routines, and hand-calculated seeded outcomes.
+const banditReasons = ['', 'manual', 'fixed', 'uniform', 'greedy', 'epsilon-explore',
+  'epsilon-exploit', 'optimistic-unseen', 'optimistic-greedy', 'ucb-unseen', 'ucb-score'];
+const nullablePair = getter => [getter(0), getter(1)].map(v => v < 0 ? null : v);
+function banditObservation(w) {
+  const o = { ...observe(w), terminated: !!w.rl_terminated(), sampleSD: nullablePair(w.rl_bandit_sd),
+    actionMask: [!w.rl_truncated(), !w.rl_truncated()] };
+  o.means = o.means.map((mean, i) => o.counts[i] ? mean : null);
+  if (o.steps) {
+    o.info = {
+      decisionReason: banditReasons[w.rl_bandit_reason()],
+      selectionEstimates: nullablePair(w.rl_bandit_estimate),
+      ucbBonuses: nullablePair(w.rl_bandit_bonus),
+      selectionScores: nullablePair(w.rl_bandit_score),
+      oracle: {
+        probabilities: [w.rl_bandit_probability(0), w.rl_bandit_probability(1)],
+        regretIncrement: w.rl_bandit_increment_half() / 2,
+        cumulativeRegret: w.rl_bandit_regret_half() / 2,
+        regime: w.rl_bandit_changed() ? 'changed' : 'initial'
+      }
+    };
+  }
+  return o;
+}
+function banditRun(env, seed, horizon, mode, drift = 0, epsilon = 0.2, actions = '') {
+  const w = instance();
+  assert.equal(w.rl_reset_bandit(seed, horizon, env, drift, epsilon), 0);
+  const trace = [banditObservation(w)];
+  while (!w.rl_truncated()) {
+    if (mode === 0 && w.rl_steps() >= actions.length) break;
+    assert.equal(w.rl_step(mode, mode === 0 ? Number(actions[w.rl_steps()]) : 0), 0);
+    trace.push(banditObservation(w));
+  }
+  if (w.rl_truncated()) {
+    assert.equal(w.rl_step(mode, 0), 3);
+    assert.deepEqual(banditObservation(w), trace.at(-1));
+  }
+  return trace;
+}
+function nativeBandit(env, seed, horizon, mode, drift = 0, epsilon = 0.2, actions = '') {
+  return execFileSync(native, ['--bandit', env, seed, horizon, mode, drift, epsilon, actions].map(String),
+    { encoding: 'utf8' }).trim().split('\n').map(JSON.parse);
+}
+
+test('bandit sample averages, sample spread and chosen-action-only feedback', () => {
+  // Mixed RNG seed16 reward draws: 25bbd2bc, 7615bb8c, a20a42c1, 4fd7fbe7, 3846bcdb.
+  // Study thresholds 0x40000000 and 0xc0000000.
+  const trace = banditRun(3, 16, 5, 0, 0, 0.2, '00110');
+  assert.deepEqual(trace[0].counts, [0, 0]);
+  assert.deepEqual(trace[0].means, [null, null]);
+  assert.deepEqual(trace[0].actionMask, [true, true]);
+  assert.deepEqual(trace[0].sampleSD, [null, null]);
+  assert.equal(trace[0].info, undefined); // Initial agent observation has no oracle values.
+  assert.deepEqual(trace.slice(1).map(o => o.lastReward), [1, 0, 1, 1, 1]);
+  assert.deepEqual(trace.map(o => o.counts), [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [3, 2]]);
+  assert.deepEqual(trace.at(-2).means, [0.5, 1]);
+  assert.deepEqual(trace.at(-1).means, [2 / 3, 1]);
+  assert.equal(trace.at(-1).means[0], trace.at(-2).means[0] +
+    (trace.at(-1).lastReward - trace.at(-2).means[0]) / trace.at(-1).counts[0]);
+  assert.deepEqual(trace[1].sampleSD, [null, null]);
+  assert.ok(Math.abs(trace[2].sampleSD[0] - Math.sqrt(0.5)) < 1e-12);
+  assert.ok(Math.abs(trace.at(-1).sampleSD[0] - Math.sqrt(1 / 3)) < 1e-12);
+  assert.equal(trace.at(-1).sampleSD[1], 0);
+  assert.equal(trace.at(-1).totalReward, 4);
+  assert.deepEqual(trace.slice(1).map(o => o.info.oracle.regretIncrement), [0.5, 0.5, 0, 0, 0.5]);
+  assert.equal(trace.at(-1).info.oracle.cumulativeRegret, 1.5);
+  for (const o of trace.slice(1)) {
+    assert.equal(o.info.decisionReason, 'manual');
+    assert.deepEqual(o.info.selectionEstimates, [null, null]);
+    assert.deepEqual(o.info.selectionScores, [null, null]);
+    assert.deepEqual(o.info.ucbBonuses, [null, null]);
+    assert.deepEqual(o.info.oracle.probabilities, [0.25, 0.75]);
+  }
+  assert.equal(trace.at(-1).terminated, false);
+  assert.equal(trace.at(-1).truncated, true);
+});
+
+test('bandit epsilon boundaries, draw-schedule parity, tie and exploration reason', () => {
+  const uniform = banditRun(3, 16, 8, 5);
+  const greedy = banditRun(3, 16, 8, 6);
+  const epsilon0 = banditRun(3, 16, 8, 7, 0, 0);
+  const epsilon1 = banditRun(3, 16, 8, 7, 0, 1);
+  const mixed = banditRun(3, 16, 8, 7, 0, 0.2);
+  const actions = tr => tr.slice(1).map(o => o.action);
+  const rewards = tr => tr.slice(1).map(o => o.lastReward);
+  const reasons = tr => tr.slice(1).map(o => o.info.decisionReason);
+  assert.deepEqual(actions(uniform), [0, 1, 1, 0, 1, 1, 0, 1]);
+  assert.deepEqual(actions(greedy), Array(8).fill(0)); // Constructed zero-init + tie0.
+  assert.deepEqual(actions(epsilon0), actions(greedy));
+  assert.deepEqual(rewards(epsilon0), rewards(greedy));
+  assert.deepEqual(reasons(epsilon0), Array(8).fill('epsilon-exploit'));
+  assert.deepEqual(actions(epsilon1), actions(uniform));
+  assert.deepEqual(rewards(epsilon1), rewards(uniform));
+  assert.deepEqual(reasons(epsilon1), Array(8).fill('epsilon-explore'));
+  assert.deepEqual(actions(mixed), [0, 0, 0, 0, 1, 1, 1, 1]);
+  assert.deepEqual(reasons(mixed), ['epsilon-explore', 'epsilon-exploit', 'epsilon-exploit',
+    'epsilon-explore', 'epsilon-explore', 'epsilon-exploit', 'epsilon-exploit', 'epsilon-exploit']);
+  assert.equal(mixed[1].action, greedy[1].action); // Exploration can choose the greedy action.
+  assert.deepEqual(mixed[1].info.selectionEstimates, [0, 0]); // Pre-action, no oracle.
+  // Under the paired model, reproducing any policy's actions manually replays
+  // the same environment outcomes; extra policy draws never shift reward draws.
+  assert.deepEqual(rewards(banditRun(3, 16, 8, 0, 0, 0.2, actions(mixed).join(''))), rewards(mixed));
+});
+
+test('optimistic initialization and UCB: cold starts, tie, pre-action evidence, exploration bonus', () => {
+  const optimistic = banditRun(3, 16, 8, 8);
+  assert.deepEqual(optimistic[1].info.selectionEstimates, [1.1, 1.1]);
+  assert.equal(optimistic[1].action, 0);
+  assert.equal(optimistic[1].info.decisionReason, 'optimistic-unseen');
+  assert.deepEqual(optimistic[1].means, [1, null]); // Unknown arm has no observed mean.
+  assert.deepEqual(optimistic[1].counts, [1, 0]);
+  assert.deepEqual(optimistic[2].info.selectionEstimates, [1, 1.1]);
+  assert.equal(optimistic[2].action, 1);
+  assert.deepEqual(optimistic[3].info.selectionEstimates, [1, 1]);
+  assert.equal(optimistic[3].info.decisionReason, 'optimistic-greedy');
+  assert.deepEqual(optimistic.slice(1).map(o => o.action), [0, 1, 0, 1, 1, 1, 1, 1]);
+
+  const ucb = banditRun(3, 16, 8, 9);
+  assert.deepEqual(ucb.slice(1).map(o => o.action), [0, 1, 0, 1, 1, 1, 0, 1]);
+  assert.deepEqual(ucb.slice(1).map(o => o.lastReward), [1, 1, 0, 1, 1, 0, 0, 1]);
+  assert.deepEqual(ucb[1].info.selectionEstimates, [null, null]);
+  assert.deepEqual(ucb[2].info.selectionEstimates, [1, null]);
+  assert.deepEqual(ucb[2].info.ucbBonuses, [null, null]);
+  assert.equal(ucb[2].info.decisionReason, 'ucb-unseen');
+  assert.equal(ucb[3].info.selectionScores[0], ucb[3].info.selectionScores[1]);
+  assert.equal(ucb[3].action, 0);
+  const before = ucb[6], selected = ucb[7];
+  assert.deepEqual(before.counts, [2, 4]);
+  assert.deepEqual(before.means, [0.5, 0.75]);
+  assert.equal(selected.action, 0); // Lower observed mean chosen because bonus is larger.
+  for (let i = 0; i < 2; i++) {
+    const bonus = Math.sqrt(2 * Math.log(6) / before.counts[i]);
+    assert.ok(Math.abs(selected.info.ucbBonuses[i] - bonus) < 1e-12);
+    assert.ok(Math.abs(selected.info.selectionScores[i] - (before.means[i] + bonus)) < 1e-12);
+  }
+});
+test('bounded UCB score numerical oracle and close-score fixture', () => {
+  const w = instance();
+  // Independently computed close competing scores at t=99 (gap ~8.2e-7).
+  const x = w.rl_bandit_ucb_score(35, 9, 99), y = w.rl_bandit_ucb_score(64, 25, 99);
+  assert.ok(Math.abs(x - 0.7695667804237164) < 1e-12);
+  assert.ok(Math.abs(y - 0.7695676016123101) < 1e-12);
+  assert.ok(y > x);
+  assert.equal(x, Number(execFileSync(native, ['--ucb', '35', '9', '99'], { encoding: 'utf8' })));
+  assert.equal(y, Number(execFileSync(native, ['--ucb', '64', '25', '99'], { encoding: 'utf8' })));
+  // Sweep the bounded input range against standard library math without relying
+  // on the engine's approximation routine. Include extreme means and counts.
+  for (let completed = 2; completed <= 100; completed++) {
+    for (let count = 1; count <= completed; count++) {
+      for (const successes of [0, Math.floor(count / 2), count]) {
+        const expected = successes / count + Math.sqrt(2 * Math.log(completed) / count);
+        assert.ok(Math.abs(w.rl_bandit_ucb_score(count, successes, completed) - expected) < 1e-12);
+      }
+    }
+  }
+  for (const args of [[0, 0, 2], [1, 2, 2], [3, 1, 2], [1, 1, 1], [1, 1, 101]]) {
+    assert.equal(w.rl_bandit_ucb_score(...args), -1);
+  }
+});
+test('device drift boundary and expected regret from model rates, not unobserved sampled rewards', () => {
+  const stationary = banditRun(4, 16, 40, 1, 0);
+  const drift = banditRun(4, 16, 40, 1, 1);
+  assert.deepEqual(drift.slice(0, 21), stationary.slice(0, 21));
+  assert.deepEqual(drift[20].info.oracle.probabilities, [0.75, 0.25]);
+  assert.equal(drift[20].info.oracle.regime, 'initial');
+  assert.deepEqual(drift[21].info.oracle.probabilities, [0.25, 0.75]);
+  assert.equal(drift[21].info.oracle.regime, 'changed');
+  assert.equal(drift[21].info.oracle.regretIncrement, 0.5);
+  assert.equal(stationary.at(-1).info.oracle.cumulativeRegret, 0);
+  assert.equal(drift.at(-1).info.oracle.cumulativeRegret, 10);
+  assert.deepEqual(drift.at(-1).counts, [40, 0]);
+});
+
+test('native/WASM bandit parity across modes, seeds, horizons, schedules and epsilon values', () => {
+  for (const [env, drift] of [[3, 0], [4, 0], [4, 1]]) {
+    for (const seed of [0, 16, 42, 0xffffffff]) {
+      for (const [mode, epsilon] of [[0, 0.2], [1, 0.2], [5, 0.2], [6, 0.2], [7, 0], [7, 0.2], [7, 1], [8, 0.2], [9, 0.2]]) {
+        const actions = '01'.repeat(20);
+        assert.deepEqual(banditRun(env, seed, 40, mode, drift, epsilon, actions),
+          nativeBandit(env, seed, 40, mode, drift, epsilon, actions));
+      }
+    }
+  }
+  assert.deepEqual(banditRun(3, 0xffffffff, 100, 9), nativeBandit(3, 0xffffffff, 100, 9));
+  assert.deepEqual(banditRun(4, 0, 1, 8, 1), nativeBandit(4, 0, 1, 8, 1));
+});
+
+function repeatedBandit(env, base, horizon, mode, drift, epsilon, trials) {
+  const w = instance();
+  const rows = [];
+  for (let i = 0; i < trials; i++) {
+    const seed = w.rl_repeat_seed(base, i) >>> 0;
+    assert.equal(w.rl_repeat_bandit(env, seed, horizon, mode, drift, epsilon), 0);
+    const counts = [w.rl_count(0), w.rl_count(1)], first20Counts = [w.rl_bandit_first20_count(0), w.rl_bandit_first20_count(1)];
+    const totalReward = w.rl_total_reward(), first20Reward = w.rl_bandit_first20_reward();
+    rows.push({
+      seed, totalReward, steps: w.rl_steps(), terminated: !!w.rl_terminated(), truncated: !!w.rl_truncated(),
+      regret: w.rl_bandit_regret_half() / 2, counts, first20Counts,
+      laterCounts: counts.map((n, j) => n - first20Counts[j]), first20Reward, laterReward: totalReward - first20Reward
+    });
+  }
+  loadValues(w, rows.map(r => r.totalReward)); assert.equal(w.rl_summarize(rows.length), 0);
+  const summary = { n: rows.length, mean: w.rl_summary_mean(), min: w.rl_summary_min(), max: w.rl_summary_max() };
+  loadValues(w, rows.map(r => r.regret * 2)); assert.equal(w.rl_summarize(rows.length), 0);
+  summary.regret = { mean: w.rl_summary_mean() / 2, min: w.rl_summary_min() / 2, max: w.rl_summary_max() / 2 };
+  return { rows, summary };
+}
+test('matched bandit comparisons use identical seeds/budgets and raw reward/regret metrics', () => {
+  const fixtures = [
+    [5, [[16, 12], [24, 8], [22, 12], [15, 10]]],
+    [6, [[10, 20], [16, 20], [13, 20], [5, 20]]],
+    [7, [[25, 3.5], [29, 3], [31, 4], [20, 5]]],
+    [8, [[27, 0.5], [16, 19.5], [35, 1], [25, 0.5]]],
+    [9, [[22, 6], [27, 5], [32, 3], [22, 4]]]
+  ];
+  for (const [mode, outcomes] of fixtures) {
+    const result = repeatedBandit(3, 1, 40, mode, 0, 0.2, 4);
+    assert.deepEqual(result.rows.map(r => r.seed), [1364076727, 2527132011, 314344336, 2535364964]);
+    assert.deepEqual(result.rows.map(r => [r.totalReward, r.regret]), outcomes);
+    assert.ok(result.rows.every(r => r.steps === 40 && r.truncated && !r.terminated));
+    assert.ok(result.rows.every(r => r.counts[0] + r.counts[1] === 40 && r.first20Counts[0] + r.first20Counts[1] === 20 &&
+      r.laterCounts[0] + r.laterCounts[1] === 20 && r.first20Reward + r.laterReward === r.totalReward));
+    assert.equal(result.summary.mean, outcomes.reduce((a, r) => a + r[0], 0) / 4);
+    assert.equal(result.summary.regret.mean, outcomes.reduce((a, r) => a + r[1], 0) / 4);
+  }
+  const drift = repeatedBandit(4, 1, 40, 9, 1, 0.2, 4);
+  assert.deepEqual(drift.rows.map(r => [r.totalReward, r.regret]), [[23, 6], [28, 5.5], [29, 3.5], [23, 4.5]]);
+  assert.deepEqual(drift.summary, { n: 4, mean: 25.75, min: 23, max: 29, regret: { mean: 4.875, min: 3.5, max: 6 } });
+  const short = repeatedBandit(4, 1, 8, 1, 1, 0.2, 2);
+  assert.ok(short.rows.every(r => r.laterCounts.every(n => !n) && !r.laterReward));
+});
+test('repeated bandit native/WASM parity and maximum-work bound', () => {
+  for (const [env, drift] of [[3, 0], [4, 0], [4, 1]]) {
+    for (const mode of [1, 5, 6, 7, 8, 9]) {
+      const result = repeatedBandit(env, 0xffffffff, 40, mode, drift, 0.2, 3);
+      const lines = execFileSync(native, ['--repeat-bandit', env, 0xffffffff, 40, mode, drift, 0.2, 3].map(String),
+        { encoding: 'utf8' }).trim().split('\n').map(JSON.parse);
+      assert.deepEqual(result, { rows: lines.slice(0, -1), summary: lines.at(-1) });
+    }
+  }
+  const max = repeatedBandit(4, 0, 100, 9, 1, 0.2, 100);
+  assert.equal(max.summary.n, 100);
+  assert.equal(new Set(max.rows.map(r => r.seed)).size, 100);
+  assert.ok(max.rows.every(r => r.steps === 100 && r.totalReward >= 0 && r.totalReward <= 100 &&
+    r.regret >= 0 && r.regret <= 50 && r.first20Reward + r.laterReward === r.totalReward));
+});
+test('invalid bandit modes, schedule, epsilon and action reject atomically', () => {
+  const w = instance();
+  assert.equal(w.rl_reset_bandit(16, 5, 3, 0, 0.2), 0);
+  const initial = banditObservation(w);
+  for (const args of [[16, 0, 3, 0, 0.2], [16, 101, 3, 0, 0.2], [16, 5, 5, 0, 0.2],
+    [16, 5, 3, 1, 0.2], [16, 5, 4, 2, 0.2], [16, 5, 4, 0, -0.1],
+    [16, 5, 4, 0, 1.1], [16, 5, 4, 0, NaN], [16, 5, 4, 0, Infinity]]) {
+    assert.equal(w.rl_reset_bandit(...args), 1);
+  }
+  assert.equal(w.rl_reset_env(16, 5, 3), 1);
+  for (const mode of [2, 3, 4, 10]) assert.equal(w.rl_step(mode, 0), 1);
+  assert.equal(w.rl_step(0, 2), 2);
+  assert.equal(w.rl_repeat_bandit(3, 16, 5, 0, 0, 0.2), 1);
+  assert.deepEqual(banditObservation(w), initial);
+  assert.equal(w.rl_step(7, 0), 0); // Failed inputs did not consume either RNG.
+  assert.deepEqual(banditObservation(w), banditRun(3, 16, 5, 7)[1]);
+  assert.equal(w.rl_reset(1, 8), 0); // Legacy reset after a bandit run is exact.
+  assert.equal(w.rl_step(1, 0), 0);
+  assert.deepEqual(observe(w), wasmRun(1, 8, 1)[1]);
 });

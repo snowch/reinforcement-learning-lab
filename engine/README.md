@@ -1,4 +1,4 @@
-# Reinforcement learning engine (study-v1, delivery-v1, battery-v1)
+# Reinforcement learning engine
 
 Original teaching models, written in freestanding C11. The worker loads the
 locally built WebAssembly module with no host imports. The same C source is
@@ -26,7 +26,7 @@ and shows an error.
 For a native replay of the editable example:
 
 ```sh
-cc -std=c11 -O2 -ffp-contract=off engine/study.c engine/native.c -o /tmp/rl-study
+cc -std=c11 -O2 -ffp-contract=off engine/study.c engine/bandit.c engine/native.c -o /tmp/rl-study
 /tmp/rl-study 1 8 4 'steps % 2'
 /tmp/rl-study 1 8 4 '0'
 ```
@@ -48,7 +48,23 @@ Other native examples:
 /tmp/rl-study 1 2 0 '10' 2     # Battery, charge then send
 /tmp/rl-study --returns 0.5 '-1,4'
 /tmp/rl-study --repeat 0 1 4 1 5   # ENV BASE_SEED HORIZON MODE TRIALS
+/tmp/rl-study --bandit 3 16 5 0 0 0.2 '00110'
+/tmp/rl-study --bandit 3 16 8 9 0 0.2 ''
+/tmp/rl-study --repeat-bandit 4 1 40 9 1 0.2 4
+/tmp/rl-study --ucb 35 9 99
 ```
+
+For `--bandit`, arguments are ENV SEED HORIZON MODE DRIFT EPSILON ACTIONS;
+for `--repeat-bandit`, arguments are ENV BASE_SEED HORIZON MODE DRIFT EPSILON
+TRIALS. Environments: 3 = bandit-study-v1, 4 = bandit-device-v1. Mode 0 =
+manual, 1 = fixed, 5 = uniform, 6 = greedy, 7 = epsilon-greedy, 8 =
+optimistic, 9 = UCB. DRIFT is 0 for stationary and 1 for device drift.
+EPSILON is a number 0–1 (used in epsilon-greedy), ACTIONS is the sequence
+of selected actions for manual mode (otherwise empty string). `--ucb`
+accepts COUNT SUCCESSES COMPLETED and returns the same C score calculation
+used in the policy. Replay preserves actual zero/negative reward fields,
+and bandit observations mark an unobserved mean and unavailable score as
+JSON null.
 
 ## Study model contract (study-v1)
 
@@ -189,8 +205,11 @@ versus [2,0] which gives 2 for both discounts.
 
 ## Repeated experiments
 
-Repeat supports Fixed and Random only, for all three environments. There is
-no learned policy, training or evaluation update. Each trial resets the engine
+In the original study, delivery and battery models repeat supports Fixed
+and Random only; there is no learned policy or training/evaluation update
+in those comparisons. The Chapter 3 bandit extensions additionally support
+automatic adaptive policies as described below. Those are explicitly online
+learning comparisons, not held-out or frozen-policy evaluations. Each trial resets the engine
 with a declared seed and horizon, runs bounded transitions to completion,
 and exports the exact seed, number of decisions, total reward and both stop
 flags. The browser worker runs one trial per scheduled task, allowing pause
@@ -235,6 +254,140 @@ This illustrates why finite sample mean need not be the expectation, or
 move closer when more trials are added. Real execution is still required
 to observe a run's results.
 
+## Two-armed bandit models (Chapter 3)
+
+These are new model versions, not changes to study-v1.
+
+- `bandit-study-v1`: action 0 Recall from cue, action 1 Explain example.
+  Artificial success probabilities are 1/4 and 3/4 respectively.
+- `bandit-device-v1`: action 0 Compact preview, action 1 Full preview.
+  Artificial success probabilities initially 3/4 and 1/4. The optional
+  drift schedule changes them to 1/4 and 3/4 **after 20 completed choices**,
+  so decision 20 has the initial rates and decision 21 the reversed rates.
+  Stationary schedule keeps the initial rates throughout. No actual browser
+  or device setting is changed by the model.
+- One decision means one fictitious opportunity. Reward 1 means the chosen
+  activity met the model's invented success criterion; 0 means it did not.
+  Both actions are allowed until the 1–100 decision horizon, then no actions
+  are allowed. The task does not have a natural endpoint; final transition
+  is truncated, not terminated. Neither action changes the next decision's
+  availability or probability schedule.
+- Only the chosen action receives an update, with actual count and integer
+  success sum. The observed sample mean is computed as sum/count, equivalent
+  to the incremental update old mean + (reward - old mean)/new count. An
+  unseen action's observed mean is Unknown (null in exported observations),
+  not 0. Selection estimates can nevertheless use specified starting values.
+  Sample standard deviation is calculated from the binary feedback:
+  sqrt(n/(n-1) × mean × (1-mean)), with null for n<2; it describes the
+  spread of observed rewards, not a confidence interval or a guarantee of
+  uncertainty about the unknown true rate.
+
+### Policy choices and pre-action evidence
+
+The pure selector in `bandit.c` receives counts, successes, mode, epsilon and
+policy randomness. It cannot access true model probabilities, raw reward RNG,
+the future drift schedule or unchosen rewards. The model uses the policy's
+choice **after** selection. The runtime saves the decision reason and any
+actual pre-action selection estimates, bonuses and scores in the transition;
+the observation and next observation show the real counts and means before
+and after the feedback. Unused values are null, not invented zeros.
+
+| Mode | Rule |
+| --- | --- |
+| Manual | User's selected action. |
+| Fixed | Always action 0; no adaptation. |
+| Uniform | Select either action with equal probability in the ideal model. |
+| Greedy | Choose highest sample mean, initial selection estimate 0 for unseen arms, ties arm 0. |
+| Epsilon-greedy | With probability epsilon, choose uniformly over both actions; otherwise greedy. The exploration branch may select the greedy action. |
+| Optimistic | Unseen selection estimate 1.1 exceeds every possible actual reward. After an observation, use actual sample mean. |
+| UCB | Choose each unseen arm in index order; once both are seen, highest mean + sqrt(2 ln(t)/n). |
+
+All maximum-score ties choose arm 0. Epsilon is finite in [0,1], default 0.2.
+At 0 all decisions use the greedy branch. At 1 all decisions use the random
+branch and reproduce Uniform actions/rewards under the same seed. In this
+nonnegative binary model, greedy's zero initialization and tie choice
+actually imply it *always* stays with arm 0, even if feedback is zero. This
+construction is a deliberately limited comparison rule, not a claim that
+all greedy implementations behave this way. Optimistic initialization is
+not a fake sampled reward and need not keep exploring once both actions
+are seen; it can also commit to a worse arm.
+
+In UCB, t = the number of completed choices **before** the next selection,
+and n = observations of the candidate arm. Unseen arms are handled first,
+so no division by zero or log(0). Bonuses/scores are null during cold start.
+When both arms have observations the scores are genuine numeric calculations;
+a lower-mean arm may have a higher score because it has fewer observations.
+The bonus is the specified exploration heuristic, not a measured reward or
+coverage guarantee. In drift, cumulative averages mix older and newer
+feedback; the usual stationary bandit interpretation does not establish
+a guarantee for changing probabilities.
+
+To keep the freestanding module small, the bounded C math uses natural log
+range reduction into [1,2) and the 16-term series
+ln(x) = 2(y + y³/3 + ... + y³¹/31), y=(x−1)/(x+1), plus multiples of ln2.
+Square roots use 16 iterations of Newton's update, starting at max(1,x).
+The relevant arguments are bounded by the 100-decision horizon. Tests
+compare UCB to independent standard-library log/sqrt calculations within
+1e-12 across the supported counts/time range, including a close-score case.
+These routines do not claim arbitrary-domain transcendental precision.
+
+### Separate reproducible random streams
+
+Legacy models retain their previous LCG traces. The new bandits initialize
+separate unsigned 32-bit states from the seed:
+
+```text
+rewardState = fmix32(seed XOR 0xa341316c)
+policyState = fmix32(seed XOR 0xc8013ea4)
+draw(state): state += 0x9e3779b9; return fmix32(state)
+```
+
+All arithmetic is modulo 2^32; fmix32 is the integer mixer already described
+under Repeated experiments. Every actual decision draws exactly two policy
+values (first divided by 2^32 for epsilon branch, second's high bit for the
+uniform action), even when a mode does not use them, then one reward-stream
+value for the chosen action's threshold (0x40000000 for 1/4, 0xc0000000
+for 3/4). Thus exploration cannot shift the underlying reward draw sequence,
+and executing the same action history manually with the same seed replays
+the same feedback. The mixer spreads nearby starts; separate states and
+fixed draw order are reproducibility controls, not proof of statistically
+independent samples. Paired comparisons deliberately reuse the same reward
+draw sequence across policies. No alternative action's sampled outcome is
+computed or reported.
+
+### Teaching oracle and repeat comparisons
+
+Only after an action is selected, an oracle record supplies the current
+model probabilities and regime and the expected opportunity loss:
+max(p0,p1) - p(selected), 0 or 0.5 here. C accumulates exact half-point
+units, exposed as cumulative expected regret; this is model-based
+*pseudo-regret*, not a sample of the unchosen outcome and not “best observed
+total minus my total”. Oracle rates/regret are separate from observations
+and never supplied to the policy. Real personal logs without known rates
+cannot supply this ground truth.
+
+Repeated trials use the existing zero-based mixed seed list and same
+bounded horizon/trial count for each compared automatic mode. All choices
+within a trial count toward online learning; each trial resets statistics
+and streams. Raw rows record seed, actual reward total, actual decisions,
+end flags, expected regret and chosen-action counts, with first 20 versus
+later counts/rewards (also meaningful as a matched time split in stationary
+controls). Reward and regret each have a WASM-calculated sample mean and
+min/max; regret calculations sum integer half-point units. Compare only
+under a declared equal budget and seed list, and inspect raw outcomes rather
+than require a preferred algorithm to win. This is not frozen-policy
+evaluation, generalisation or a confidence interval.
+
+Hand fixtures (predictions to verify, not fabricated browser observations):
+seed 16, study manual actions [0,0,1,1,0] produce rewards [1,0,1,1,1],
+final counts [3,2], means [2/3,1], expected regret 1.5. UCB seed 16's
+seventh choice has pre-counts [2,4], means [0.5,0.75], scores approximately
+[1.8385661990,1.6965092364], choosing lower-mean arm 0 because of its bonus.
+Device Fixed action 0 over 40 choices has regret 0 in stationary mode and
+10 with drift. Base seed 1, device UCB drift, four 40-choice trials yield
+reward/regret pairs [(23,6),(28,5.5),(29,3.5),(23,4.5)]. Independent
+native/WASM and browser checks verify actual results against fixtures.
+
 ## Supported editable language (study-v1 only)
 
 The expression is the **complete learner program** for a policy decision.
@@ -273,14 +426,17 @@ native compiler; tests include hand-calculated fixed seed results, source
 edit and replay, all five study policy modes across seeds including 0 and
 2^32−1, delivery transitions/stop boundaries, every battery action sequence
 and conservation, discounted return/precision, repeated raw trials and
-summary, native/WASM parity, invalid input and atomic error recovery, RNG
-stream separation and memory/import bounds. A separate Node-thread protocol
+summary, bandit sample averages/SD, epsilon boundaries, optimistic
+initialization and UCB score accuracy, exact drift boundary and oracle
+regret, bandit repeat raw outcomes and matched seed budgets, native/WASM
+parity, invalid input and atomic error recovery, RNG stream separation
+and memory/import bounds. A separate Node-thread protocol
 test exercises the production worker's actual WASM loading and outputs,
 stale run IDs, sparse input rejection, pause/resume and host termination;
 browser QA separately verifies browser controls and browser asset loading.
 Independent reviewers calculate expected fixtures separately.
 
-The Chapter 1–2 x86-64 Linux build produced 5,388 bytes of WASM (2,451 bytes
+The Chapter 3 x86-64 Linux build produced 8,809 bytes of WASM (3,868 bytes
 when gzipped with `gzip -9c`); toolchain and browser application sizes are
 not included. Native/WASM traces match exact integer fields and observed
 means on the tested fixtures, and returns using the same C evaluation order.

@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile, copyFile, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { environments, defaultEnvironment, getEnvironment, modeLabel } from '../web/environments.mjs';
+import { environments, defaultEnvironment, getEnvironment, modeLabel, comparisonModes, defaultBanditParams, validBanditParams } from '../web/environments.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dist');
 const get = async (file) => JSON.parse(await readFile(path.join(root, file), 'utf8'));
@@ -16,6 +16,7 @@ const allowedTools = ['returns','comparison'];
 function validatePreset(p, id) {
   check(p && Number.isInteger(p.seed) && p.seed>=0 && p.seed<=4294967295, `${id}: invalid seed`);
   const env=getEnvironment(p.environment);
+  check(env && validBanditParams(p,env), `${id}: invalid bandit parameters`);
   check(env && env.modes.includes(p.mode), `${id}: invalid mode`);
   check((p.source===undefined && p.mode!=='code') || nonempty(p.source) && p.source.length<=256, `${id}: invalid source`);
   check(p.horizon===undefined || Number.isInteger(p.horizon) && p.horizon>=1 && p.horizon<=100, `${id}: invalid horizon`);
@@ -74,9 +75,9 @@ const option = (value,label)=>`<option value="${h(value)}">${h(label)}</option>`
 function workbench(id,preset,base) {
   const env=getEnvironment(preset.environment);
   const playground=id==='playground';
-  const initial={environment:defaultEnvironment,horizon:env.horizon,source:'steps % 2',...preset};
+  const initial={environment:defaultEnvironment,horizon:env.horizon,source:'steps % 2',...(env.bandit?defaultBanditParams:{}),...preset};
   const toolVisible=tool=>playground || initial.tools?.includes(tool);
-  return `<section class="workbench" id="experiment" data-lab-id="${h(id)}" data-environment="${h(initial.environment)}" data-preset="${h(JSON.stringify(initial))}" aria-labelledby="workbench-heading">
+  return `<section class="workbench" id="experiment" data-lab-id="${h(id)}" data-environment="${h(initial.environment)}" data-bandit="${Boolean(env.bandit)}" data-preset="${h(JSON.stringify(initial))}" aria-labelledby="workbench-heading">
     <div class="workbench-title"><span class="eyebrow">Interactive experiment</span><h2 id="workbench-heading">${h(env.title)}</h2>
     <p id="model-description">${h(env.description)}</p></div>
     <fieldset class="config" id="setup" disabled><legend>Experiment setup</legend>
@@ -85,6 +86,8 @@ function workbench(id,preset,base) {
         <div class="field"><label for="seed">Seed</label><input id="seed" type="number" inputmode="numeric" min="0" max="4294967295" step="1" value="${initial.seed}"></div>
         <div class="field"><label for="horizon">Decisions</label><input id="horizon" type="number" inputmode="numeric" min="1" max="100" step="1" value="${initial.horizon}"></div>
         <div class="field"><label for="mode">Mode</label><select id="mode">${env.modes.map(mode=>option(mode,modeLabel(mode,env))).join('')}</select></div>
+        <div class="field" id="schedule-field" hidden><label for="schedule">Reward schedule</label><select id="schedule">${option('stationary','Stationary')}${option('drift','Drift after 20 decisions')}</select></div>
+        <div class="field" id="epsilon-field" hidden><label for="epsilon">Epsilon</label><input id="epsilon" type="number" inputmode="decimal" min="0" max="1" step="any" value="${initial.epsilon??0.2}"></div>
         <div class="field" id="action-field"><label for="action">Action</label><select id="action">${env.actions.map((action,i)=>option(i,action)).join('')}</select></div>
       </div>
       <p class="hint" id="mode-help"></p>
@@ -101,25 +104,40 @@ function workbench(id,preset,base) {
     <p class="status" id="run-status" role="status" aria-live="polite">Loading workbench…</p>
     <p id="startup-help" class="hint">Controls become available when the local workbench has loaded. If it does not load, check your connection and reload.</p>
     <noscript><p>This course text works without scripts, but the interactive experiments require JavaScript and WebAssembly.</p></noscript>
-    <div class="metrics" role="group" aria-label="Latest reported results">
+    <div class="metrics main-metrics" role="group" aria-label="Latest reported results">
       <div><span>Decisions made</span><strong id="steps-value">—</strong></div>
       <div><span>Total reward</span><strong id="reward-value">—</strong></div>
       <div><span>Latest reward</span><strong id="latest-reward">—</strong></div>
+      <div id="bandit-regret-card" hidden><span>Cumulative expected regret</span><strong id="bandit-regret">—</strong></div>
     </div>
     <p class="hint" id="evidence-label">No executed results yet. ${h(env.rewardHint)}</p>
     <div id="state-view" class="state-view" hidden><h3>Model state</h3><div id="state-graphic" class="state-graphic" aria-hidden="true"></div><p id="state-value">No decision yet.</p><p id="state-outcome" class="hint"></p></div>
+    <div id="bandit-feedback" hidden>
+      <p class="hint">Expected regret uses the teaching model’s true rates, not an observed alternative reward.</p>
+      <div id="bandit-learning-slot"></div>
+      <p><strong>Latest decision reason:</strong> <span id="bandit-decision-reason">No decision yet.</span></p>
+      <details id="bandit-inspection"><summary>Inspect estimates and decision</summary>
+        <p>Counts and means describe observed chosen rewards. An unknown mean is not a zero reward. Selection estimates and scores are the values used <em>before</em> the action; a dash means unavailable or not used.</p>
+        <p class="hint">Scroll the table sideways if needed. Displayed values are rounded; exports preserve full precision.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Candidate action estimates"><table id="bandit-candidates"><caption>Pre-action candidates</caption><thead><tr><th scope="col">Action</th><th scope="col">Observed mean before</th><th scope="col">Selection estimate</th><th scope="col">Bonus</th><th scope="col">Score</th></tr></thead><tbody></tbody></table></div>
+        <p>After the chosen reward arrives, only the selected activity’s sample changes. The sample-average update adds the difference between reward and old mean divided by the new count; the first reward is the first mean.</p>
+        <dl id="bandit-update"><dt>Latest update</dt><dd>No decision yet.</dd></dl>
+      </details>
+      <details id="bandit-oracle"><summary>Teaching oracle</summary><p>The model's true success rates are available here to help you evaluate the policy. They are not supplied to the choosing algorithm and do not reveal unchosen sampled outcomes.</p><dl id="oracle-values"><dt>Latest decision</dt><dd>No decision yet.</dd></dl></details>
+    </div>
     <h3>Decision timeline</h3>
-    <p class="hint table-hint">Scroll the table sideways if columns are out of view.</p>
-    <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable decision timeline">
+    <p class="hint table-hint" id="timeline-hint">Scroll the table sideways if columns are out of view.</p>
+    <div class="table-wrap" id="timeline-wrap" tabindex="0" role="region" aria-label="Scrollable decision timeline">
       <table id="timeline"><caption>Executed decisions, in order.</caption>
-      <thead><tr><th scope="col">Decision</th><th scope="col">Action</th><th scope="col">Reward</th><th scope="col">Total reward</th><th scope="col">Source</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State before</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State after</th></tr></thead>
+      <thead><tr><th scope="col">Decision</th><th scope="col">Action</th><th scope="col">Reward</th><th scope="col">Total reward</th><th scope="col">Source</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State before</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State after</th><th class="bandit-column" scope="col" hidden>Decision reason</th><th class="bandit-column" scope="col" hidden>Regret increment (oracle)</th><th class="bandit-column" scope="col" hidden>Model period (oracle)</th></tr></thead>
       <tbody></tbody></table>
     </div>
     <details id="detail-inspection"><summary>Inspect the last transition</summary><p>Compare the observed values before and after one action. Terminated means a natural environment end; truncated means the selected decision limit stopped the run before a natural end. If both would coincide, termination takes priority.</p><dl id="inspector"><dt>Last transition</dt><dd>No decision yet.</dd></dl></details>
-    <details id="learning-inspection"${env.stateFields.length?' hidden':''}><summary>Inspect counts and mean feedback</summary>
+    <div id="learning-home"><details id="learning-inspection"${env.stateFields.length?' hidden':''}><summary>Inspect counts and mean feedback</summary>
       <p>Mean reward is the sum of rewards observed for that activity divided by how often that activity was chosen. These are descriptive estimates from observed feedback, not the model's hidden probabilities.</p>
-      <table id="estimates"><caption>Observed feedback by activity</caption><thead><tr><th scope="col">Action</th><th scope="col">Times chosen</th><th scope="col">Mean reward</th></tr></thead><tbody><tr><th scope="row">Recall</th><td>—</td><td>Unknown</td></tr><tr><th scope="row">Reread</th><td>—</td><td>Unknown</td></tr></tbody></table>
-    </details>
+      <table id="estimates"><caption>Observed feedback by activity</caption><thead><tr><th scope="col">Action</th><th scope="col">Times chosen</th><th scope="col">Mean reward</th><th scope="col" class="sample-spread" hidden>Sample spread (SD)</th></tr></thead><tbody><tr><th scope="row">Recall</th><td>—</td><td>Unknown</td></tr><tr><th scope="row">Reread</th><td>—</td><td>Unknown</td></tr></tbody></table>
+      <p id="sample-spread-note" class="hint" hidden>Sample spread (standard deviation) describes variation among observed rewards; fewer than two observations give no sample spread. Counts, spread and bonuses are not confidence guarantees. Display rounded; export run retains full precision.</p>
+    </details></div>
     ${toolVisible('returns')?`<details id="returns-panel"><summary>Returns</summary>
       <p>Calculate returns from the rewards in the executed timeline. Gamma is the weight multiplier for each additional decision. Gamma 0 retains only the first reward; gamma 1 gives each reward equal weight. Changing it does not run another simulation.</p>
       <label for="gamma">Discount (gamma)</label><input id="gamma" type="number" inputmode="decimal" min="0" max="1" step="any" value="1" disabled>
@@ -129,20 +147,29 @@ function workbench(id,preset,base) {
       <div class="table-wrap" tabindex="0" role="region" aria-label="Return contributions"><table id="return-terms"><caption>Calculated reward contributions.</caption><thead><tr><th scope="col">Decision</th><th scope="col">Reward</th><th scope="col">Weight</th><th scope="col">Contribution</th></tr></thead><tbody></tbody></table></div>
     </details>`:''}
     ${toolVisible('comparison')?`<details id="comparison-panel"><summary>Compare seeds</summary>
-      <p>Run multiple fresh simulations using the same maximum Decisions as the setup above. Choose a prepared fixed or random policy. The seed mixer produces a reproducible sequence of trial seeds; the raw seeds are shown below. For a deterministic model such as the delivery route, these seeds affect the random policy choices, not the route itself. These are descriptive runs, not proof of independent samples or real-world effectiveness.</p>
+      <p id="comparison-explanation">Run multiple fresh simulations using the same maximum Decisions as the setup above. Choose a prepared fixed or random policy. The seed mixer produces a reproducible sequence of trial seeds; the raw seeds are shown below. For a deterministic model such as the delivery route, these seeds affect the random policy choices, not the route itself. These are descriptive runs, not proof of independent samples or real-world effectiveness.</p>
       <div class="field-grid">
         <div class="field"><label for="comparison-seed">Base seed</label><input id="comparison-seed" disabled type="number" inputmode="numeric" min="0" max="4294967295" step="1" value="${initial.seed}"></div>
         <div class="field"><label for="comparison-trials">Trials</label><input id="comparison-trials" disabled type="number" inputmode="numeric" min="2" max="100" step="1" value="4"></div>
-        <div class="field"><label for="comparison-policy">Comparison policy</label><select id="comparison-policy" disabled>${option('fixed','Fixed')}${option('random','Random')}</select></div>
+        <div class="field"><label for="comparison-policy">Comparison policy</label><select id="comparison-policy" disabled>${comparisonModes(env).map(mode=>option(mode,mode==='fixed'?'Fixed':modeLabel(mode,env))).join('')}</select></div>
+        <div class="field" id="comparison-epsilon-field" hidden><label for="comparison-epsilon">Comparison epsilon</label><input id="comparison-epsilon" disabled type="number" inputmode="decimal" min="0" max="1" step="any" value="${initial.epsilon??0.2}"></div>
       </div>
       <div class="actions" role="group" aria-label="Comparison controls"><button id="compare-run" class="primary" disabled>Run comparison</button><button id="compare-pause" disabled>Pause comparison</button><button id="compare-resume" disabled>Resume comparison</button><button id="compare-cancel" disabled>Cancel comparison</button></div>
       <p class="status" id="comparison-status" role="status">Ready to compare seeds.</p><p id="comparison-config" class="hint"></p>
       <div class="metrics comparison-metrics" role="group" aria-label="Comparison summary">
         <div><span>Runs</span><strong id="compare-n">—</strong></div><div><span>Mean total reward</span><strong id="compare-mean">—</strong></div><div><span>Minimum</span><strong id="compare-min">—</strong></div><div><span>Maximum</span><strong id="compare-max">—</strong></div>
       </div>
+      <div id="comparison-regret" class="metrics comparison-metrics" role="group" aria-label="Expected regret summary" hidden><div><span>Mean expected regret</span><strong id="compare-regret-mean">—</strong></div><div><span>Minimum expected regret</span><strong id="compare-regret-min">—</strong></div><div><span>Maximum expected regret</span><strong id="compare-regret-max">—</strong></div></div>
       <p class="hint">Each raw row is one completed trial; a natural end can use fewer decisions than the shared maximum. Scroll the table sideways if needed.</p>
-      <div class="table-wrap" tabindex="0" role="region" aria-label="Comparison trials"><table id="comparison-results"><caption>Executed trials, in seed sequence.</caption><thead><tr><th scope="col">Seed</th><th scope="col">Total reward</th><th scope="col">Decisions</th><th scope="col">Stop reason</th></tr></thead><tbody></tbody></table></div>
+      <div class="table-wrap" id="comparison-wrap" tabindex="0" role="region" aria-label="Comparison trials"><table id="comparison-results"><caption>Executed trials, in seed sequence.</caption><thead><tr><th scope="col">Seed</th><th scope="col">Total reward</th><th scope="col">Decisions</th><th scope="col">Stop reason</th><th scope="col" class="comparison-bandit-column" hidden>Expected regret</th><th scope="col" class="comparison-bandit-column" hidden>Action counts</th></tr></thead><tbody></tbody></table></div>
       <button id="compare-export" disabled>Export comparison</button>
+      <details id="period-breakdown" hidden><summary>Period breakdown</summary><p>First 20 and later choices and total rewards come from each actual trial. The split is a descriptive view of both schedules, not an extra fitted policy.</p><p class="hint">Scroll the table sideways if needed.</p><div class="table-wrap" id="period-wrap" tabindex="0" role="region" aria-label="Trial period breakdown"><table id="period-results"><caption>Trial periods</caption><thead><tr><th scope="col">Seed</th><th scope="col">First 20 counts</th><th scope="col">First 20 reward</th><th scope="col">Later counts</th><th scope="col">Later reward</th></tr></thead><tbody></tbody></table></div></details>
+      <details id="comparison-history" hidden><summary>Completed comparisons</summary><p>Up to eight completed batches are retained in this workbench tab until you restore its preset, switch environments or reload. Only compare like settings: match environment, schedule, base seed, decisions and trials. Policy and its parameters are the differences of interest.</p>
+        <label for="history-select">View comparison batch</label><select id="history-select" disabled><option value="latest">Latest batch</option></select>
+        <p class="hint">Scroll the summary table sideways if needed. Selecting a batch changes the raw result view above, not the experiment settings.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Completed comparison history"><table id="history-results"><caption>Completed batches, most recent first</caption><thead><tr><th scope="col">Batch</th><th scope="col">Policy</th><th scope="col">Reward mean (min–max)</th><th scope="col">Regret mean (min–max)</th><th scope="col">Runs</th><th scope="col">Settings</th></tr></thead><tbody></tbody></table></div>
+        <button id="history-clear" disabled>Clear comparison history</button>
+      </details>
     </details>`:''}
     <details><summary>Tools — save, import or restore</summary>
       <p>Experiment setup is kept on this device, if storage is available. Results are never regenerated on reload. No personal records are collected by these simulations.</p>
@@ -186,7 +213,7 @@ await page('using-the-workbench',chrome('Using the workbench','../',`<div class=
 for(const name of ['styles.css','workbench.mjs','worker.mjs','favicon.svg','environments.mjs']) await copyFile(path.join(root,'web',name),path.join(out,'assets',name));
 await copyFile(path.join(root,'engine/engine.wasm'),path.join(out,'assets/engine.wasm'));
 await mkdir(path.join(out,'source'),{recursive:true});
-const sourceFiles=['study.c','study.h','native.c','README.md','build.mjs','test.mjs','test-worker-host.mjs','package.json','package-lock.json'];
+const sourceFiles=['study.c','study.h','bandit.c','bandit.h','native.c','README.md','build.mjs','test.mjs','test-worker-host.mjs','package.json','package-lock.json'];
 for (const name of sourceFiles) await copyFile(path.join(root,'engine',name),path.join(out,'source',name));
 await page('source',chrome('Model source','../',`<div class="reading"><h1>Model and replay source</h1><p>The editable expression is the complete policy decision program. For independent native replay, download all of the engine files below into a directory named <code>engine</code>. For the worker protocol tests, create a sibling directory named <code>web</code> and save the browser worker source there as <code>worker.mjs</code>. Run the commands in engine/README.md from their parent directory. Run exports record the learner expression, seed, decision limit, action choices, and actual feedback. Comparison exports record base seed, trial configuration, actual trial seeds and raw trial results. These inputs and the supplied source reproduce the models independently of the website.</p><ul>${sourceFiles.map(name=>`<li><a href="./${name}" download>${name}</a></li>`).join('')}<li><a href="../assets/worker.mjs" download>Browser worker source (save in web/)</a></li><li><a href="../assets/engine.wasm" download>Compiled WebAssembly</a></li></ul></div>`));
 await writeFile(path.join(out,'course.json'),JSON.stringify({schemaVersion:1,chapters},null,2)+'\n');
