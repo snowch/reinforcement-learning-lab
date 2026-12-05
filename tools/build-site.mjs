@@ -167,7 +167,7 @@ function workbench(id,preset,base) {
       <details id="comparison-history" hidden><summary>Completed comparisons</summary><p>Up to eight completed batches are retained in this workbench tab until you restore its preset, switch environments or reload. Only compare like settings: match environment, schedule, base seed, decisions and trials. Policy and its parameters are the differences of interest.</p>
         <label for="history-select">View comparison batch</label><select id="history-select" disabled><option value="latest">Latest batch</option></select>
         <p class="hint">Scroll the summary table sideways if needed. Selecting a batch changes the raw result view above, not the experiment settings.</p>
-        <div class="table-wrap" tabindex="0" role="region" aria-label="Completed comparison history"><table id="history-results"><caption>Completed batches, most recent first</caption><thead><tr><th scope="col">Batch</th><th scope="col">Policy</th><th scope="col">Settings</th><th scope="col">Runs</th><th scope="col">Reward mean (min–max)</th><th scope="col">Regret mean (min–max)</th></tr></thead><tbody></tbody></table></div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Completed comparison history"><table id="history-results"><caption>Completed batches, most recent first</caption><thead><tr><th scope="col">Batch</th><th scope="col">Policy</th><th scope="col">Reward mean (min–max)</th><th scope="col">Regret mean (min–max)</th><th scope="col">Runs</th><th scope="col">Settings</th></tr></thead><tbody></tbody></table></div>
         <button id="history-clear" disabled>Clear comparison history</button>
       </details>
     </details>`:''}

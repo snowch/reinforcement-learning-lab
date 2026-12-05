@@ -527,7 +527,7 @@ function renderHistory(){
   for(const batch of comparisonHistory){
     const tr=body.insertRow(),th=createCell('th',batch.number);th.scope='row';tr.append(th);
     const c=batch.config;
-    for(const value of [policyLabel(c),`${matchConditions(c,current)?'Matches current conditions. ':'Different conditions. '}${getEnvironment(c.environment).label} · ${c.schedule} · seed ${c.seed} · ${c.horizon} decisions · ${c.trials} trials`,batch.summary.n,rangeLabel(batch.summary),rangeLabel(batch.summary.regret)])tr.append(createCell('td',value));
+    for(const value of [policyLabel(c),rangeLabel(batch.summary),rangeLabel(batch.summary.regret),batch.summary.n,`${matchConditions(c,current)?'Matches current conditions. ':'Different conditions. '}${getEnvironment(c.environment).label} · ${c.schedule} · seed ${c.seed} · ${c.horizon} decisions · ${c.trials} trials`])tr.append(createCell('td',value));
   }
   select.disabled=comparisonBusy()||!comparisonHistory.length;
   $('history-clear').disabled=comparisonBusy()||!comparisonHistory.length;
