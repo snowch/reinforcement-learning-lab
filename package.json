@@ -7,11 +7,12 @@
     "node": ">=24 <25"
   },
   "scripts": {
-    "build": "npm --prefix engine run build && node tools/build-site.mjs && node tools/source-archive.mjs && node tools/manifest.mjs",
+    "build": "npm --prefix engine run build && node tools/build-site.mjs && node tools/source-archive.mjs && node tools/stage-python-runtime.mjs dist/assets/python-runtime && node tools/manifest.mjs",
     "serve": "node tools/serve.mjs",
     "test:browser": "playwright test",
     "check": "node tools/check.mjs",
-    "test:data": "node --test tests/personal-data.test.mjs"
+    "test:data": "node --test tests/personal-data.test.mjs",
+    "test:python-runtime": "node tools/check-python-runtime.mjs dist/assets/python-runtime"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",

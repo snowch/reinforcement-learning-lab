@@ -15,6 +15,7 @@ const target = resolve(process.argv[2] ?? join(root, 'dist/assets/python-runtime
 const config = JSON.parse(await readFile(join(configRoot,'assets.json'),'utf8'));
 const lock = JSON.parse(await readFile(join(upstream,'pyodide-lock.json'),'utf8'));
 const core = ['pyodide.mjs','pyodide.asm.mjs','pyodide.asm.wasm','python_stdlib.zip','pyodide-lock.json'];
+if(Object.keys(config.core).length!==core.length||core.some(name=>!config.core[name]))throw Error('Invalid pinned Pyodide core manifest.');
 const cdn = 'https://cdn.jsdelivr.net/pyodide/v'+config.pyodideVersion+'/full/';
 const sha = bytes=>createHash('sha256').update(bytes).digest('hex');
 async function fileSha(path) { try {return sha(await readFile(path));} catch(e){if(e.code==='ENOENT')return null;throw e;} }
@@ -49,7 +50,12 @@ async function stage(asset){
   await copyFile(existing,join(target,asset.name));
 }
 await Promise.all([
-  ...core.map(name=>copyFile(join(upstream,name),join(target,name))),
+  ...core.map(async name=>{
+    const file=join(upstream,name),expected=config.core[name];
+    if((await stat(file)).size!==expected.bytes||await fileSha(file)!==expected.sha256)
+      throw Error('Pinned Pyodide core integrity mismatch: '+name);
+    await copyFile(file,join(target,name));
+  }),
   ...Array.from(artifacts.values(),stage)
 ]);
 const assets=[];

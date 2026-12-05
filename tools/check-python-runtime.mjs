@@ -9,6 +9,13 @@ import { chromium } from 'playwright';
 
 const root=dirname(dirname(fileURLToPath(import.meta.url)));
 const runtime=resolve(process.argv[2]??join(root,'dist/assets/python-runtime'));
+// CI qualifies the exact static artifact, not a source-only approximation.
+// A separate scratch stage can exercise repository source before integration.
+const runnerRoot=runtime===join(root,'dist/assets/python-runtime')?dirname(runtime):join(root,'web');
+for(const name of ['python-worker.mjs','python-worker-adapter.mjs','python-sandbox.html']){
+  const staged=await readFile(join(runnerRoot,name));
+  assert.deepEqual(staged,await readFile(join(root,'web',name)), 'Runner asset differs from source: '+name);
+}
 const source=await readFile(join(root,'python-runtime/qualification.py'),'utf8');
 const html=`<!doctype html><html lang="en"><meta charset="utf-8"><title>Python runner qualification</title>
 <textarea id="source" aria-label="Python source"></textarea><select id="profile" aria-label="Profile">
@@ -40,7 +47,7 @@ const server=http.createServer(async(req,res)=>{
         file=resolve(runtime,path.slice('/python-runtime/'.length));
         if(!file.startsWith(runtime+sep))throw Error('invalid path');
       }else if(['/python-worker.mjs','/python-worker-adapter.mjs','/python-sandbox.html'].includes(path))
-        file=join(root,'web',path.slice(1));
+        file=join(runnerRoot,path.slice(1));
       else throw Error('not found');
       bytes=await readFile(file);
       mime=({'.html':'text/html; charset=utf-8','.mjs':'text/javascript; charset=utf-8',

@@ -5,7 +5,7 @@ import { resolve, sep, extname } from 'node:path';
 const root = resolve('dist');
 const base = '/reinforcement-learning-lab/';
 const port = Number(process.env.PORT ?? 4173);
-const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.mjs':'text/javascript; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.wasm':'application/wasm', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.md':'text/plain; charset=utf-8', '.c':'text/plain; charset=utf-8' };
+const mime = { '.html':'text/html; charset=utf-8', '.css':'text/css; charset=utf-8', '.mjs':'text/javascript; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.wasm':'application/wasm', '.json':'application/json; charset=utf-8', '.svg':'image/svg+xml', '.md':'text/plain; charset=utf-8', '.c':'text/plain; charset=utf-8', '.h':'text/plain; charset=utf-8', '.py':'text/plain; charset=utf-8', '.txt':'text/plain; charset=utf-8', '.whl':'application/zip', '.zip':'application/zip', '.gz':'application/gzip' };
 http.createServer(async (req, res) => {
   try {
     const path = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
