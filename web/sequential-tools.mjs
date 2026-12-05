@@ -476,7 +476,7 @@ export function mountSequentialTools({onChange,labId,environment}){
   for(const def of definitions)if($(def.panel))jobs.push(new Job(def));
   const selectEnvironment=(id,{restore=false}={})=>{
     selectedEnvironment=id;
-    for(const job of jobs){$(job.def.panel).hidden=!visibleFor(job);job.reset({restore});}
+    for(const job of jobs){$(job.def.panel).hidden=!visibleFor(job);job.reset({restore:restore&&visibleFor(job)});}
     sync();
   };
   for(const job of jobs)$(job.def.panel).hidden=!visibleFor(job);
