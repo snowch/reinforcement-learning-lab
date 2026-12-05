@@ -64,8 +64,14 @@ function resetDecisionForm(){
   $('personal-familiarity').value='new';
   clearSuggestion(undefined,true);
 }
+function clearImportDraft(){
+  importText=null;importSequence++;
+  $('personal-import-file').value='';$('personal-import-confirm').disabled=true;
+  message('personal-import-preview','Choose a JSON export to preview it.');
+}
 function switchProject(id){
   projectId=id;settingsDirty=false;pendingLimit=timelineLimit=PAGE_SIZE;
+  $('personal-create').reset();showOriginConsent();$('personal-add-activity').reset();clearImportDraft();
   resetDecisionForm();
   for(const messageId of ['personal-activity-status','personal-settings-status','personal-record-status','personal-pending-status','personal-timeline-status'])message(messageId);
   $('personal-delete-check').checked=false;
@@ -252,8 +258,7 @@ function wipeInactiveProject(){
   $('personal-estimates').tBodies[0].replaceChildren();
   $('personal-pending-more').hidden=true;$('personal-timeline-more').hidden=true;
   for(const id of ['personal-global-status','personal-activity-status','personal-settings-status','personal-record-status','personal-pending-status','personal-timeline-status'])message(id);
-  importText=null;importSequence++;$('personal-import-file').value='';$('personal-import-confirm').disabled=true;
-  message('personal-import-preview','Choose a JSON export to preview it.');
+  clearImportDraft();
 }
 function render(){
   storageStatus();
