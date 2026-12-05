@@ -32,3 +32,16 @@ details{border-top:1px solid var(--line);margin-top:1rem;padding:.75rem 0;overfl
 .comparison-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
 #returns-panel .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
 .metrics strong{overflow-wrap:anywhere}
+.workbench[data-bandit="true"] .main-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+#bandit-feedback{margin-block:1rem}
+#bandit-candidates,#period-results{min-width:33rem}
+#history-results{min-width:46rem}
+#bandit-update,#oracle-values{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.5rem}
+#bandit-update dd,#oracle-values dd{overflow-wrap:anywhere}
+#comparison-regret{margin-top:.6rem}
+.workbench[data-bandit="true"] #timeline{min-width:52rem}
+.workbench[data-bandit="true"] #comparison-results{min-width:43rem}
+#history-results tbody th,#period-results tbody th{white-space:nowrap;overflow-wrap:normal}
+@media(max-width:32rem){.workbench[data-bandit="true"] .metrics strong{font-size:1.28rem;font-variant-numeric:tabular-nums}.workbench[data-bandit="true"] #estimates{font-size:.82rem}.workbench[data-bandit="true"] #estimates td,.workbench[data-bandit="true"] #estimates th{padding:.35rem .28rem}}
+.workbench[data-bandit="true"] #timeline-wrap,.workbench[data-bandit="true"] #comparison-wrap,.workbench[data-bandit="true"] #period-wrap{max-height:28rem;overflow:auto}
+.workbench[data-bandit="true"] #timeline-wrap thead,.workbench[data-bandit="true"] #comparison-wrap thead,.workbench[data-bandit="true"] #period-wrap thead{position:sticky;top:0}

@@ -1,4 +1,4 @@
-import { defaultEnvironment, environmentOf, getEnvironment, modeLabel, modeDescription, formatState } from './environments.mjs';
+import { defaultEnvironment, environmentOf, getEnvironment, modeLabel, modeDescription, formatState, comparisonModes, defaultBanditParams, validBanditParams, reasonLabel } from './environments.mjs';
 const $ = id => document.getElementById(id);
 const lab = $('experiment');
 if (!lab) throw new Error('Missing experiment container');
@@ -10,7 +10,7 @@ const isPlayground = labId==='playground';
 const storageKey = () => `rl-lab:v1:draft:${labId}${selectedEnvironment===defaultEnvironment?'':':'+selectedEnvironment}`;
 const noteKey = `rl-lab:v1:note:${labId}`;
 const env = () => getEnvironment(selectedEnvironment);
-const currentPreset = () => selectedEnvironment === environmentOf(preset) ? {...preset} : {environment:selectedEnvironment,seed:preset.seed,horizon:env().horizon,mode:'manual',source:'steps % 2'};
+const currentPreset = () => selectedEnvironment === environmentOf(preset) ? {...preset} : {environment:selectedEnvironment,seed:preset.seed,horizon:env().horizon,mode:'manual',source:'steps % 2',...(env().bandit?defaultBanditParams:{})};
 const MAX_IMPORT = 256 * 1024;
 let worker = null, timeout = null, timer = null, serial = 0;
 let waiting = false, ready = false, phase = 'idle', intent = null;
@@ -18,17 +18,21 @@ let trace = [], resultConfig = null, engineVersion = null, backend = null, stopR
 let imported = null, importedDraft = false, importSerial = 0;
 let calcWorker=null, calcTimer=null, calcTimeout=null, calcSerial=0, calculation=null;
 let compareWorker=null, compareTimeout=null, compareSerial=0, comparePhase='idle', comparison=null;
+let comparisonHistory=[], selectedBatch='latest', batchNumber=0;
 const mainBusy = () => ['loading','running','stepping','paused'].includes(phase);
 const comparisonBusy = () => ['loading','running','pausing','paused','resuming'].includes(comparePhase);
 
 function validConfig(c, requireAscii = false) {
   return c && Number.isInteger(c.seed) && c.seed >= 0 && c.seed <= 4294967295 &&
-    Number.isInteger(c.horizon) && c.horizon >= 1 && c.horizon <= 100 && getEnvironment(environmentOf(c))?.modes.includes(c.mode) &&
+    Number.isInteger(c.horizon) && c.horizon >= 1 && c.horizon <= 100 && getEnvironment(environmentOf(c))?.modes.includes(c.mode) && validBanditParams(c,getEnvironment(environmentOf(c))) &&
     typeof c.source === 'string' && c.source.length <= 256 &&
     (!requireAscii || !/[^\x09\x0a\x0d\x20-\x7e]/u.test(c.source));
 }
+function readNumeric(id){return $(id).value===''?NaN:Number($(id).value);}
 function config() {
-  return {environment:selectedEnvironment,seed:$('seed').value === '' ? NaN : Number($('seed').value), horizon:$('horizon').value === '' ? NaN : Number($('horizon').value), mode:$('mode').value, source:$('source').value};
+  const currentEpsilon=readNumeric('epsilon');
+  const epsilon=$('mode').value==='epsilon'||Number.isFinite(currentEpsilon)&&currentEpsilon>=0&&currentEpsilon<=1?currentEpsilon:0.2;
+  return {environment:selectedEnvironment,seed:$('seed').value === '' ? NaN : Number($('seed').value), horizon:$('horizon').value === '' ? NaN : Number($('horizon').value), mode:$('mode').value, source:$('source').value,...(env().bandit?{schedule:env().drift?$('schedule').value:'stationary',epsilon}: {})};
 }
 function remember() {
   if (importedDraft) return;
@@ -42,6 +46,7 @@ function remember() {
 function showMode() {
   $('action-field').hidden = $('mode').value !== 'manual';
   $('code-field').hidden = $('mode').value !== 'code';
+  $('epsilon-field').hidden = $('mode').value!=='epsilon'||!env().bandit;
   $('mode-help').textContent = modeDescription($('mode').value,env());
 }
 function loadDraft() {
@@ -62,11 +67,31 @@ function setEnvironment(id) {
   const model=env();
   if ($('environment')) $('environment').value=id;
   lab.dataset.environment=id;
+  lab.dataset.bandit=String(Boolean(model.bandit));
   $('workbench-heading').textContent=model.title;
   $('model-description').textContent=model.description;
   $('mode').replaceChildren(...model.modes.map(mode=>new Option(modeLabel(mode,model),mode)));
   $('action').replaceChildren(...model.actions.map((name,i)=>new Option(name,String(i))));
-  $('learning-inspection').hidden=Boolean(model.stateFields.length);
+  const learning=$('learning-inspection');
+  learning.hidden=Boolean(model.stateFields.length);
+  learning.open=Boolean(model.bandit);
+  $(model.bandit?'bandit-learning-slot':'learning-home').append(learning);
+  $('bandit-feedback').hidden=!model.bandit;
+  $('bandit-regret-card').hidden=!model.bandit;
+  $('sample-spread-note').hidden=!model.bandit;
+  $('timeline-hint').textContent=model.bandit?'Scroll within the table for more decisions or columns.':'Scroll the table sideways if columns are out of view.';
+  $('schedule-field').hidden=!model.drift;
+  for(const column of document.querySelectorAll('.bandit-column,.sample-spread'))column.hidden=!model.bandit;
+  if($('compare-run')){
+    $('comparison-policy').replaceChildren(...comparisonModes(model).map(mode=>new Option(mode==='fixed'?'Fixed':modeLabel(mode,model),mode)));
+    $('comparison-regret').hidden=!model.bandit;
+    $('period-breakdown').hidden=!model.bandit;
+    $('comparison-history').hidden=!model.bandit;
+    for(const column of document.querySelectorAll('.comparison-bandit-column'))column.hidden=!model.bandit;
+    $('comparison-explanation').textContent=model.bandit
+      ? 'Compare fresh online learning runs with the same maximum Decisions and reward schedule above. Each trial starts with fresh estimates and a reproducible mixed seed. Match the seed, trials and budget across policies. Expected regret uses the teaching oracle, not observed alternatives. These samples do not establish independent statistical evidence or frozen-policy performance.'
+      : 'Run multiple fresh simulations using the same maximum Decisions as the setup above. Choose a prepared fixed or random policy. The seed mixer produces a reproducible sequence of trial seeds; the raw seeds are shown below. For a deterministic model such as the delivery route, these seeds affect the random policy choices, not the route itself. These are descriptive runs, not proof of independent samples or real-world effectiveness.';
+  }
   $('state-view').hidden=!model.stateFields.length;
   for (const column of document.querySelectorAll('.state-column')) column.hidden=!model.stateFields.length;
 }
@@ -76,6 +101,8 @@ function applyConfig(c) {
   $('horizon').value = c.horizon;
   $('mode').value = c.mode;
   $('source').value = c.source;
+  $('schedule').value=env().drift?(c.schedule??'stationary'):'stationary';
+  $('epsilon').value=c.epsilon??0.2;
   $('action').value = String(c.action ?? 0);
   showMode();
 }
@@ -105,14 +132,16 @@ function syncControls() {
   $('action').disabled=active||comparing;
   $('reset').disabled=comparing;
   $('restore').disabled=comparing;
-  for(const id of ['seed','horizon','mode','source','environment','import-run','return-draft']) if ($(id)) $(id).disabled=comparing;
+  for(const id of ['seed','horizon','mode','source','schedule','epsilon','environment','import-run','return-draft']) if ($(id)) $(id).disabled=comparing;
   $('import-use').disabled=comparing||!imported;
   if ($('compare-run')) {
     $('compare-run').disabled=active||comparing;
     $('compare-pause').disabled=comparePhase!=='running';
     $('compare-resume').disabled=comparePhase!=='paused';
     $('compare-cancel').disabled=!comparing;
-    for (const id of ['comparison-seed','comparison-trials','comparison-policy']) $(id).disabled=comparing;
+    for (const id of ['comparison-seed','comparison-trials','comparison-policy','comparison-epsilon']) $(id).disabled=comparing;
+    $('history-select').disabled=comparing||!comparisonHistory.length;
+    $('history-clear').disabled=comparing||!comparisonHistory.length;
   }
 }
 function killWorker() {
@@ -140,6 +169,41 @@ function createCell(tag, value) {
   cell.textContent = value;
   return cell;
 }
+const periodLabel=regime=>regime==='initial'?'Initial':regime==='changed'?'Changed':'—';
+function writeDetails(id,values){
+  const target=$(id);target.replaceChildren();
+  for(const [key,value] of values)target.append(createCell('dt',key),createCell('dd',value));
+}
+function observedMean(obs,action){return obs?.counts[action]?displayNumber(obs.means[action]):'Unknown';}
+function renderBandit(last,model){
+  const candidates=$('bandit-candidates').tBodies[0];candidates.replaceChildren();
+  if(!model.bandit){
+    $('bandit-regret').textContent='—';return;
+  }
+  const info=last?.info, oracle=info?.oracle, action=last?.action;
+  $('bandit-regret').textContent=displayNumber(oracle?.cumulativeRegret);
+  $('bandit-decision-reason').textContent=info?reasonLabel(info.decisionReason):'No decision yet.';
+  if(!last){
+    writeDetails('bandit-update',[['Latest update','No decision yet.']]);
+    writeDetails('oracle-values',[['Latest decision','No decision yet.']]);
+    return;
+  }
+  for(const [i,name] of model.actions.entries()){
+    const tr=candidates.insertRow(),th=createCell('th',name);th.scope='row';tr.append(th);
+    for(const value of [observedMean(last.observation,i),displayNumber(info.selectionEstimates[i]),displayNumber(info.ucbBonuses[i]),displayNumber(info.selectionScores[i])])tr.append(createCell('td',value));
+  }
+  writeDetails('bandit-update',[
+    ['Selected action',model.actions[action]],['Count before',last.observation.counts[action]],
+    ['Observed mean before',observedMean(last.observation,action)],['Reward',last.reward],
+    ['Count after',last.nextObservation.counts[action]],['Observed mean after',observedMean(last.nextObservation,action)],
+    ['Decision reason',reasonLabel(info.decisionReason)]
+  ]);
+  writeDetails('oracle-values',[
+    ['Model period',periodLabel(oracle.regime)],
+    ...model.actions.map((name,i)=>[`${name} probability`,displayNumber(oracle.probabilities[i])]),
+    ['Expected regret increment',displayNumber(oracle.regretIncrement)],['Cumulative expected regret',displayNumber(oracle.cumulativeRegret)]
+  ]);
+}
 function renderStateGraphic(obs,model){
   const graphic=$('state-graphic');graphic.replaceChildren();
   if(!obs||!model.stateFields.length)return;
@@ -166,8 +230,9 @@ function render() {
   $('steps-value').textContent = obs?.steps ?? '—';
   $('reward-value').textContent = obs?.totalReward ?? '—';
   $('latest-reward').textContent = last?.reward ?? '—';
+  renderBandit(last,model);
   $('evidence-label').textContent = trace.length
-    ? `${stale?'Stale result — setup changed. ':''}Actual engine output · ${backend} · seed ${resultConfig.seed} · ${model.evidence}`
+    ? `${stale?'Stale result — setup changed. ':''}Actual engine output · ${backend} · seed ${resultConfig.seed}${model.bandit?` · ${policyLabel(resultConfig)} · ${resultConfig.schedule} schedule`:''} · ${model.evidence}`
     : `No executed results yet. ${model.rewardHint}`;
   $('state-value').textContent=obs&&model.stateFields.length?formatState(obs,model):'No decision yet.';
   $('state-outcome').textContent=last&&model.info?model.info(last.info,last.action):'';
@@ -180,6 +245,7 @@ function render() {
       const th = createCell('th',t.step); th.scope='row'; tr.append(th);
       const row=[model.actions[t.action],t.reward,t.nextObservation.totalReward,t.actionSource];
       if(model.stateFields.length) row.push(formatState(t.observation,model),formatState(t.nextObservation,model));
+      if(model.bandit)row.push(reasonLabel(t.info?.decisionReason),displayNumber(t.info?.oracle?.regretIncrement),periodLabel(t.info?.oracle?.regime));
       for (const value of row) tr.append(createCell('td',value));
     }
   }
@@ -201,7 +267,8 @@ function render() {
   estimates.replaceChildren();
   for (const [index, name] of model.actions.entries()) {
     const tr=estimates.insertRow(), th=createCell('th',name); th.scope='row';tr.append(th);
-    tr.append(createCell('td',obs?.counts[index] ?? '—'),createCell('td',obs?.counts[index] ? Number(obs.means[index].toFixed(4)).toString() : 'Unknown'));
+    tr.append(createCell('td',obs?.counts[index] ?? (model.bandit?'0':'—')),createCell('td',obs?.counts[index] ? Number(obs.means[index].toFixed(4)).toString() : 'Unknown'));
+    if(model.bandit){const spread=obs?.sampleSD?.[index];tr.append(createCell('td',Number.isFinite(spread)?Number(spread.toFixed(4)).toString():'—'));}
   }
   $('export').disabled = trace.length === 0;
   requestReturns();
@@ -250,7 +317,7 @@ function handle(message) {
 function start(kind) {
   const c = config();
   if (!validConfig(c)) {
-    status('Error: seed must be a whole number 0–4294967295 and Decisions must be 1–100.','error');
+    status(env().bandit?'Error: enter a valid seed (0–4294967295), Decisions 1–100, and Epsilon 0–1.':'Error: seed must be a whole number 0–4294967295 and Decisions must be 1–100.','error');
     return;
   }
   if (worker && ready && phase==='ready') {
@@ -278,7 +345,7 @@ function changed() {
   if($('compare-run'))renderComparison();
   status(existed?'Setup changed — previous results are stale. Run or Step starts a fresh experiment.':'Ready to start with the edited setup.','idle');
 }
-for (const id of ['seed','horizon','source','mode']) $(id).addEventListener(id==='mode'?'change':'input',changed);
+for (const id of ['seed','horizon','source','mode','schedule','epsilon']) $(id).addEventListener(['mode','schedule'].includes(id)?'change':'input',changed);
 $('action').addEventListener('change',remember);
 if ($('environment')) $('environment').addEventListener('change',()=>{
   const next=$('environment').value;
@@ -334,8 +401,8 @@ $('import-run').addEventListener('change',async()=>{
     // are never rendered as live evidence or executed. No arbitrary source eval.
     if (value?.schemaVersion!==1 || value.kind!=='rl-lab-run' || value.engineVersion!==environmentOf(value.config) || value.backend!=='WebAssembly' || !validConfig(value.config,true)) throw Error('Not a compatible lab experiment.');
     if (!isPlayground && environmentOf(value.config)!==selectedEnvironment) throw Error('This uses a different environment. Open the Playground to import it.');
-    imported={environment:environmentOf(value.config),seed:value.config.seed,horizon:value.config.horizon,mode:value.config.mode,source:value.config.source};
-    $('import-preview').textContent=`Seed ${imported.seed} · ${imported.horizon} decisions · ${imported.mode} mode. Applying opens a tab-only draft; it will not run automatically.`;
+    imported={environment:environmentOf(value.config),seed:value.config.seed,horizon:value.config.horizon,mode:value.config.mode,source:value.config.source,...(getEnvironment(environmentOf(value.config)).bandit?{schedule:value.config.schedule??'stationary',epsilon:value.config.epsilon??0.2}:{})};
+    $('import-preview').textContent=`Seed ${imported.seed} · ${imported.horizon} decisions · ${imported.mode} mode${getEnvironment(imported.environment).bandit?` · ${imported.schedule} schedule · epsilon ${imported.epsilon}`:''}. Applying opens a tab-only draft; it will not run automatically.`;
     syncControls();
   } catch (e) { if (requestId===importSerial) $('import-preview').textContent=`Import rejected: ${e.message}`; }
 });
@@ -414,7 +481,9 @@ function resetToolDefaults() {
   if($('compare-run')) {
     $('comparison-seed').value=$('seed').value;
     $('comparison-trials').value='4';
-    $('comparison-policy').value=['fixed','random'].includes($('mode').value)?$('mode').value:'fixed';
+    $('comparison-policy').value=comparisonModes(env()).includes($('mode').value)?$('mode').value:'fixed';
+    $('comparison-epsilon').value=$('epsilon').value;
+    showComparisonMode();
   }
 }
 function killComparison() {
@@ -422,23 +491,73 @@ function killComparison() {
   if(compareWorker)compareWorker.terminate();
   compareWorker=null;compareSerial++;
 }
-function renderComparison() {
+function showComparisonMode(){
+  if($('compare-run'))$('comparison-epsilon-field').hidden=!env().bandit||$('comparison-policy').value!=='epsilon';
+}
+function batchConfig(){
+  const model=env(), mode=$('comparison-policy').value;
+  return {environment:selectedEnvironment,mode,seed:readNumeric('comparison-seed'),horizon:readNumeric('horizon'),trials:readNumeric('comparison-trials'),
+    ...(model.bandit?{schedule:model.drift?$('schedule').value:'stationary',epsilon:mode==='epsilon'?readNumeric('comparison-epsilon'):0.2}:{})};
+}
+function matchConditions(a,b){
+  return a.environment===b.environment&&a.seed===b.seed&&a.horizon===b.horizon&&a.trials===b.trials&&(a.schedule??'stationary')===(b.schedule??'stationary');
+}
+function sameBatchSettings(a,b){
+  return matchConditions(a,b)&&a.mode===b.mode&&(a.mode!=='epsilon'||a.epsilon===b.epsilon);
+}
+function policyLabel(config){
+  const label=modeLabel(config.mode,getEnvironment(config.environment));
+  return config.mode==='epsilon'?`${label} (ε=${config.epsilon})`:label;
+}
+const viewedComparison=()=>selectedBatch==='latest'?comparison:comparisonHistory.find(batch=>String(batch.number)===selectedBatch);
+function countLabel(counts,model){
+  return Array.isArray(counts)?model.actions.map((name,index)=>`${name}: ${counts[index]}`).join(' · '):'—';
+}
+function rangeLabel(summary){
+  return summary?`${displayNumber(summary.mean)} (${displayNumber(summary.min)}–${displayNumber(summary.max)})`:'—';
+}
+function renderHistory(){
   if(!$('compare-run'))return;
-  const summary=comparison?.summary;
-  $('compare-n').textContent=comparison?.rows.length??'—';
-  for(const [key,id] of [['mean','compare-mean'],['min','compare-min'],['max','compare-max']]) $(id).textContent=displayNumber(summary?.[key]);
-  const config=comparison?.config;
-  const prior=config&&(Number($('comparison-seed').value)!==config.seed||$('comparison-seed').value===''||Number($('comparison-trials').value)!==config.trials||$('comparison-policy').value!==config.mode||Number($('horizon').value)!==config.horizon||selectedEnvironment!==config.environment);
-  $('comparison-config').textContent=config?`${prior?'Previous comparison — settings changed. ':''}${getEnvironment(config.environment).label} · ${config.mode} policy · base seed ${config.seed} · max ${config.horizon} decisions · ${config.trials} requested trials · ${comparison.rows.length} received`:'';
-  const body=$('comparison-results').tBodies[0];body.replaceChildren();
-  for(const row of comparison?.rows??[]){
-    const tr=body.insertRow(),th=createCell('th',row.seed);th.scope='row';tr.append(th);
-    for(const value of [row.totalReward,row.steps,row.terminated?'Terminated':row.truncated?'Truncated':'Unknown'])tr.append(createCell('td',value));
+  const select=$('history-select');
+  select.replaceChildren(new Option('Latest batch','latest'),...comparisonHistory.map(batch=>new Option(`Batch ${batch.number}: ${policyLabel(batch.config)} · ${batch.config.schedule}`,String(batch.number))));
+  if(selectedBatch!=='latest'&&!comparisonHistory.some(batch=>String(batch.number)===selectedBatch))selectedBatch='latest';
+  select.value=selectedBatch;
+  const body=$('history-results').tBodies[0];body.replaceChildren();
+  const current=batchConfig();
+  for(const batch of comparisonHistory){
+    const tr=body.insertRow(),th=createCell('th',batch.number);th.scope='row';tr.append(th);
+    const c=batch.config;
+    for(const value of [policyLabel(c),`${matchConditions(c,current)?'Matches current conditions. ':'Different conditions. '}${getEnvironment(c.environment).label} · ${c.schedule} · seed ${c.seed} · ${c.horizon} decisions · ${c.trials} trials`,batch.summary.n,rangeLabel(batch.summary),rangeLabel(batch.summary.regret)])tr.append(createCell('td',value));
   }
-  $('compare-export').disabled=!comparison?.rows.length;
+  select.disabled=comparisonBusy()||!comparisonHistory.length;
+  $('history-clear').disabled=comparisonBusy()||!comparisonHistory.length;
+}
+function renderComparison(){
+  if(!$('compare-run'))return;
+  showComparisonMode();
+  const shown=viewedComparison(), summary=shown?.summary, config=shown?.config, model=getEnvironment(config?.environment??selectedEnvironment);
+  $('compare-n').textContent=shown?.rows.length??'—';
+  for(const [key,id] of [['mean','compare-mean'],['min','compare-min'],['max','compare-max']])$(id).textContent=displayNumber(summary?.[key]);
+  for(const [key,id] of [['mean','compare-regret-mean'],['min','compare-regret-min'],['max','compare-regret-max']])$(id).textContent=displayNumber(summary?.regret?.[key]);
+  const prior=config&&!sameBatchSettings(config,batchConfig());
+  $('comparison-config').textContent=config?`${selectedBatch==='latest'?'':`Viewing completed batch ${shown.number}. `}${prior?'Previous comparison — settings changed. ':''}${model.label} · ${model.bandit?policyLabel(config):config.mode+' policy'}${model.bandit?` · ${config.schedule} schedule`:''} · base seed ${config.seed} · max ${config.horizon} decisions · ${config.trials} requested trials · ${shown.rows.length} received`:'';
+  const body=$('comparison-results').tBodies[0];body.replaceChildren();
+  const periods=$('period-results').tBodies[0];periods.replaceChildren();
+  for(const row of shown?.rows??[]){
+    const tr=body.insertRow(),th=createCell('th',row.seed);th.scope='row';tr.append(th);
+    const values=[row.totalReward,row.steps,row.terminated?'Terminated':row.truncated?'Truncated':'Unknown'];
+    if(model.bandit)values.push(displayNumber(row.regret),countLabel(row.counts,model));
+    for(const value of values)tr.append(createCell('td',value));
+    if(model.bandit){
+      const period=periods.insertRow(),seed=createCell('th',row.seed);seed.scope='row';period.append(seed);
+      for(const value of [countLabel(row.first20Counts,model),row.first20Reward,countLabel(row.laterCounts,model),row.laterReward])period.append(createCell('td',value));
+    }
+  }
+  $('compare-export').disabled=!shown?.rows.length;
+  renderHistory();
 }
 function resetComparison() {
-  killComparison();comparison=null;comparePhase='idle';
+  killComparison();comparison=null;comparePhase='idle';comparisonHistory=[];selectedBatch='latest';batchNumber=0;
   if($('comparison-status')){$('comparison-status').textContent='Ready to compare seeds.';renderComparison();}
   syncControls();
 }
@@ -457,15 +576,12 @@ function armCompareTimeout() {
 }
 function startComparison() {
   if(mainBusy()||comparisonBusy())return;
-  const seed=$('comparison-seed').value===''?NaN:Number($('comparison-seed').value);
-  const trials=$('comparison-trials').value===''?NaN:Number($('comparison-trials').value);
-  const horizon=Number($('horizon').value);
-  const mode=$('comparison-policy').value;
-  if(!Number.isInteger(seed)||seed<0||seed>4294967295||!Number.isInteger(trials)||trials<2||trials>100||!Number.isInteger(horizon)||horizon<1||horizon>100||!['fixed','random'].includes(mode)) {
-    compareStatus('Error: enter a valid base seed (0–4294967295), 2–100 trials and 1–100 Decisions.','error');return;
+  const c=batchConfig(), {seed,trials,horizon,mode}=c;
+  if(!Number.isInteger(seed)||seed<0||seed>4294967295||!Number.isInteger(trials)||trials<2||trials>100||!Number.isInteger(horizon)||horizon<1||horizon>100||!comparisonModes(env()).includes(mode)||!validBanditParams(c,env())) {
+    compareStatus(env().bandit?'Error: enter a valid base seed (0–4294967295), 2–100 trials, 1–100 Decisions and Comparison epsilon 0–1.':'Error: enter a valid base seed (0–4294967295), 2–100 trials and 1–100 Decisions.','error');return;
   }
-  killComparison();
-  comparison={config:{environment:selectedEnvironment,mode,seed,horizon,trials},rows:[],summary:null,backend:null,engineVersion:null,stopReason:'partial'};
+  killComparison();selectedBatch='latest';
+  comparison={config:c,rows:[],summary:null,backend:null,engineVersion:null,stopReason:'partial'};
   renderComparison();compareStatus('Loading WebAssembly comparison…','loading');
   const id=compareSerial;
   try {
@@ -484,6 +600,11 @@ function startComparison() {
         compareStatus(`Running comparison · ${data.completed} of ${trials} trials`,'running');armCompareTimeout();
       }else if(data.type==='repeatComplete'){
         comparison.rows=data.rows;comparison.summary=data.summary;comparison.backend=data.backend;comparison.engineVersion=data.engineVersion;comparison.stopReason='complete';
+        if(env().bandit){
+          comparison.number=++batchNumber;
+          comparisonHistory.unshift(comparison);
+          comparisonHistory=comparisonHistory.slice(0,8);
+        }
         killComparison();renderComparison();compareStatus('Comparison complete — actual runs and calculated WebAssembly summary.','complete');
       }else stopComparison('Error: unexpected comparison response','error');
     };
@@ -492,7 +613,7 @@ function startComparison() {
   }catch{stopComparison('Error: could not start comparison worker','error');}
 }
 if($('compare-run')){
-  for(const id of ['comparison-seed','comparison-trials','comparison-policy']) $(id).addEventListener(id==='comparison-policy'?'change':'input',renderComparison);
+  for(const id of ['comparison-seed','comparison-trials','comparison-policy','comparison-epsilon']) $(id).addEventListener(id==='comparison-policy'?'change':'input',renderComparison);
   $('compare-run').addEventListener('click',startComparison);
   $('compare-pause').addEventListener('click',()=>{
     if(!compareWorker)return;compareStatus('Pausing comparison…','pausing');
@@ -503,9 +624,12 @@ if($('compare-run')){
     compareWorker.postMessage({type:'resumeRepeat',runId:compareSerial});armCompareTimeout();
   });
   $('compare-cancel').addEventListener('click',()=>stopComparison('Comparison cancelled'));
+  $('history-select').addEventListener('change',()=>{selectedBatch=$('history-select').value;renderComparison();});
+  $('history-clear').addEventListener('click',()=>{comparisonHistory=[];selectedBatch='latest';renderComparison();});
   $('compare-export').addEventListener('click',()=>{
-    if(!comparison?.rows.length)return;
-    download(`rl-lab-comparison-${comparison.config.environment}-seed-${comparison.config.seed}.json`,JSON.stringify({schemaVersion:1,kind:'rl-lab-comparison',...comparison},null,2)+'\n');
+    const shown=viewedComparison();if(!shown?.rows.length)return;
+    const {number,...run}=shown;
+    download(`rl-lab-comparison-${run.config.environment}-seed-${run.config.seed}.json`,JSON.stringify({schemaVersion:1,kind:'rl-lab-comparison',...run},null,2)+'\n');
   });
 }
 window.addEventListener('pagehide',()=>{
