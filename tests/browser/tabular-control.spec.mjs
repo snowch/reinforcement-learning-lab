@@ -377,3 +377,45 @@ test('long bounded tabular worker pauses, resumes and cancels without accepting 
  expect((await tabArchive(page)).config.alpha).toBe(.5);
  await button(page,'Reset tabular control').click();await expect(button(page,'Export tabular control')).toBeDisabled();
 });
+
+test('tab-only imported detour setup cannot overwrite locally saved algorithm-specific expression drafts',async({page})=>{
+ await page.goto('playground/');await expect(button(page,'Reset')).toBeEnabled();
+ await field(page,'environment').selectOption('detour-route-v1');
+ await routeSettings(page,{seed:9,probability:1,mode:'fixed'});await button(page,'Run').click();
+ await expect(field(page,'run-status')).toContainText(/Complete/);const recorded=await exportRun(page);
+ await exactLabel(page,'Seed').fill('31');
+ await expand(page,'tabular-panel');await field(page,'tab-algorithm').selectOption('q-learning');
+ await field(page,'tab-draft').selectOption('starter');await field(page,'tab-source').fill('q + 0');
+ await field(page,'tab-draft').selectOption('exercise');await field(page,'tab-source').fill(FULL_Q);
+ const store=()=>page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).filter(([k])=>k.includes(':draft:')||k.includes(':sequential:')||k.includes(':tabular-sources:'))));
+ const original=await store();
+ expect(Object.keys(original).some(k=>k.includes(':tabular-sources:'))).toBe(true);
+ async function apply(){
+  const tools=page.getByText('Tools — save, import or restore',{exact:true});
+  if(!await tools.evaluate(e=>e.parentElement.open))await tools.click();
+  await exactLabel(page,'Import run').setInputFiles({name:'detour-run.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(recorded))});
+  await expect(button(page,'Use imported configuration')).toBeEnabled();
+  await button(page,'Use imported configuration').click();
+  await expect(exactLabel(page,'Seed')).toHaveValue('9');
+  await expect(page.locator('#timeline tbody tr')).toHaveCount(0);
+  await expand(page,'tabular-panel');
+  await expect(field(page,'tab-draft-status')).toContainText(/this tab only/i);
+  await field(page,'tab-draft').selectOption('exercise');await field(page,'tab-source').fill(REWARD_ONLY);
+  await field(page,'tab-draft').selectOption('starter');await field(page,'tab-source').fill('q + 1');
+  await field(page,'tab-algorithm').selectOption('sarsa');await field(page,'tab-draft').selectOption('exercise');
+  await field(page,'tab-source').fill('q + 2');
+  expect(await store()).toEqual(original);
+ }
+ async function assertSaved(){
+  await expect(exactLabel(page,'Seed')).toHaveValue('31');
+  await expand(page,'tabular-panel');
+  await field(page,'tab-algorithm').selectOption('q-learning');
+  await field(page,'tab-draft').selectOption('starter');await expect(field(page,'tab-source')).toHaveValue('q + 0');
+  await field(page,'tab-draft').selectOption('exercise');await expect(field(page,'tab-source')).toHaveValue(FULL_Q);
+  await expect(button(page,'Export tabular control')).toBeDisabled();
+  await expect(page.locator('#timeline tbody tr')).toHaveCount(0);
+  expect(await store()).toEqual(original);
+ }
+ await apply();await button(page,'Return to saved draft').click();await assertSaved();
+ await apply();await page.reload();await expect(button(page,'Reset')).toBeEnabled();await field(page,'environment').selectOption('detour-route-v1');await assertSaved();
+});
