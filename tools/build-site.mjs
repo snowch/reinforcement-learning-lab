@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile, copyFile, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { environments, defaultEnvironment, getEnvironment, modeLabel } from '../web/environments.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dist');
 const get = async (file) => JSON.parse(await readFile(path.join(root, file), 'utf8'));
@@ -11,12 +12,14 @@ const check = (condition, message) => { if (!condition) throw new Error(message)
 const nonempty = x => typeof x === 'string' && x.trim().length > 0;
 const strArray = x => Array.isArray(x) && x.length > 0 && x.every(nonempty);
 const slug = x => typeof x === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x);
-const modes = ['manual','fixed','random','learner','code'];
+const allowedTools = ['returns','comparison'];
 function validatePreset(p, id) {
   check(p && Number.isInteger(p.seed) && p.seed>=0 && p.seed<=4294967295, `${id}: invalid seed`);
-  check(modes.includes(p.mode), `${id}: invalid mode`);
-  check(nonempty(p.source) && p.source.length<=256, `${id}: invalid source`);
+  const env=getEnvironment(p.environment);
+  check(env && env.modes.includes(p.mode), `${id}: invalid mode`);
+  check((p.source===undefined && p.mode!=='code') || nonempty(p.source) && p.source.length<=256, `${id}: invalid source`);
   check(p.horizon===undefined || Number.isInteger(p.horizon) && p.horizon>=1 && p.horizon<=100, `${id}: invalid horizon`);
+  check(p.tools===undefined || Array.isArray(p.tools) && p.tools.every(tool=>allowedTools.includes(tool)), `${id}: invalid tools`);
 }
 const home = await get('content/home.json');
 const reference = await get('content/reference.json');
@@ -69,16 +72,20 @@ ${lab ? `  <script type="module" src="${base}assets/workbench.mjs"></script>` : 
 }
 const option = (value,label)=>`<option value="${h(value)}">${h(label)}</option>`;
 function workbench(id,preset,base) {
-  const initial={horizon:8,...preset};
-  return `<section class="workbench" id="experiment" data-lab-id="${h(id)}" data-preset="${h(JSON.stringify(initial))}" aria-labelledby="workbench-heading">
-    <div class="workbench-title"><span class="eyebrow">Interactive experiment</span><h2 id="workbench-heading">Study decisions</h2>
-    <p>Choose a study activity and see simulated feedback from the local engine. This is an invented model, not a test of your own memory.</p></div>
-    <fieldset class="config"><legend>Experiment setup</legend>
+  const env=getEnvironment(preset.environment);
+  const playground=id==='playground';
+  const initial={environment:defaultEnvironment,horizon:env.horizon,source:'steps % 2',...preset};
+  const toolVisible=tool=>playground || initial.tools?.includes(tool);
+  return `<section class="workbench" id="experiment" data-lab-id="${h(id)}" data-environment="${h(initial.environment)}" data-preset="${h(JSON.stringify(initial))}" aria-labelledby="workbench-heading">
+    <div class="workbench-title"><span class="eyebrow">Interactive experiment</span><h2 id="workbench-heading">${h(env.title)}</h2>
+    <p id="model-description">${h(env.description)}</p></div>
+    <fieldset class="config" id="setup" disabled><legend>Experiment setup</legend>
       <div class="field-grid">
+        ${playground?`<div class="field"><label for="environment">Environment</label><select id="environment">${Object.entries(environments).map(([key,value])=>option(key,value.label)).join('')}</select></div>`:''}
         <div class="field"><label for="seed">Seed</label><input id="seed" type="number" inputmode="numeric" min="0" max="4294967295" step="1" value="${initial.seed}"></div>
         <div class="field"><label for="horizon">Decisions</label><input id="horizon" type="number" inputmode="numeric" min="1" max="100" step="1" value="${initial.horizon}"></div>
-        <div class="field"><label for="mode">Mode</label><select id="mode">${option('manual','Manual — choose each action')}${option('fixed','Fixed — always Recall')}${option('random','Random')}${option('learner','Learner')}${option('code','Code — expression')}</select></div>
-        <div class="field" id="action-field"><label for="action">Action</label><select id="action">${option('0','Recall')}${option('1','Reread')}</select></div>
+        <div class="field"><label for="mode">Mode</label><select id="mode">${env.modes.map(mode=>option(mode,modeLabel(mode,env))).join('')}</select></div>
+        <div class="field" id="action-field"><label for="action">Action</label><select id="action">${env.actions.map((action,i)=>option(i,action)).join('')}</select></div>
       </div>
       <p class="hint" id="mode-help"></p>
       <div id="code-field" hidden>
@@ -89,33 +96,61 @@ function workbench(id,preset,base) {
       </div>
     </fieldset>
     <div class="actions" role="group" aria-label="Experiment controls">
-      <button id="run" class="primary">Run</button><button id="step">Step</button><button id="pause" disabled>Pause</button><button id="resume" disabled>Resume</button><button id="cancel" disabled>Cancel</button><button id="reset">Reset</button>
+      <button id="run" class="primary" disabled>Run</button><button id="step" disabled>Step</button><button id="pause" disabled>Pause</button><button id="resume" disabled>Resume</button><button id="cancel" disabled>Cancel</button><button id="reset" disabled>Reset</button>
     </div>
-    <p class="status" id="run-status" role="status" aria-live="polite">Ready to start.</p>
+    <p class="status" id="run-status" role="status" aria-live="polite">Loading workbench…</p>
+    <p id="startup-help" class="hint">Controls become available when the local workbench has loaded. If it does not load, check your connection and reload.</p>
+    <noscript><p>This course text works without scripts, but the interactive experiments require JavaScript and WebAssembly.</p></noscript>
     <div class="metrics" role="group" aria-label="Latest reported results">
       <div><span>Decisions made</span><strong id="steps-value">—</strong></div>
       <div><span>Total reward</span><strong id="reward-value">—</strong></div>
       <div><span>Latest reward</span><strong id="latest-reward">—</strong></div>
     </div>
-    <p class="hint" id="evidence-label">No executed results yet. Reward is 1 for synthetic success, 0 otherwise.</p>
+    <p class="hint" id="evidence-label">No executed results yet. ${h(env.rewardHint)}</p>
+    <div id="state-view" class="state-view" hidden><h3>Model state</h3><div id="state-graphic" class="state-graphic" aria-hidden="true"></div><p id="state-value">No decision yet.</p><p id="state-outcome" class="hint"></p></div>
     <h3>Decision timeline</h3>
+    <p class="hint table-hint">Scroll the table sideways if columns are out of view.</p>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable decision timeline">
-      <table id="timeline"><caption>Executed decisions, in order. Scroll sideways if columns are out of view.</caption>
-      <thead><tr><th scope="col">Decision</th><th scope="col">Action</th><th scope="col">Reward</th><th scope="col">Total reward</th><th scope="col">Source</th></tr></thead>
+      <table id="timeline"><caption>Executed decisions, in order.</caption>
+      <thead><tr><th scope="col">Decision</th><th scope="col">Action</th><th scope="col">Reward</th><th scope="col">Total reward</th><th scope="col">Source</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State before</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State after</th></tr></thead>
       <tbody></tbody></table>
     </div>
-    <details id="detail-inspection"><summary>Inspect the last transition</summary><p>Compare the observed values before and after one action. Terminated means an environment end; truncated means the selected decision limit was reached.</p><dl id="inspector"><dt>Last transition</dt><dd>No decision yet.</dd></dl></details>
-    <details id="learning-inspection"><summary>Inspect counts and mean feedback</summary>
+    <details id="detail-inspection"><summary>Inspect the last transition</summary><p>Compare the observed values before and after one action. Terminated means a natural environment end; truncated means the selected decision limit stopped the run before a natural end. If both would coincide, termination takes priority.</p><dl id="inspector"><dt>Last transition</dt><dd>No decision yet.</dd></dl></details>
+    <details id="learning-inspection"${env.stateFields.length?' hidden':''}><summary>Inspect counts and mean feedback</summary>
       <p>Mean reward is the sum of rewards observed for that activity divided by how often that activity was chosen. These are descriptive estimates from observed feedback, not the model's hidden probabilities.</p>
       <table id="estimates"><caption>Observed feedback by activity</caption><thead><tr><th scope="col">Action</th><th scope="col">Times chosen</th><th scope="col">Mean reward</th></tr></thead><tbody><tr><th scope="row">Recall</th><td>—</td><td>Unknown</td></tr><tr><th scope="row">Reread</th><td>—</td><td>Unknown</td></tr></tbody></table>
     </details>
+    ${toolVisible('returns')?`<details id="returns-panel"><summary>Returns</summary>
+      <p>Calculate returns from the rewards in the executed timeline. Gamma is the weight multiplier for each additional decision. Gamma 0 retains only the first reward; gamma 1 gives each reward equal weight. Changing it does not run another simulation.</p>
+      <label for="gamma">Discount (gamma)</label><input id="gamma" type="number" inputmode="decimal" min="0" max="1" step="any" value="1" disabled>
+      <p class="status" id="returns-status" role="status">Make a decision to calculate a return.</p>
+      <div class="metrics" role="group" aria-label="Calculated returns"><div><span>Undiscounted return</span><strong id="undiscounted-return">—</strong></div><div><span>Discounted return</span><strong id="discounted-return">—</strong></div></div>
+      <p class="hint">Scroll the table sideways if needed. Weights start at 1, even when gamma is 0.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Return contributions"><table id="return-terms"><caption>Calculated contributions from the actual timeline (display rounded).</caption><thead><tr><th scope="col">Decision</th><th scope="col">Reward</th><th scope="col">Weight</th><th scope="col">Contribution</th></tr></thead><tbody></tbody></table></div>
+    </details>`:''}
+    ${toolVisible('comparison')?`<details id="comparison-panel"><summary>Compare seeds</summary>
+      <p>Run multiple fresh simulations using the same maximum Decisions as the setup above. Choose a prepared fixed or random policy. The seed mixer produces a reproducible sequence of trial seeds; the raw seeds are shown below. For a deterministic model such as the delivery route, these seeds affect the random policy choices, not the route itself. These are descriptive runs, not proof of independent samples or real-world effectiveness.</p>
+      <div class="field-grid">
+        <div class="field"><label for="comparison-seed">Base seed</label><input id="comparison-seed" disabled type="number" inputmode="numeric" min="0" max="4294967295" step="1" value="${initial.seed}"></div>
+        <div class="field"><label for="comparison-trials">Trials</label><input id="comparison-trials" disabled type="number" inputmode="numeric" min="2" max="100" step="1" value="4"></div>
+        <div class="field"><label for="comparison-policy">Comparison policy</label><select id="comparison-policy" disabled>${option('fixed','Fixed')}${option('random','Random')}</select></div>
+      </div>
+      <div class="actions" role="group" aria-label="Comparison controls"><button id="compare-run" class="primary" disabled>Run comparison</button><button id="compare-pause" disabled>Pause comparison</button><button id="compare-resume" disabled>Resume comparison</button><button id="compare-cancel" disabled>Cancel comparison</button></div>
+      <p class="status" id="comparison-status" role="status">Ready to compare seeds.</p><p id="comparison-config" class="hint"></p>
+      <div class="metrics comparison-metrics" role="group" aria-label="Comparison summary">
+        <div><span>Runs</span><strong id="compare-n">—</strong></div><div><span>Mean total reward</span><strong id="compare-mean">—</strong></div><div><span>Minimum</span><strong id="compare-min">—</strong></div><div><span>Maximum</span><strong id="compare-max">—</strong></div>
+      </div>
+      <p class="hint">Each raw row is one completed trial; a natural end can use fewer decisions than the shared maximum. Scroll the table sideways if needed.</p>
+      <div class="table-wrap" tabindex="0" role="region" aria-label="Comparison trials"><table id="comparison-results"><caption>Executed trials, in seed sequence.</caption><thead><tr><th scope="col">Seed</th><th scope="col">Total reward</th><th scope="col">Decisions</th><th scope="col">Stop reason</th></tr></thead><tbody></tbody></table></div>
+      <button id="compare-export" disabled>Export comparison</button>
+    </details>`:''}
     <details><summary>Tools — save, import or restore</summary>
-      <p>Experiment setup is kept on this device, if storage is available. Results are never regenerated on reload. No personal study records are collected by this simulator.</p>
+      <p>Experiment setup is kept on this device, if storage is available. Results are never regenerated on reload. No personal records are collected by these simulations.</p>
       <p id="storage-status" class="hint"></p>
-      <div class="actions"><button id="restore">Restore preset</button><button id="export" disabled>Export run</button></div>
+      <div class="actions"><button id="restore" disabled>Restore preset</button><button id="export" disabled>Export run</button></div>
       <p><a href="${base}source/">Inspect and download the complete model and native replay source</a>.</p>
       <p>Export includes source, seed, actual trace and stop reason. Import previews a saved configuration in a separate tab-only draft. It does not run the code.</p>
-      <label for="import-run">Import run</label><input type="file" id="import-run" accept=".json,application/json">
+      <label for="import-run">Import run</label><input type="file" id="import-run" disabled accept=".json,application/json">
       <p id="import-preview" role="status"></p><button id="import-use" disabled>Use imported configuration</button>
       <button id="return-draft" hidden>Return to saved draft</button>
     </details>
@@ -144,16 +179,16 @@ for (const [i,lesson] of lessons.entries()) {
   <nav class="lesson-nav" aria-label="Lesson sequence">${i>0?`<a href="${lessonLink(base,lessons[i-1])}">← ${h(lessons[i-1].title)}</a>`:'<span></span>'}${i+1<lessons.length?`<a href="${lessonLink(base,lessons[i+1])}">${h(lessons[i+1].title)} →</a>`:`<a href="${base}#course">Course overview →</a>`}</nav>
   </div></article>`,true));
 }
-await page('playground',chrome('Playground','../',`<div class="reading"><p class="eyebrow">Independent workspace</p><h1>Playground</h1><p>Try another decision rule or bring back an exported run. This workspace uses the same study model and worker as the first lesson.</p></div>${workbench('playground',lessons[0].preset,'../')}`,true));
+await page('playground',chrome('Playground','../',`<div class="reading"><p class="eyebrow">Independent workspace</p><h1>Playground</h1><p>Try another decision rule or bring back an exported run. Choose an environment to use the same models and worker as the lessons. Each environment has an independent local draft.</p></div>${workbench('playground',lessons[0].preset,'../')}`,true));
 await page('reference',chrome(reference.title,'../',`<div class="reading"><h1>${h(reference.title)}</h1><p>${h(reference.intro)}</p><dl class="glossary">${reference.terms.map(t=>`<dt>${h(t.term)}</dt><dd>${h(t.definition)}</dd>`).join('')}</dl></div>`));
 await page('getting-started',chrome('Getting started','../',`<div class="reading"><h1>Getting started</h1><p>You only need a browser. The study simulation runs locally in a WebAssembly engine inside a worker. Start with the guided lesson before exploring the playground independently.</p><p><a class="button-link primary" href="${lessonLink('../',lessons[0])}">Open the first lesson</a></p><p><a href="../using-the-workbench/">Learn how to use the controls</a>.</p></div>`));
-await page('using-the-workbench',chrome('Using the workbench','../',`<div class="reading"><h1>Using the workbench</h1><p>Each decision is one simulated study exercise. Choose Recall or Reread in Manual mode. Step asks the engine for one decision, then stops. Run continues to the selected decision limit (in Manual mode, it repeats the selected action).</p><h2>Control a run</h2><p>Pause stops scheduling new decisions; an already requested decision may finish first. Resume continues. Cancel stops the worker and retains decisions already received. Reset clears the trace while retaining your setup; it does not run automatically.</p><h2>Change and replay</h2><p>Edits to the setup end the current worker. Prior results are marked stale until you run the new setup. Use the same seed and the same actions for a repeatable trial. After a completed trial, Run or Step starts another trial.</p><h2>Inspect and save</h2><p>The decision timeline and inspection panels show the values returned by actual engine execution. Export run saves its configuration, source and decisions in a JSON file. Import run previews the configuration; Use imported configuration opens an independent tab-only draft. The original draft is preserved. Manual choices can be repeated using the exported timeline.</p><h2>Implementation scope</h2><p>Code mode executes a bounded arithmetic expression rather than general-purpose JavaScript or Python. The environment, action choice and expression are executed by the WebAssembly engine. There are no arbitrary host calls or loops. Other modes use prepared rules; editing configuration is not code execution.</p><p>Offline installation is not included in this initial slice. An initial connection is needed to obtain the page and engine.</p><p><a href="../playground/">Open the playground</a></p></div>`));
-for(const name of ['styles.css','workbench.mjs','worker.mjs','favicon.svg']) await copyFile(path.join(root,'web',name),path.join(out,'assets',name));
+await page('using-the-workbench',chrome('Using the workbench','../',`<div class="reading"><h1>Using the workbench</h1><p>Each decision is one simulated action. In Manual mode, choose an available action. Step asks the engine for one decision, then stops. Run continues until the model ends or reaches the selected decision limit (in Manual mode, it repeats the selected action).</p><h2>Control a run</h2><p>Pause stops scheduling new decisions; an already requested decision may finish first. Resume continues. Cancel stops the worker and retains decisions already received. Reset clears the trace while retaining your setup; it does not run automatically.</p><h2>Change and replay</h2><p>Edits to the setup end the current worker. Prior results are marked stale until you run the new setup. Use the same seed and the same actions for a repeatable trial. After a completed trial, Run or Step starts another trial.</p><h2>Inspect and save</h2><p>The decision timeline and inspection panels show the values returned by actual engine execution. Export run saves its configuration, source and decisions in a JSON file. Import run previews the configuration; Use imported configuration opens an independent tab-only draft. The original draft is preserved. Manual choices can be repeated using the exported timeline.</p><h2>Implementation scope</h2><p>Code mode executes a bounded arithmetic expression rather than general-purpose JavaScript or Python. The environment, action choice and expression are executed by the WebAssembly engine. There are no arbitrary host calls or loops. Other modes use prepared rules; editing configuration is not code execution. Returns computes mathematical weights from the executed rewards; Compare seeds runs independent fresh simulator trials, with a shared maximum decision limit and reproducible mixed seeds.</p><p>Offline installation is not included in this initial slice. An initial connection is needed to obtain the page and engine.</p><p><a href="../playground/">Open the playground</a></p></div>`));
+for(const name of ['styles.css','workbench.mjs','worker.mjs','favicon.svg','environments.mjs']) await copyFile(path.join(root,'web',name),path.join(out,'assets',name));
 await copyFile(path.join(root,'engine/engine.wasm'),path.join(out,'assets/engine.wasm'));
 await mkdir(path.join(out,'source'),{recursive:true});
 const sourceFiles=['study.c','study.h','native.c','README.md','build.mjs','test.mjs','package.json','package-lock.json'];
 for (const name of sourceFiles) await copyFile(path.join(root,'engine',name),path.join(out,'source',name));
-await page('source',chrome('Model source','../',`<div class="reading"><h1>Model and replay source</h1><p>The editable expression is the complete policy decision program. For independent native replay, download all of the engine files below into a directory named <code>engine</code> and follow the instructions in README.md. Run exports record the learner expression, seed, decision limit, action choices, and actual feedback. These inputs and the supplied source reproduce the study model independently of the website.</p><ul>${sourceFiles.map(name=>`<li><a href="./${name}" download>${name}</a></li>`).join('')}<li><a href="../assets/worker.mjs" download>Browser worker source</a></li><li><a href="../assets/engine.wasm" download>Compiled WebAssembly</a></li></ul></div>`));
+await page('source',chrome('Model source','../',`<div class="reading"><h1>Model and replay source</h1><p>The editable expression is the complete policy decision program. For independent native replay, download all of the engine files below into a directory named <code>engine</code> and follow the instructions in README.md. Run exports record the learner expression, seed, decision limit, action choices, and actual feedback. These inputs and the supplied source reproduce the models independently of the website.</p><ul>${sourceFiles.map(name=>`<li><a href="./${name}" download>${name}</a></li>`).join('')}<li><a href="../assets/worker.mjs" download>Browser worker source</a></li><li><a href="../assets/engine.wasm" download>Compiled WebAssembly</a></li></ul></div>`));
 await writeFile(path.join(out,'course.json'),JSON.stringify({schemaVersion:1,chapters},null,2)+'\n');
 await writeFile(path.join(out,'.nojekyll'),'');
 console.log(`Built ${lessons.length} lessons, playground and reference. WASM: ${(await stat(path.join(out,'assets','engine.wasm'))).size} bytes.`);
