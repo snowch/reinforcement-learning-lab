@@ -1,0 +1,41 @@
+# Three distinct seed sets; never use the final set to choose the checkpoint.
+TRAIN_SEED = 16
+CHECKPOINTS = [5, 20, 40]
+VALIDATION_SEEDS = list(range(190, 198))
+HOLDOUT_SEEDS = list(range(73, 81))
+TRAIN_CROSSING = 0.75
+HOLDOUT_CROSSING = HOLDOUT_VALUE
+LIMIT, GAMMA, ALPHA, EPSILON = 3, 0.9, 0.5, 0.4
+
+
+def q_target(reward, terminated, next_max, gamma):
+    return reward if terminated else reward + gamma * next_max
+
+# RUN_EXPERIMENT
+train_seeds = set(range(TRAIN_SEED, TRAIN_SEED + max(CHECKPOINTS)))
+assert train_seeds.isdisjoint(VALIDATION_SEEDS)
+assert train_seeds.isdisjoint(HOLDOUT_SEEDS)
+assert set(VALIDATION_SEEDS).isdisjoint(HOLDOUT_SEEDS)
+q, visits, curve, snapshots = train(max(CHECKPOINTS), q_target, TRAIN_CROSSING,
+                                    TRAIN_SEED, LIMIT, GAMMA, ALPHA, EPSILON)
+print("Training trajectory: episode, cumulative decisions, return, discounted")
+for row in curve:
+    print(row["episode"], row["decisions"], row["total"], round(row["discounted"], 4))
+print("Validation: checkpoint selection uses these seeds only", VALIDATION_SEEDS)
+validation = []
+for checkpoint in CHECKPOINTS:
+    policy = freeze(snapshots[checkpoint])
+    rows = evaluate(policy, TRAIN_CROSSING, VALIDATION_SEEDS, LIMIT, GAMMA)
+    mean = np.mean([r["discounted"] for r in rows])
+    print(checkpoint, policy, round(mean, 4))
+    validation.append((mean, checkpoint, policy))
+# Prefer the earlier checkpoint on a tie.
+_, checkpoint, policy = max(validation, key=lambda v: (v[0], -v[1]))
+before = q.copy(), visits.copy()
+print("Selected checkpoint and frozen map:", checkpoint, policy)
+print("Final holdout crossing chance", HOLDOUT_CROSSING)
+describe("Frozen test policy", evaluate(policy, HOLDOUT_CROSSING, HOLDOUT_SEEDS, LIMIT, GAMMA))
+describe("Always Forward", evaluate("Always Forward", HOLDOUT_CROSSING, HOLDOUT_SEEDS, LIMIT, GAMMA))
+describe("Detour at Depot", evaluate("Detour at Depot", HOLDOUT_CROSSING, HOLDOUT_SEEDS, LIMIT, GAMMA))
+assert np.array_equal(before[0], q) and np.array_equal(before[1], visits)
+print("Training Q and visits unchanged by evaluation.")

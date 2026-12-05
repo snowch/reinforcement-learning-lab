@@ -1,6 +1,6 @@
 # Curriculum and prerequisite plan
 
-This is the authoring plan for epic #1, not the published lesson list. Chapters 0–8 have authored lesson records in `content/chapters/`. Chapters 7–8 are pending integration and independent review; later lesson names, identifiers and sketches below are plans. Never generate empty routes from this document.
+This is the authoring plan for epic #1, not the published lesson list. Chapters 0–9 have authored lesson records in `content/chapters/`. Chapters 7–9 are pending integration and independent review; later lesson names, identifiers and sketches below are plans. Never generate empty routes from this document.
 
 ## Design and provenance
 
@@ -67,6 +67,7 @@ Only synthetic models may contain known counterfactual reward distributions. Act
 - Chapter 4 and Project A: **published**. Merged at 4115634 (PR #21); independent deployed learner and QA checks passed, issue #6 closed.
 - Chapters 5–6: **published**. Merged at 1682ce4 (PR #24); independent deployed learner and QA checks passed, issue #7 closed.
 - Chapters 7–8: **drafted**. Four code-first tabular-control lessons using actual editable Python/Gymnasium, and four concise genuine C/WASM objective/constraint/observation lessons. Awaiting integrated execution, independent review and deployment (#8, #25).
-- Chapters 9–16 and projects B–E: **planned** only. None of these plans represent execution, completed material or published routes.
+- Chapter 9: **drafted**. Five code-first scientific-method lessons with complete standalone Gymnasium/NumPy examples; pending browser/independent review and deployment (#9).
+- Chapters 10–16 and projects B–E: **planned** only. None of these plans represent execution, completed material or published routes.
 
 Update readiness from exact-head evidence, not lesson counts or author assurance. Do not publish a complete-chapter claim until all authored content and workbench activities in that chapter are independently reviewed and deployed.

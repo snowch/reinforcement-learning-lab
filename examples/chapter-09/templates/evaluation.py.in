@@ -1,0 +1,46 @@
+def fixed_action(policy, state, mask, rng):
+    if policy == "Uniform legal":
+        return int(rng.choice(np.flatnonzero(mask)))
+    if policy == "Always Forward":
+        return 0
+    if policy == "Detour at Depot":
+        return 1 if state == 0 else 0
+    return int(policy[state])  # frozen state-to-action map
+
+
+def evaluate(policy, crossing, seeds, limit, gamma):
+    rows = []
+    env = make_env(crossing, limit)
+    for seed in seeds:
+        rng = np.random.default_rng(seed + 100000)
+        state, info = env.reset(seed=seed)
+        total = discounted = 0.0
+        attempts = successes = 0
+        for t in range(limit):
+            action = fixed_action(policy, state, info["action_mask"], rng)
+            assert info["action_mask"][action]
+            previous = state
+            state, reward, terminated, truncated, info = env.step(action)
+            if previous == 1 and action == 0:
+                attempts += 1
+                successes += int(state == 3)
+            total += reward
+            discounted += gamma ** t * reward
+            if terminated or truncated:
+                break
+        rows.append(dict(seed=seed, total=total, discounted=discounted,
+                         steps=t+1, terminated=terminated, truncated=truncated,
+                         attempts=attempts, successes=successes))
+    env.close()
+    return rows
+
+
+def describe(name, rows):
+    print(name, "seed | total | discounted | decisions | terminal | cutoff")
+    for row in rows:
+        print(row["seed"], row["total"], round(row["discounted"], 4),
+              row["steps"], row["terminated"], row["truncated"])
+    values = [r["discounted"] for r in rows]
+    print("mean/min/max discounted:", *np.round([np.mean(values), min(values), max(values)], 4))
+    print("crossing attempts/successes:", sum(r["attempts"] for r in rows),
+          sum(r["successes"] for r in rows))

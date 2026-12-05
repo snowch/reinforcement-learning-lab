@@ -1,0 +1,26 @@
+# Paired trials. Add more seeds without selecting only favorable outcomes.
+BASE_SEED = 73
+TRIALS = TRIALS_VALUE
+CROSSING = 0.75
+LIMIT, GAMMA = 3, 0.9
+
+# RUN_EXPERIMENT
+seeds = list(range(BASE_SEED, BASE_SEED + TRIALS))
+forward = evaluate("Always Forward", CROSSING, seeds, LIMIT, GAMMA)
+detour = evaluate("Detour at Depot", CROSSING, seeds, LIMIT, GAMMA)
+assert [r["seed"] for r in forward] == [r["seed"] for r in detour]
+differences = []
+print("seed | Forward discounted | Detour discounted | difference")
+for a, b in zip(forward, detour):
+    d = a["discounted"] - b["discounted"]
+    differences.append(d)
+    print(a["seed"], round(a["discounted"], 4), round(b["discounted"], 4), round(d, 4))
+print("paired mean difference:", round(float(np.mean(differences)), 4))
+print("observed min/max:", round(min(differences), 4), round(max(differences), 4))
+print("sample SD (spread, not a confidence interval):", round(float(np.std(differences, ddof=1)), 4))
+print("wins/ties/losses:", sum(d>0 for d in differences), sum(d==0 for d in differences), sum(d<0 for d in differences))
+# Calibration check applies only to actual crossing attempts.
+attempts = sum(r["attempts"] for r in forward)
+successes = sum(r["successes"] for r in forward)
+print("supplied chance:", CROSSING, "observed success frequency:", round(successes / attempts, 4),
+      "successes/attempts:", successes, attempts)
