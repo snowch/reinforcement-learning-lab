@@ -312,6 +312,9 @@ function renderMask(obs,model){
   }else if(!mask.some(Boolean)){
     action.value='';
     textMask('mask-help','There are no available actions in this ended episode. Prepare a new experiment.');
+  }else if($('mode').value!=='manual'){
+    action.value=String(mask[Number(manualPreference)]?Number(manualPreference):mask.findIndex(Boolean));
+    textMask('mask-help','The selected policy chooses only among permitted actions.');
   }else if(!trace.length&&preparedObservation===obs){
     const index=mask[Number(manualPreference)]?Number(manualPreference):mask.findIndex(Boolean);
     action.value=String(index);
