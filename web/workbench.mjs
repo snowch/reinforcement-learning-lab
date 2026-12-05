@@ -15,6 +15,9 @@ const currentPreset = () => selectedEnvironment === environmentOf(preset) ? {...
 const MAX_IMPORT = 256 * 1024;
 let worker = null, timeout = null, timer = null, serial = 0;
 let waiting = false, ready = false, phase = 'idle', intent = null, preparedObservation=null;
+// Keep the learner's last explicit choice even when the live mask leaves the
+// native select with no selected option (Firefox clears it on disable).
+let manualPreference='0';
 let trace = [], resultConfig = null, engineVersion = null, backend = null, stopReason = null, stale = false;
 let imported = null, importedDraft = false, importSerial = 0;
 let calcWorker=null, calcTimer=null, calcTimeout=null, calcSerial=0, calculation=null;
@@ -48,7 +51,7 @@ function config() {
 function remember() {
   if (importedDraft) return;
   try {
-    localStorage.setItem(storageKey(), JSON.stringify({schemaVersion:1, config:config(), action:Number($('action').value)}));
+    localStorage.setItem(storageKey(), JSON.stringify({schemaVersion:1, config:config(), action:Number(manualPreference)}));
     $('storage-status').textContent = 'Draft saved locally.';
   } catch {
     $('storage-status').textContent = 'Device storage is unavailable or full. Draft remains in this tab only.';
@@ -151,7 +154,8 @@ function applyConfig(c) {
   $('reward-mode').value=c.rewardMode??'proxy';
   $('room-penalty').value=c.penalty??0;
   $('shaping-gamma').value=c.shapingGamma??1;
-  $('action').value = String(c.action ?? 0);
+  manualPreference=String(c.action??0);
+  $('action').value=manualPreference;
   showMode();
 }
 applyConfig(loadDraft());
@@ -298,11 +302,27 @@ function renderMask(obs,model){
   textMask('prepared-state',usable?formatState(obs,model):'Prepare experiment to observe the model.');
   const mask=usable?obs.actionMask:null;
   textMask('allowed-actions',mask?model.actions.filter((_,index)=>mask[index]).join(', ')||'None — episode ended.':'—');
-  for(const option of $('action').options)option.disabled=Boolean(mask&&!mask[Number(option.value)]);
-  if(mask&&$('action').value!==''&&!mask[Number($('action').value)]){
-    $('action').value='';
+  const action=$('action'),previous=action.value;
+  for(const option of action.options)option.disabled=Boolean(mask&&!mask[Number(option.value)]);
+  // Disabling options can itself change select.value in some browsers. Never
+  // let this choose an implicit replacement in a live trajectory.
+  if(!mask){
+    action.value=manualPreference;
+    textMask('mask-help','No live observation yet. Prepare experiment before stepping.');
+  }else if(!mask.some(Boolean)){
+    action.value='';
+    textMask('mask-help','There are no available actions in this ended episode. Prepare a new experiment.');
+  }else if(!trace.length&&preparedObservation===obs){
+    const index=mask[Number(manualPreference)]?Number(manualPreference):mask.findIndex(Boolean);
+    action.value=String(index);
+    textMask('mask-help',`Prepared with ${model.actions[index]} selected; no decision has been made. Choose another permitted action if desired, then Step or Run.`);
+  }else if(previous!==''&&mask[Number(previous)]){
+    action.value=previous;
+    textMask('mask-help','Unavailable actions are disabled by the actual model mask.');
+  }else{
+    action.value='';
     textMask('mask-help','The previous action is unavailable. Choose an allowed action before stepping.');
-  }else textMask('mask-help',mask?'Unavailable actions are disabled by the actual model mask.':'No action has been selected from an observed state yet.');
+  }
 }
 function textMask(id,value){$(id).textContent=value;}
 function renderRoom(last,model){
@@ -453,6 +473,7 @@ function start(kind) {
     return;
   }
   if (kind!=='prepare'&&worker && ready && phase==='ready') {
+    if(c.mode==='manual'&&$('action').value!==''&&(!env().prepare||manualActionAvailable())){manualPreference=$('action').value;remember();}
     intent = kind; stopReason = null;
     status(kind==='run'?'Running':'Making one decision…',kind==='run'?'running':'stepping');
     sendStep(); return;
@@ -481,7 +502,7 @@ function changed(event) {
   status(existed?`Setup changed — previous results are stale. ${requiresPreparation(env())?'Prepare experiment starts a fresh experiment.':'Run or Step starts a fresh experiment.'}`:requiresPreparation(env())?'Ready to prepare with the edited setup.':'Ready to start with the edited setup.','idle');
 }
 for (const id of ['seed','horizon','source','mode','schedule','epsilon','energy-start','harvest-probability','cross-probability','initial-moisture','initial-energy','observation-mode','moisture-guard','reward-mode','room-penalty','shaping-gamma']) $(id).addEventListener(['mode','schedule','energy-start','harvest-probability','cross-probability','initial-moisture','initial-energy','observation-mode','moisture-guard','reward-mode'].includes(id)?'change':'input',changed);
-$('action').addEventListener('change',()=>{remember();if(env().prepare&&manualActionAvailable())textMask('mask-help','Selected action is permitted by the actual model mask.');syncControls();});
+$('action').addEventListener('change',()=>{if($('action').value!=='')manualPreference=$('action').value;remember();if(env().prepare&&manualActionAvailable())textMask('mask-help','Selected action is permitted by the actual model mask.');syncControls();});
 if ($('environment')) $('environment').addEventListener('change',()=>{
   const next=$('environment').value;
   // Stop prior model; do not migrate its local data into the new model.
