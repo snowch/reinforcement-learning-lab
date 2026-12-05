@@ -65,8 +65,8 @@ Only synthetic models may contain known counterfactual reward distributions. Act
 - Chapters 1–2: **published**. Merged at 7d315ad (PR #19); independently verified on deployed Pages at four viewport widths (issue #4 closed).
 - Chapter 3: **published**. Merged at ef6009e (PR #20); deployed manifest and independent technical mobile smoke verified, live learner audit tracked separately.
 - Chapter 4 and Project A: **published**. Merged at 4115634 (PR #21); independent deployed learner and QA checks passed, issue #6 closed.
-- Chapters 5–6: **technically verified and learner-reviewed**. Merged at 1682ce4 (PR #24); deployed verification tracked separately by integration.
-- Chapters 7–8: **drafted**. Four tabular-control and four objective/constraint/observation lessons; awaiting integrated execution, independent review and deployment.
+- Chapters 5–6: **published**. Merged at 1682ce4 (PR #24); independent deployed learner and QA checks passed, issue #7 closed.
+- Chapters 7–8: **drafted**. Four code-first tabular-control lessons using actual editable Python/Gymnasium, and four concise genuine C/WASM objective/constraint/observation lessons. Awaiting integrated execution, independent review and deployment (#8, #25).
 - Chapters 9–16 and projects B–E: **planned** only. None of these plans represent execution, completed material or published routes.
 
 Update readiness from exact-head evidence, not lesson counts or author assurance. Do not publish a complete-chapter claim until all authored content and workbench activities in that chapter are independently reviewed and deployed.
