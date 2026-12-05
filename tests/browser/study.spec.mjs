@@ -67,7 +67,7 @@ async function exportRun(page) {
 async function assertTimeline(page, fixture) {
   await expect(rows(page)).toHaveCount(fixture.length);
   for (const [index, result] of fixture.entries()) {
-    const cells = rows(page).nth(index).getByRole('cell');
+    const cells = rows(page).nth(index).locator('th, td');
     await expect(cells.nth(0)).toHaveText(String(result.step));
     await expect(cells.nth(1)).toHaveText(result.action === 0 ? /Recall/i : /Reread/i);
     await expect(cells.nth(2)).toHaveText(String(result.reward));
@@ -100,7 +100,7 @@ function assertArchive(archive, fixture, expression) {
     if (i > 0) expect(row.observation).toEqual(archive.transitions[i - 1].nextObservation);
     expect(row.actionSource).toBe('code');
   }
-  expect(archive.stopReason).toBeTruthy();
+  expect(archive.stopReason).toBe('truncated');
 }
 
 test('homepage lesson link and direct playground execute genuine deterministic WASM', async ({ page, context, baseURL }, testInfo) => {
@@ -198,7 +198,7 @@ test('step is keyboard-operable and inspector distinguishes transition and horiz
   await page.keyboard.press('Enter');
   await expect(status(page)).toContainText(/Ready for another decision/i);
   await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page).first().getByRole('cell').nth(2)).toHaveText('1');
+  await expect(rows(page).first().locator('th, td').nth(2)).toHaveText('1');
   await openDisclosure(page, /^Inspect the last transition$/);
   await expect(page.locator('#inspector')).toBeVisible();
   await expect(page.locator('#inspector')).toContainText(/Previous decisions/i);
@@ -221,8 +221,13 @@ test('pause halts progress, resume advances, cancel stops and reset discards sta
   await expect.poll(() => rows(page).count()).toBeGreaterThan(0);
   await button(page, 'Pause').click();
   await expect(status(page)).toContainText(/Paused/i);
+  const countAtPause = await rows(page).count();
+  // Documented behaviour permits an already-requested decision to finish.
+  await new Promise(resolve => setTimeout(resolve, 200));
   const pausedCount = await rows(page).count();
   expect(pausedCount).toBeLessThan(100);
+  expect(pausedCount).toBeGreaterThanOrEqual(countAtPause);
+  expect(pausedCount).toBeLessThanOrEqual(countAtPause + 1);
   // Observe a quiet window longer than several ordinary 80ms decision intervals.
   await new Promise(resolve => setTimeout(resolve, 400));
   await expect(rows(page)).toHaveCount(pausedCount);
@@ -267,6 +272,19 @@ test('draft reload never starts a run; imported config is previewed and requires
   await openTools(page);
   const file = page.getByLabel('Import run', { exact: true });
   await file.setInputFiles({
+    name: 'invalid.json', mimeType: 'application/json',
+    buffer: Buffer.from('{"kind":"not-a-run"}'),
+  });
+  await expect(page.getByText(/Import rejected:/)).toBeVisible();
+  await expect(button(page, 'Use imported configuration')).toBeDisabled();
+  await expect(rows(page)).toHaveCount(0);
+  await file.setInputFiles({
+    name: 'oversized.json', mimeType: 'application/json',
+    buffer: Buffer.alloc(256 * 1024 + 1, 32),
+  });
+  await expect(page.getByText(/File is too large/)).toBeVisible();
+  await expect(button(page, 'Use imported configuration')).toBeDisabled();
+  await file.setInputFiles({
     name: 'synthetic-run.json',
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(archive)),
@@ -304,7 +322,7 @@ test('follow both published chapter-0 lessons from their unmodified starting pre
     await expect(status(page)).toContainText(/Ready for another decision/i);
   }
   expect((await exportRun(page)).transitions).toEqual(firstTwo);
-  await page.getByLabel('Seed', { exact: true }).fill('2');
+  await page.getByLabel('Seed', { exact: true }).fill('8');
   await button(page, 'Reset').click();
   for (const action of ['0', '1']) {
     await page.getByLabel('Action', { exact: true }).selectOption(action);
@@ -312,7 +330,7 @@ test('follow both published chapter-0 lessons from their unmodified starting pre
     await expect(status(page)).toContainText(/Ready for another decision/i);
   }
   await completeRun(page);
-  await assertTimeline(page, studyFixture(2, [0, 1, 1, 1, 1, 1, 1, 1]));
+  await assertTimeline(page, studyFixture(8, [0, 1, 1, 1, 1, 1, 1, 1]));
 
   // The second lesson's fixed baseline should start ready without user edits.
   await page.goto('lessons/rules-predictions-learners/');
@@ -333,11 +351,24 @@ test('follow both published chapter-0 lessons from their unmodified starting pre
   await expect(page.locator('#estimates')).toContainText(/Mean reward/i);
   await button(page, 'Step').click();
   await expect(status(page)).toContainText(/Ready for another decision/i);
-  await expect(rows(page).nth(2).getByRole('cell').nth(1)).toHaveText(/Recall/i);
+  await expect(rows(page).nth(2).locator('th, td').nth(1)).toHaveText(/Recall/i);
   await completeRun(page);
   await assertTimeline(page, studyFixture(1, [0, 1, 0, 0, 0, 0, 0, 0]));
 
+  await page.getByLabel('Seed', { exact: true }).fill('20');
+  await button(page, 'Reset').click();
+  await completeRun(page);
+  const learner20 = await exportRun(page);
+  expect(learner20.transitions.reduce((sum, r) => sum + r.reward, 0)).toBe(6);
+  await page.getByLabel('Mode', { exact: true }).selectOption('fixed');
+  await button(page, 'Reset').click();
+  await completeRun(page);
+  await assertTimeline(page, studyFixture(20, allRecall));
+  const fixed20 = await exportRun(page);
+  expect(fixed20.transitions.reduce((sum, r) => sum + r.reward, 0)).toBe(6);
+
   // The lesson's optional implementation activity changes the actual policy.
+  await page.getByLabel('Seed', { exact: true }).fill('1');
   await page.getByLabel('Mode', { exact: true }).selectOption('code');
   await expect(sourceField(page)).toHaveValue('steps % 2');
   await button(page, 'Reset').click();
