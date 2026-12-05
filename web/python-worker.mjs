@@ -52,8 +52,11 @@ function boundedOutput(runId) {
     const bytes=encoder.encode(String(text)+'\n');
     if(used+bytes.length>OUTPUT_LIMIT-markerBytes||messages>=MESSAGE_LIMIT-1){
       const remaining=Math.max(0,OUTPUT_LIMIT-markerBytes-used);
-      let fragment=decoder.decode(bytes.slice(0,remaining));
-      while(encoder.encode(fragment).length>remaining)fragment=fragment.slice(0,-1);
+      // Decode only a complete UTF-8 prefix. In particular, a partial
+      // four-byte code point with three bytes left must not become U+FFFD.
+      let end=Math.min(bytes.length,remaining);
+      while(end>0&&end<bytes.length&&(bytes[end]&0xc0)===0x80)end--;
+      const fragment=decoder.decode(bytes.subarray(0,end));
       emit(runId,'output',{stream,text:fragment+marker});
       limited=true;return;
     }
