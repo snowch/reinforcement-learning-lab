@@ -1,58 +1,6 @@
 # Original Reinforcement Learning Lab standalone Python example.
-# Supplied original model: Gymnasium manages reset seeds and TimeLimit.
-# The mask is this environment's info field; policy code must respect it.
 import gymnasium as gym
 import numpy as np
-
-STATES = ("Depot", "Junction", "Sheltered", "Goal")
-ACTIONS = ("Forward", "Detour")
-
-
-def allowed(state):
-    return np.array([state != 3, state < 2], dtype=bool)
-
-
-class DetourRoute(gym.Env):
-    observation_space = gym.spaces.Discrete(4)
-    action_space = gym.spaces.Discrete(2)
-
-    def __init__(self, crossing=0.75):
-        self.crossing = crossing
-        self.state = 0
-
-    def reset(self, *, seed=None, options=None):
-        super().reset(seed=seed)
-        self.state = 0
-        return self.state, {"action_mask": allowed(self.state)}
-
-    def step(self, action):
-        if not self.action_space.contains(action) or not allowed(self.state)[action]:
-            raise ValueError("Choose a permitted action.")
-        draw = self.np_random.random()  # one draw per transition
-        if self.state == 0:
-            self.state, reward = ((1, -1) if action == 0 else (2, -2))
-        elif self.state == 1:
-            if action == 1:
-                self.state, reward = 2, -2
-            else:
-                self.state, reward = (3, 4) if draw < self.crossing else (2, -3)
-        else:  # Sheltered: only Forward is permitted
-            self.state, reward = 3, 4
-        return self.state, reward, self.state == 3, False, {
-            "action_mask": allowed(self.state)
-        }
-
-
-def make_env(crossing, limit):
-    return gym.wrappers.TimeLimit(DetourRoute(crossing), max_episode_steps=limit)
-
-
-def choose(values, mask, epsilon, rng):
-    legal = np.flatnonzero(mask)
-    if rng.random() < epsilon:
-        return int(rng.choice(legal)), "explore"
-    return int(legal[np.argmax(values[legal])]), "greedy"
-
 
 # Declare the experiment before looking at any results.
 SEED = 16
@@ -124,7 +72,58 @@ def evaluate(policy):
     env.close()
     return results
 
+# Supplied original Gymnasium model and helpers. Leave these
+# unchanged unless the experiment explicitly asks you to edit them.
+STATES = ("Depot", "Junction", "Sheltered", "Goal")
+ACTIONS = ("Forward", "Detour")
 
+
+def allowed(state):
+    return np.array([state != 3, state < 2], dtype=bool)
+
+
+class DetourRoute(gym.Env):
+    observation_space = gym.spaces.Discrete(4)
+    action_space = gym.spaces.Discrete(2)
+
+    def __init__(self, crossing=0.75):
+        self.crossing = crossing
+        self.state = 0
+
+    def reset(self, *, seed=None, options=None):
+        super().reset(seed=seed)
+        self.state = 0
+        return self.state, {"action_mask": allowed(self.state)}
+
+    def step(self, action):
+        if not self.action_space.contains(action) or not allowed(self.state)[action]:
+            raise ValueError("Choose a permitted action.")
+        draw = self.np_random.random()  # one draw per transition
+        if self.state == 0:
+            self.state, reward = ((1, -1) if action == 0 else (2, -2))
+        elif self.state == 1:
+            if action == 1:
+                self.state, reward = 2, -2
+            else:
+                self.state, reward = (3, 4) if draw < self.crossing else (2, -3)
+        else:  # Sheltered: only Forward is permitted
+            self.state, reward = 3, 4
+        return self.state, reward, self.state == 3, False, {
+            "action_mask": allowed(self.state)
+        }
+
+
+def make_env(crossing, limit):
+    return gym.wrappers.TimeLimit(DetourRoute(crossing), max_episode_steps=limit)
+
+
+def choose(values, mask, epsilon, rng):
+    legal = np.flatnonzero(mask)
+    if rng.random() < epsilon:
+        return int(rng.choice(legal)), "explore"
+    return int(legal[np.argmax(values[legal])]), "greedy"
+
+# Execute the experiment.
 print("Gymnasium", gym.__version__, "NumPy", np.__version__)
 print(f"Train crossing={TRAIN_CROSSING}, seeds={TRAIN_SEEDS}, "
       f"holdout crossing={HOLDOUT_CROSSING}, seeds={TEST_SEEDS}")

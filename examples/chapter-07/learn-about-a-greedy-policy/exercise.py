@@ -1,9 +1,29 @@
 # Original Reinforcement Learning Lab standalone Python example.
-# Supplied original model: Gymnasium manages reset seeds and TimeLimit.
-# The mask is this environment's info field; policy code must respect it.
 import gymnasium as gym
 import numpy as np
 
+# Experiment settings: change one at a time.
+SEED = 16
+EPISODES = 6
+LIMIT = 3
+CROSSING = 0.75
+GAMMA = 0.9
+ALPHA = 0.5
+EPSILON = 0.4
+
+
+def target(reward, next_values, next_mask, next_action, terminated, gamma):
+    if terminated:
+        return reward                  # no future action at Goal
+    return reward + gamma * next_values[next_action]  # TODO: use legal maximum
+
+
+def update(before, reward, next_values, next_mask, next_action, terminated, gamma, alpha):
+    y = target(reward, next_values, next_mask, next_action, terminated, gamma)
+    return y, before + alpha * (y - before)
+
+# Supplied original Gymnasium model and helpers. Leave these
+# unchanged unless the experiment explicitly asks you to edit them.
 STATES = ("Depot", "Junction", "Sheltered", "Goal")
 ACTIONS = ("Forward", "Detour")
 
@@ -53,28 +73,7 @@ def choose(values, mask, epsilon, rng):
         return int(rng.choice(legal)), "explore"
     return int(legal[np.argmax(values[legal])]), "greedy"
 
-
-# Experiment settings: change one at a time.
-SEED = 16
-EPISODES = 6
-LIMIT = 3
-CROSSING = 0.75
-GAMMA = 0.9
-ALPHA = 0.5
-EPSILON = 0.4
-
-
-def target(reward, next_values, next_mask, next_action, terminated, gamma):
-    if terminated:
-        return reward                  # no future action at Goal
-    return reward + gamma * next_values[next_action]  # TODO: use legal maximum
-
-
-def update(before, reward, next_values, next_mask, next_action, terminated, gamma, alpha):
-    y = target(reward, next_values, next_mask, next_action, terminated, gamma)
-    return y, before + alpha * (y - before)
-
-
+# Execute the experiment.
 q = np.zeros((4, 2))
 visits = np.zeros((4, 2), dtype=int)
 rng = np.random.default_rng(SEED + 100_000)  # separate behavior stream

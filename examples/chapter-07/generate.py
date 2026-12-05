@@ -15,10 +15,26 @@ evaluation = (root / "templates/evaluation.py.in").read_text()
 sources = {}
 
 def put(slug, draft, body):
-    setup = model.split("\n\ndef choose(")[0] if slug == "end-state-and-time-limit" else model
+    # Keep the learner's edit targets near the first visible source lines. The
+    # supplied environment remains complete, above the first run/instantiation.
+    imports_marker = "import numpy as np\n\n"
+    setup = model.split(imports_marker, 1)[1]
+    if slug == "end-state-and-time-limit":
+        setup = setup.split("\n\ndef choose(")[0]
+        run_marker = "# TimeLimit stops"
+    elif slug == "compare-detour-policies":
+        run_marker = 'print("Gymnasium"'
+    else:
+        run_marker = "q = np.zeros"
+    prefix, tail = body.split(run_marker, 1)
     sources[root / slug / f"{draft}.py"] = (
         "# Original Reinforcement Learning Lab standalone Python example.\n"
-        + setup + "\n\n" + body
+        "import gymnasium as gym\nimport numpy as np\n\n"
+        + prefix.rstrip()
+        + "\n\n# Supplied original Gymnasium model and helpers. Leave these\n"
+          "# unchanged unless the experiment explicitly asks you to edit them.\n"
+        + setup.rstrip()
+        + "\n\n# Execute the experiment.\n" + run_marker + tail
     )
 
 for slug, target, bad, expect_y, expect_q in (

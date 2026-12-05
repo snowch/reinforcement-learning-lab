@@ -1,9 +1,31 @@
 # Original Reinforcement Learning Lab standalone Python example.
-# Supplied original model: Gymnasium manages reset seeds and TimeLimit.
-# The mask is this environment's info field; policy code must respect it.
 import gymnasium as gym
 import numpy as np
 
+# Diagnostic Q values below are declared by us, not trained estimates.
+GAMMA = 0.9
+ALPHA = 0.5
+
+
+def target(reward, values, mask, terminated, truncated):
+    if terminated:
+        return reward
+    return reward + GAMMA * np.max(values[mask])
+
+
+def inspect(label, before, result, q_next):
+    state, reward, terminated, truncated, info = result
+    mask = info["action_mask"]
+    y = target(reward, np.array(q_next), mask, terminated, truncated)
+    after = before + ALPHA * (y - before)
+    print(f"{label}: next={STATES[state]} reward={reward} "
+          f"terminated={terminated} truncated={truncated}")
+    print(f"  mask={mask.tolist()} q_next={q_next} target={y:.3f} "
+          f"updated Q={after:.3f}")
+    return y, after
+
+# Supplied original Gymnasium model and helpers. Leave these
+# unchanged unless the experiment explicitly asks you to edit them.
 STATES = ("Depot", "Junction", "Sheltered", "Goal")
 ACTIONS = ("Forward", "Detour")
 
@@ -46,30 +68,7 @@ class DetourRoute(gym.Env):
 def make_env(crossing, limit):
     return gym.wrappers.TimeLimit(DetourRoute(crossing), max_episode_steps=limit)
 
-
-# Diagnostic Q values below are declared by us, not trained estimates.
-GAMMA = 0.9
-ALPHA = 0.5
-
-
-def target(reward, values, mask, terminated, truncated):
-    if terminated:
-        return reward
-    return reward + GAMMA * np.max(values[mask])
-
-
-def inspect(label, before, result, q_next):
-    state, reward, terminated, truncated, info = result
-    mask = info["action_mask"]
-    y = target(reward, np.array(q_next), mask, terminated, truncated)
-    after = before + ALPHA * (y - before)
-    print(f"{label}: next={STATES[state]} reward={reward} "
-          f"terminated={terminated} truncated={truncated}")
-    print(f"  mask={mask.tolist()} q_next={q_next} target={y:.3f} "
-          f"updated Q={after:.3f}")
-    return y, after
-
-
+# Execute the experiment.
 # TimeLimit stops a live Junction state after one actual movement.
 env = make_env(0.75, limit=1)
 env.reset(seed=16)

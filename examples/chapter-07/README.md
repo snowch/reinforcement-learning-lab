@@ -6,11 +6,11 @@ Each lesson has `starter.py`, `exercise.py`, and a separate `reference.py`. The 
 
 Optional native verification (the browser course requires no installation):
 
-    python -m pip install gymnasium==0.29.1 numpy
+    python -m pip install gymnasium==0.29.1 numpy==2.4.3
     python examples/chapter-07/choose-and-update-a-q-cell/starter.py
     python examples/chapter-07/check.py
 
-The native checks run every starter and reference, check meaningful incomplete-exercise failures and actual corrected execution, verify selected hand-calculated trace/target values and require the evaluation distribution change to preserve the fitted training map. The browser profile uses the integration-qualified pinned Pyodide/Gymnasium/NumPy versions; no native library installation is needed there.
+The exact browser profile uses NumPy 2.4.3; these fixtures also passed native NumPy 2.3.5. Different native package versions may produce different stochastic traces and should be recorded with the result. The native checks run every starter and reference, check meaningful incomplete-exercise failures and actual corrected execution, verify selected hand-calculated trace/target values and require the evaluation distribution change to preserve the fitted training map. The browser profile uses the integration-qualified pinned Pyodide/Gymnasium/NumPy versions; no native library installation is needed there.
 
 Source-first authoring: common environment and individual experiment fragments live in `templates/*.py.in`. Run `python examples/chapter-07/generate.py` after editing fragments; `--check` rejects generated drift. Never substitute hardcoded printed traces for execution. Each learner-facing generated .py remains standalone and editable; generated reference files are independent drafts, not overwrites of saved learner work.
 

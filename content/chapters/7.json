@@ -12,7 +12,7 @@
       "objective": "Calculate and verify one SARSA target using the chosen next behavior action.",
       "intro": [
         "Chapter 6 used TD for state values. Here NumPy creates q = np.zeros((4, 2)): four state rows and two action columns. Zero is the initial estimate, not evidence from an unvisited cell.",
-        "The original Gymnasium environment models Depot, Junction, Shelter and Goal. Forward from Depot costs1; Detour costs2. At Junction, Forward reaches Goal (+4) with chance .75, otherwise Shelter (−3). From Shelter only Forward (+4) is legal. The code supplies reset(seed=...) and step, which returns observation, reward, terminated, truncated and info. Its explicit action_mask identifies permitted actions.",
+        "The original Gymnasium environment models Depot, Junction, Shelter and Goal. Forward from Depot costs1; Detour costs2. At Junction, Forward reaches Goal (+4) with chance .75, otherwise Shelter (−3). Detour at Junction costs 2 and leads to Shelter. From Shelter only Forward (+4) is legal. The code supplies reset(seed=...) and step, which returns observation, reward, terminated, truncated and info. Its explicit action_mask identifies permitted actions.",
         "SARSA means state, action, reward, next state, next action. Choose the next behavior action once, then use its Q estimate in the target: reward + gamma × next Q. At Goal use reward alone. In choose, np.flatnonzero finds permitted indices; np.argmax picks a largest legal estimate (the first on a tie)."
       ],
       "workedExample": [
@@ -20,7 +20,7 @@
       ],
       "prediction": "Suppose a sampled Depot/Forward movement earns −1, reaches Junction and the exploratory next action has Q0 while another legal action has Q2. Which continuation would SARSA use?",
       "instructions": [
-        "Select Starter in Source draft. Read target and update in Python source; the supplied environment and loop are in the same program. Seed16, six episodes and epsilon0.4 are set at the top.",
+        "Select Starter in Source draft. The settings, target and update functions are at the top of Python source. Leave the supplied model class and helpers unchanged. The rest is the complete training loop; seed16, six episodes and epsilon0.4 are prepared.",
         "Run code. In Program output find ep 2 step 1: compare selectedQ, maxQ, target and Q before/after. Does the following row execute the cached next action?",
         "Inspect the final Q/count rows and arithmetic fixture. A passing check verifies arithmetic, not a lucky policy win."
       ],
@@ -29,8 +29,8 @@
         "Gymnasium and NumPy generate these actual observations locally; their seeded random sequences differ from the earlier C model's generator. Same Python source and settings reproduce the run. At a natural terminal there is no next action."
       ],
       "change": [
-        "In Python source change ALPHA from 0.5 to 0, then Run code. Compare Q values and visit counts: transitions were still sampled, but the learning rate gives no estimate change.",
-        "Use Restore draft if you want the original starter, or change ALPHA back to 0.5."
+        "Change ALPHA from 0.5 to 0, then Run code. Training Q estimates stay zero while visit counts grow. The independently specified fixture at the end still uses its own alpha=.5; it can still print an updated Q=.2. That is not a trained cell.",
+        "Open Source and run details and select Restore draft to recover your original Starter, or change ALPHA back to 0.5."
       ],
       "exercise": "Select Own exercise and Run code. The incomplete target omits continuation, so an actual assertion fails after the trace. Calculate the stated fixture, repair the nonterminal return line, and Run code again. Reveal reference only to compare the separate solution.",
       "feedback": "Return reward + gamma * next_values[next_action] for a nonterminal state; keep the terminal branch returning reward. The stated fixture target is −.1 and new q=.2. The corrected program must also preserve terminal reward and rate0/1 behavior. The selected next action is not necessarily the maximum legal Q; compare the actual cached action against the following trace.",
@@ -70,7 +70,7 @@
       ],
       "change": [
         "Repair Own exercise's nonterminal line to return reward + gamma * np.max(next_values[next_mask]). Run code again. Compare the passing fixture and actual episode 2 update with Starter.",
-        "Reveal reference to check the complete solution without replacing your own draft. Download source to keep your exact runnable program."
+        "Reveal reference to check the complete solution without replacing your own draft. Open Source and run details and select Download source to keep your exact runnable program."
       ],
       "exercise": "For q=.5, reward=−1, gamma=.9, next legal values [3,1], compute the Q update at alpha=.5, 0 and 1. For q=1, reward4 at terminal, alpha=.5, calculate the update. Explain why taking the chosen next action's Q instead of max legal Q implements a different target. Keep your own corrected Python source as evidence.",
       "feedback": "Correct target=1.7; updates 1.1, .5 and 1.7 respectively. Terminal target4 gives 2.5. The actual repaired target must use the maximum of the permitted next-state values; at Goal there are none, so return reward directly. The learner draft's former assertion failure came from a real mathematical discrepancy, not a failed reward goal.",
@@ -151,7 +151,7 @@
       ],
       "change": [
         "In Own exercise change only HOLDOUT_CROSSING from .75 to .25, then Run code. Compare printed training counts/maps and actual holdout outcomes with the starter. Keep TRAIN_CROSSING unchanged. The changed distribution is an explicit sensitivity test, not training.",
-        "Reveal reference to check the changed configuration. Download source and retain the raw output for reproduction. If you tune a policy from these results, choose a new untouched holdout set before claiming a final comparison."
+        "Reveal reference to check the changed configuration. Open Source and run details; Download source saves the exact program and Download run retains the actual executed source, output and runtime metadata. If you tune a policy using these results, set aside a new untouched holdout set before a later final comparison."
       ],
       "exercise": "Plan another fair comparison with a new base seed chosen in advance. State the training and test budgets, model and objective; run the program with that seed, retain its separate seed lists and raw discounted returns, and explain whether the observed evidence justifies learning instead of a simple rule.",
       "feedback": "A fair report fixes the environment, maximum episode length, objective, training algorithm settings and holdout seeds for each comparison, reports actual training decisions and raw outcome variation, and never updates from the evaluation. If a simpler rule meets the objective, choose it. Distinct seeds provide reproducible different trials, not statistical proof of universal superiority. With the prescribed seeds and changed .25 holdout crossing rate, the Forward map's eight returns are −.46 and the Detour map's returns 1.6. The trained maps/counts remain unchanged; this is a deliberately changed synthetic distribution, not a universal ranking.",
