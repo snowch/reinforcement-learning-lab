@@ -44,7 +44,7 @@ test('actual multiline Python and NumPy edit changes output; runtime and downloa
  await expect(button(page,'Stop')).toBeDisabled();
  const source=code(2),output=await exec(page,source);
  expect(output).toContain('values [0, 2, 4, 6]');expect(output).toContain('total 12');expect(output).toContain('dot 56');
- await tools(page);await expect(field(page,'runtime')).toContainText(/python/i);await expect(field(page,'runtime')).toContainText(/numpy/i);
+ await tools(page);await expect(field(page,'runtime')).toContainText(/python/i);
  await field(page,'source').fill(code(3));await expect(field(page,'output-note')).toContainText(/Earlier output/);
  expect(await field(page,'output').textContent()).toBe(output);
  const modified=await exec(page,code(3));
@@ -55,6 +55,7 @@ test('actual multiline Python and NumPy edit changes output; runtime and downloa
  expect(await readFile(await file.path(),'utf8')).toBe(code(3));
  expect(errors).toEqual([]);expect(wasm.some(r=>r.status===200&&r.mime?.includes('application/wasm'))).toBe(true);
  await testInfo.attach('actual-python-evidence.json',{body:JSON.stringify({source:code(3),modified,wasm,requests,errors},null,2),contentType:'application/json'});
+ await expect(field(page,'runtime')).toContainText(/numpy/i);
 });
 
 test('own exercise, starter, reference and restore remain independent; reload never runs or restores results',async({page})=>{
