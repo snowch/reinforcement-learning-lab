@@ -66,15 +66,15 @@
         "Read the random action choice in the loop: env.action_space.sample(). Its choices are not fitted from experience. A known deterministic map permits a simple planned rule; one random trial does not establish a population-level performance comparison."
       ],
       "interpretation": [
-        "With the supplied route rule and limit20 the actual path reaches goal15 after six decisions, total1, terminated=True, truncated=False. With seed2, the uniform baseline reaches hole12 after five decisions, total0 and also terminated=True. The flags mark model completion, not necessarily a desirable outcome.",
+        "With the supplied route rule and limit 20 the actual path reaches goal 15 after six decisions, total 1, terminated=True, truncated=False. With seed 2, the uniform baseline reaches hole 12 after five decisions, total 0 and also terminated=True. The flags mark model completion, not necessarily a desirable outcome.",
         "A fixed mapping can use observations without learning from reward. The sampled random action sequence is only one trial. If a different map or slippery transitions were used, the hand-built route might no longer be appropriate."
       ],
       "change": [
-        "Change LIMIT from 20 to 3 and Run code. The route stops at observation9 with no goal reward, terminated=False, truncated=True. This is an incomplete route, not a natural failure.",
+        "Change LIMIT from 20 to 3 and Run code. The route stops at observation 9 with no goal reward, terminated=False, truncated=True. This is an incomplete route, not a natural failure.",
         "Change LIMIT to 6 and Run code. The route arrives at the goal exactly at the cap: terminated=True and truncated=True. Restore LIMIT=20 and compare results. The wrapper can set both flags on one step."
       ],
       "exercise": "Select Own exercise. Its dictionary chooses Right at observation 4. Predict the next cell from the map, then Run code and inspect the actual route. Repair the mapping at key 4 to DOWN and Run code again. Explain why the repaired mapping reaches the goal without learning and how a limit of 3 changes the recorded outcome.",
-      "feedback": "Observation4 is the second row, first column. Right reaches hole5, ending the episode with reward0, so the incorrect rule actually stops after two decisions. Choosing Down at 4 takes the safe route to goal15 after six decisions and receives reward1. At limit3 the repaired mapping reaches safe cell9 but is truncated before reaching the goal. Neither result proves the rule works for other maps or slippery movement.",
+      "feedback": "Observation 4 is the second row, first column. Right reaches hole 5, ending the episode with reward 0, so the incorrect rule actually stops after two decisions. Choosing Down at 4 takes the safe route to goal 15 after six decisions and receives reward 1. At limit 3 the repaired mapping reaches safe cell 9 but is truncated before reaching the goal. Neither result proves the rule works for other maps or slippery movement.",
       "takeaway": "A policy can be a small readable function from observation to action. Good choices depend on the future transitions they make possible, not merely the next reward.",
       "activity": "python",
       "python": {
@@ -104,10 +104,10 @@
       "instructions": [
         "Select Starter. Read momentum_policy near the top, which unpacks observation into position and velocity. It returns LEFT if velocity is zero or negative, otherwise RIGHT. Run code.",
         "Compare the actual initial positions and velocities; they match because the environments reset with the same seed. Inspect decision 1 for each rule: always-right moves slightly right, momentum moves slightly left. Both receive −1.",
-        "Read each actual final printed row and summary. The supplied seed2 and limit200 compare a goal-reaching run to an incomplete run; record actual decisions, total reward and both flags. The hand rule checks at the end verify the velocity-direction expression, not a universal guarantee of good performance."
+        "Read each actual final printed row and summary. The supplied seed 2 and limit 200 compare a goal-reaching run to an incomplete run; record actual decisions, total reward and both flags. The hand rule checks at the end verify the velocity-direction expression, not a universal guarantee of good performance."
       ],
       "interpretation": [
-        "At seed2 the actual initial position is about −0.547678. The momentum rule first moves left to about −0.548497, farther from the right-hand goal; the immediate reward is still −1. Yet its later state includes velocity that helps it climb the other side. The actual run reaches position about 0.505911 after 156 decisions, total −156.",
+        "At seed 2 the actual initial position is about −0.547678. The momentum rule first moves left to about −0.548497, farther from the right-hand goal; the immediate reward is still −1. Yet its later state includes velocity that helps it climb the other side. The actual run reaches position about 0.505911 after 156 decisions, total −156.",
         "Always-right at the same reset stops at the external 200-decision limit without reaching the goal, total −200. That is a comparison of these two actual runs under the declared budget, not proof that the sign rule is optimal or will always succeed. The same immediate rewards hid different longer-term consequences."
       ],
       "change": [
