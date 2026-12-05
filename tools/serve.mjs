@@ -15,7 +15,7 @@ http.createServer(async (req, res) => {
     if (file !== root && !file.startsWith(root + sep)) { res.writeHead(404); res.end('Not found'); return; }
     if ((await stat(file)).isDirectory()) file = resolve(file, 'index.html');
     const data = await readFile(file);
-    res.writeHead(200, {'Content-Type':mime[extname(file)] ?? 'application/octet-stream', 'X-Content-Type-Options':'nosniff', 'Cache-Control':'no-store'});
+    res.writeHead(200, {'Content-Type':mime[extname(file)] ?? 'application/octet-stream', 'X-Content-Type-Options':'nosniff', 'Cache-Control':'no-store', 'Access-Control-Allow-Origin':'*'});
     res.end(data);
   } catch { res.writeHead(404); res.end('Not found'); }
 }).listen(port, '0.0.0.0', () => console.log(`http://localhost:${port}${base}`));
