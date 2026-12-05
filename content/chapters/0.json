@@ -5,7 +5,7 @@
     {
       "id": "choose-observe-repeat",
       "title": "Choose, observe, repeat",
-      "summary": "Run real Gymnasium FrozenLake in Python. Start at square 0; goal is 15. Edit the action list (0 Left, 1 Down, 2 Right, 3 Up) and inspect actual feedback.",
+      "summary": "Run real Gymnasium FrozenLake in Python. Change ACTIONS and inspect actual feedback.",
       "prerequisites": [],
       "objective": "Identify the information available before a decision, the action chosen and the feedback that arrived afterwards, using a recorded interaction.",
       "intro": [
@@ -16,7 +16,7 @@
       "workedExample": [
         "Illustrative transition from square 0 if you choose Down (1): the move leads to square 4, reward 0. The current observation and chosen action are known before feedback; the resulting observation and reward arrive afterwards."
       ],
-      "prediction": "Before running, guess whether the six supplied moves reach square 15. Check Start observation and the last Next and Reward. Then replace only ACTIONS with [1, 2]: predict whether the shorter list reaches Goal.",
+      "prediction": "Will the six Starter moves reach goal 15? Run to check, then try ACTIONS = [1, 2].",
       "instructions": [
         "You do not need to memorize Python. Select Run code with the supplied list and wait for the local Gymnasium runtime. In Program output find Start observation, then the first row: Observation, Action, Reward, Next. Find the last row and its Terminal flag.",
         "Run code again without editing. A new execution resets the environment with the same settings, so this deterministic path gives the same trace. No learning takes place yet.",
