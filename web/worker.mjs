@@ -1,6 +1,15 @@
-/* Versioned study/delivery/battery protocol. All model transitions and math run in WASM. */
-const MODES = new Map([['manual', 0], ['fixed', 1], ['random', 2], ['learner', 3], ['code', 4]]);
-const ENVIRONMENTS = new Map([['study-v1', 0], ['delivery-v1', 1], ['battery-v1', 2]]);
+/* Versioned study/route/battery/bandit protocol. All model transitions and math run in WASM. */
+const MODES = new Map([['manual', 0], ['fixed', 1], ['random', 2], ['learner', 3], ['code', 4],
+  ['uniform', 5], ['greedy', 6], ['epsilon', 7], ['optimistic', 8], ['ucb', 9]]);
+const ENVIRONMENTS = new Map([['study-v1', 0], ['delivery-v1', 1], ['battery-v1', 2],
+  ['bandit-study-v1', 3], ['bandit-device-v1', 4]]);
+const BANDIT_MODES = new Set(['manual', 'fixed', 'uniform', 'greedy', 'epsilon', 'optimistic', 'ucb']);
+const BANDIT_REASONS = ['', 'manual', 'fixed', 'uniform', 'greedy', 'epsilon-explore',
+  'epsilon-exploit', 'optimistic-unseen', 'optimistic-greedy', 'ucb-unseen', 'ucb-score'];
+const isBandit = environment => environment === 'bandit-study-v1' || environment === 'bandit-device-v1';
+const nullable = n => n < 0 ? null : n;
+const pair = getter => [getter(0), getter(1)];
+const nullablePair = getter => pair(getter).map(nullable);
 const BACKEND = 'WebAssembly';
 const ERRORS = [
   '', 'Invalid experiment configuration.', 'Choose action 0 or 1.',
@@ -37,7 +46,12 @@ function snapshot(wasm, environment) {
     means: [wasm.rl_mean(0), wasm.rl_mean(1)],
     totalReward: wasm.rl_total_reward()
   };
-  if (environment !== 'study-v1') {
+  if (isBandit(environment)) {
+    observation.means = observation.means.map((mean, i) => observation.counts[i] ? mean : null);
+    observation.sampleSD = nullablePair(wasm.rl_bandit_sd);
+    const canAct = !wasm.rl_truncated();
+    observation.actionMask = [canAct, canAct];
+  } else if (environment !== 'study-v1') {
     observation.state = environment === 'delivery-v1'
       ? { position: wasm.rl_position() }
       : { energy: wasm.rl_energy(), slot: wasm.rl_slot() };
@@ -52,13 +66,27 @@ function validate(message) {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new Error('Seed must be an integer from 0 to 4294967295.');
   if (!Number.isInteger(horizon) || horizon < 1 || horizon > 100) throw new Error('Horizon must be an integer from 1 to 100.');
   if (!MODES.has(mode)) throw new Error('Unknown decision mode.');
-  if (environment !== 'study-v1' && (mode === 'learner' || mode === 'code')) {
-    throw new Error('This model supports Manual, Fixed and Random modes.');
+  if (isBandit(environment)) {
+    if (!BANDIT_MODES.has(mode)) throw new Error('Unknown mode for this bandit.');
+  } else if (MODES.get(mode) > 4 || (environment !== 'study-v1' && (mode === 'learner' || mode === 'code'))) {
+    throw new Error('Unknown mode for this model.');
   }
   if (typeof source !== 'string' || source.length > 256 || /[^\x09\x0a\x0d\x20-\x7e]/u.test(source)) {
     throw new Error('Source is limited to 256 ASCII characters.');
   }
-  return { environment, seed, mode, source, horizon };
+  const config = { environment, seed, mode, source, horizon };
+  if (isBandit(environment)) {
+    const { schedule = 'stationary', epsilon = 0.2 } = message;
+    if ((schedule !== 'stationary' && schedule !== 'drift') ||
+        (environment === 'bandit-study-v1' && schedule !== 'stationary')) {
+      throw new Error('Drift after 20 decisions is available only for the device bandit.');
+    }
+    if (typeof epsilon !== 'number' || !Number.isFinite(epsilon) || epsilon < 0 || epsilon > 1) {
+      throw new Error('Epsilon must be a number from 0 to 1.');
+    }
+    Object.assign(config, { schedule, epsilon });
+  }
+  return config;
 }
 function newJob() {
   ++generation;
@@ -83,7 +111,10 @@ async function initialize(message) {
     const config = validate(message);
     const wasm = await loadEngine();
     if (token !== generation) return;
-    check(wasm.rl_reset_env(config.seed, config.horizon, ENVIRONMENTS.get(config.environment)), wasm);
+    const env = ENVIRONMENTS.get(config.environment);
+    check(isBandit(config.environment)
+      ? wasm.rl_reset_bandit(config.seed, config.horizon, env, Number(config.schedule === 'drift'), config.epsilon)
+      : wasm.rl_reset_env(config.seed, config.horizon, env), wasm);
     if (config.mode === 'code') {
       const input = new TextEncoder().encode(config.source);
       new Uint8Array(wasm.memory.buffer, wasm.rl_source_ptr(), input.length).set(input);
@@ -120,6 +151,19 @@ function step(message) {
       transition.info = { delivered: transition.terminated, blocked: Boolean(wasm.rl_blocked()) };
     } else if (environment === 'battery-v1') {
       transition.info = { sent: Boolean(wasm.rl_sent()), energyUsed: wasm.rl_energy_used(), charged: wasm.rl_charged() };
+    } else if (isBandit(environment)) {
+      transition.info = {
+        decisionReason: BANDIT_REASONS[wasm.rl_bandit_reason()],
+        selectionEstimates: nullablePair(wasm.rl_bandit_estimate),
+        ucbBonuses: nullablePair(wasm.rl_bandit_bonus),
+        selectionScores: nullablePair(wasm.rl_bandit_score),
+        oracle: {
+          probabilities: pair(wasm.rl_bandit_probability),
+          regretIncrement: wasm.rl_bandit_increment_half() / 2,
+          cumulativeRegret: wasm.rl_bandit_regret_half() / 2,
+          regime: wasm.rl_bandit_changed() ? 'changed' : 'initial'
+        }
+      };
     }
     send('trace', message.runId, { backend: BACKEND, engineVersion: environment, transition, observation: nextObservation });
   } catch (error) {
@@ -162,17 +206,36 @@ function scheduleRepeat(job) {
     const { wasm, config, rows, runId } = job;
     try {
       const seed = wasm.rl_repeat_seed(config.seed, rows.length) >>> 0;
-      check(wasm.rl_repeat_trial(ENVIRONMENTS.get(config.environment), seed, config.horizon, MODES.get(config.mode)), wasm);
+      const env = ENVIRONMENTS.get(config.environment), mode = MODES.get(config.mode);
+      const bandit = isBandit(config.environment);
+      check(bandit
+        ? wasm.rl_repeat_bandit(env, seed, config.horizon, mode, Number(config.schedule === 'drift'), config.epsilon)
+        : wasm.rl_repeat_trial(env, seed, config.horizon, mode), wasm);
       const row = { seed, totalReward: wasm.rl_total_reward(), steps: wasm.rl_steps(),
         terminated: Boolean(wasm.rl_terminated()), truncated: Boolean(wasm.rl_truncated()) };
+      if (bandit) {
+        const counts = pair(wasm.rl_count), first20Counts = pair(wasm.rl_bandit_first20_count);
+        const first20Reward = wasm.rl_bandit_first20_reward();
+        Object.assign(row, { regret: wasm.rl_bandit_regret_half() / 2, counts, first20Counts,
+          laterCounts: counts.map((count, i) => count - first20Counts[i]),
+          first20Reward, laterReward: row.totalReward - first20Reward });
+      }
       rows.push(row);
       const meta = { backend: BACKEND, engineVersion: config.environment, config };
       send('repeatProgress', runId, { ...meta, completed: rows.length, trials: config.trials, row });
       if (rows.length === config.trials) {
         new Int32Array(wasm.memory.buffer, wasm.rl_values_ptr(), rows.length).set(rows.map(r => r.totalReward));
         check(wasm.rl_summarize(rows.length), wasm);
-        send('repeatComplete', runId, { ...meta, rows, summary: { n: rows.length, mean: wasm.rl_summary_mean(),
-          min: wasm.rl_summary_min(), max: wasm.rl_summary_max() } });
+        const summary = { n: rows.length, mean: wasm.rl_summary_mean(),
+          min: wasm.rl_summary_min(), max: wasm.rl_summary_max() };
+        if (bandit) {
+          // Regret uses exact integer half-point units; summarize the raw values in WASM.
+          new Int32Array(wasm.memory.buffer, wasm.rl_values_ptr(), rows.length).set(rows.map(r => r.regret * 2));
+          check(wasm.rl_summarize(rows.length), wasm);
+          summary.regret = { mean: wasm.rl_summary_mean() / 2, min: wasm.rl_summary_min() / 2,
+            max: wasm.rl_summary_max() / 2 };
+        }
+        send('repeatComplete', runId, { ...meta, rows, summary });
         repeatJob = null;
       } else scheduleRepeat(job);
     } catch (error) {
@@ -185,11 +248,14 @@ function scheduleRepeat(job) {
 async function repeat(message) {
   const token = newJob();
   try {
-    const { environment, seed, mode, horizon } = validate(message);
+    const { environment, seed, mode, horizon, schedule, epsilon } = validate(message);
     const { trials } = message;
-    if (mode !== 'fixed' && mode !== 'random') throw new Error('Repeated trials require Fixed or Random mode.');
+    if (isBandit(environment)) {
+      if (mode === 'manual') throw new Error('Repeated bandit trials require an automatic policy, not Manual.');
+    } else if (mode !== 'fixed' && mode !== 'random') throw new Error('Repeated trials require Fixed or Random mode.');
     if (!Number.isInteger(trials) || trials < 2 || trials > 100) throw new Error('Trials must be an integer from 2 to 100.');
     const config = { environment, seed, mode, horizon, trials };
+    if (isBandit(environment)) Object.assign(config, { schedule, epsilon });
     const job = { runId: message.runId, config, rows: [], paused: false, wasm: null };
     repeatJob = job;
     const wasm = await loadEngine();

@@ -9,7 +9,10 @@ const exports = [
   'reset_env', 'terminated', 'position', 'energy', 'slot', 'blocked', 'sent',
   'energy_used', 'charged', 'values_ptr', 'calculate_returns', 'term_weight',
   'term_contribution', 'discounted_total', 'undiscounted_total', 'repeat_seed',
-  'repeat_trial', 'summarize', 'summary_mean', 'summary_min', 'summary_max'
+  'repeat_trial', 'summarize', 'summary_mean', 'summary_min', 'summary_max',
+  'reset_bandit', 'repeat_bandit', 'bandit_reason', 'bandit_estimate', 'bandit_bonus',
+  'bandit_score', 'bandit_sd', 'bandit_ucb_score', 'bandit_changed', 'bandit_probability',
+  'bandit_regret_half', 'bandit_increment_half', 'bandit_first20_count', 'bandit_first20_reward'
 ].map(name => '--export=rl_' + name);
 
 // Freestanding, zero imports, explicitly bounded one-page linear memory.
@@ -18,5 +21,5 @@ execFileSync(zig, [
   '--stack', '16384', '--initial-memory=65536', '--max-memory=65536',
   '--entry', 'rl_reset', ...exports,
   '-cflags', '-std=c11', '-Wall', '-Wextra', '-Werror', '-ffp-contract=off',
-  '--', 'study.c', '-femit-bin=engine.wasm'
+  '--', 'study.c', 'bandit.c', '-femit-bin=engine.wasm'
 ], { cwd, stdio: 'inherit' });

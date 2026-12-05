@@ -2,14 +2,15 @@
 #define STUDY_H
 #include <stdint.h>
 
-enum { MANUAL, FIXED, RANDOM, LEARNER, CODE };
-enum { STUDY, DELIVERY, BATTERY };
+enum { MANUAL, FIXED, RANDOM, LEARNER, CODE, UNIFORM, GREEDY, EPSILON, OPTIMISTIC, UCB };
+enum { STUDY, DELIVERY, BATTERY, BANDIT_STUDY, BANDIT_DEVICE };
 enum { RL_OK, RL_CONFIG, RL_ACTION, RL_DONE, RL_SOURCE_LENGTH, RL_SYNTAX, RL_DEPTH, RL_NUMBER, RL_DIVIDE, RL_MODULO, RL_CODE_ACTION, RL_MATH_INPUT };
 #define RL_SOURCE_MAX 256u
 #define RL_HORIZON_MAX 100u
 
 int rl_reset(uint32_t seed, uint32_t horizon);
 int rl_reset_env(uint32_t seed, uint32_t horizon, int environment);
+int rl_reset_bandit(uint32_t seed, uint32_t horizon, int environment, int drift, double epsilon);
 int rl_step(int mode, int manual_action);
 char *rl_source_ptr(void);
 int rl_prepare_source(uint32_t length);
@@ -30,6 +31,21 @@ int rl_sent(void);
 int rl_energy_used(void);
 int rl_charged(void);
 
+/* Bandit traces: pre-action policy evidence, separate post-action oracle. */
+int rl_bandit_reason(void);
+double rl_bandit_estimate(int action);
+double rl_bandit_bonus(int action);
+double rl_bandit_score(int action);
+double rl_bandit_sd(int action);
+double rl_bandit_ucb_score(uint32_t count, uint32_t successes, uint32_t completed);
+int rl_bandit_changed(void);
+double rl_bandit_probability(int action);
+uint32_t rl_bandit_regret_half(void);
+uint32_t rl_bandit_increment_half(void);
+uint32_t rl_bandit_first20_count(int action);
+int32_t rl_bandit_first20_reward(void);
+
+
 /* Bounded calculation APIs. Copy input values into rl_values_ptr(), then call
  * the appropriate operation before reading result getters. */
 int32_t *rl_values_ptr(void);
@@ -40,6 +56,7 @@ double rl_discounted_total(void);
 int32_t rl_undiscounted_total(void);
 uint32_t rl_repeat_seed(uint32_t base, uint32_t index);
 int rl_repeat_trial(int environment, uint32_t seed, uint32_t horizon, int mode);
+int rl_repeat_bandit(int environment, uint32_t seed, uint32_t horizon, int mode, int drift, double epsilon);
 int rl_summarize(uint32_t count);
 double rl_summary_mean(void);
 int32_t rl_summary_min(void);

@@ -1,11 +1,18 @@
 /* Original educational models. All rewards are synthetic, not measured outcomes. */
 #include "study.h"
+#include "bandit.h"
 
 static uint32_t env_rng, action_rng, horizon, steps, counts[2];
 static int32_t sums[2];
 static int environment, position, energy;
 static int blocked, sent, energy_used, charged;
 static int terminated;
+static int bandit_drift, bandit_changed;
+static double bandit_epsilon;
+static BanditChoice bandit_choice;
+static int bandit_probability_quarters[2];
+static uint32_t bandit_regret_half, bandit_increment_half, bandit_first20_counts[2];
+static int32_t bandit_first20_reward;
 static int last_reward, last_action;
 static char source[RL_SOURCE_MAX];
 static uint32_t source_length, error_at;
@@ -20,8 +27,8 @@ int rl_reset(uint32_t seed, uint32_t limit) {
     return rl_reset_env(seed, limit, STUDY);
 }
 
-int rl_reset_env(uint32_t seed, uint32_t limit, int env) {
-    if (limit == 0 || limit > RL_HORIZON_MAX || env < STUDY || env > BATTERY) return RL_CONFIG;
+static int reset_common(uint32_t seed, uint32_t limit, int env) {
+    if (limit == 0 || limit > RL_HORIZON_MAX || env < STUDY || env > BANDIT_DEVICE) return RL_CONFIG;
     environment = env;
     env_rng = seed;
     action_rng = seed ^ UINT32_C(0x9e3779b9);
@@ -35,6 +42,33 @@ int rl_reset_env(uint32_t seed, uint32_t limit, int env) {
     last_reward = last_action = -1;
     source_length = 0;
     error_at = 0;
+    bandit_drift = bandit_changed = 0;
+    bandit_epsilon = 0.2;
+    bandit_choice.action = -1;
+    bandit_choice.reason = B_NONE;
+    bandit_regret_half = bandit_increment_half = 0;
+    bandit_first20_reward = 0;
+    for (int i = 0; i < 2; i++) {
+        bandit_choice.estimates[i] = bandit_choice.bonuses[i] = bandit_choice.scores[i] = -1.0;
+        bandit_probability_quarters[i] = 0;
+        bandit_first20_counts[i] = 0;
+    }
+    return RL_OK;
+}
+int rl_reset_env(uint32_t seed, uint32_t limit, int env) {
+    if (env > BATTERY) return RL_CONFIG; /* Legacy model contracts unchanged. */
+    return reset_common(seed, limit, env);
+}
+int rl_reset_bandit(uint32_t seed, uint32_t limit, int env, int drift, double epsilon) {
+    if ((env != BANDIT_STUDY && env != BANDIT_DEVICE) ||
+        (drift != 0 && drift != 1) || (env == BANDIT_STUDY && drift) ||
+        !(epsilon >= 0.0 && epsilon <= 1.0)) return RL_CONFIG;
+    int rc = reset_common(seed, limit, env);
+    if (rc) return rc;
+    bandit_drift = drift;
+    bandit_epsilon = epsilon;
+    env_rng = bandit_mix32(seed ^ UINT32_C(0xa341316c));
+    action_rng = bandit_mix32(seed ^ UINT32_C(0xc8013ea4));
     return RL_OK;
 }
 uint32_t rl_steps(void) { return steps; }
@@ -55,6 +89,24 @@ int rl_energy_used(void) { return energy_used; }
 int rl_charged(void) { return charged; }
 char *rl_source_ptr(void) { return source; }
 uint32_t rl_error_at(void) { return error_at; }
+
+/* Negative numeric sentinels map to null for unavailable policy evidence. */
+int rl_bandit_reason(void) { return bandit_choice.reason; }
+double rl_bandit_estimate(int a) { return a == 0 || a == 1 ? bandit_choice.estimates[a] : -1.0; }
+double rl_bandit_bonus(int a) { return a == 0 || a == 1 ? bandit_choice.bonuses[a] : -1.0; }
+double rl_bandit_score(int a) { return a == 0 || a == 1 ? bandit_choice.scores[a] : -1.0; }
+double rl_bandit_sd(int a) {
+    return environment >= BANDIT_STUDY && (a == 0 || a == 1) ? bandit_sample_sd(counts[a], (uint32_t)sums[a]) : -1.0;
+}
+double rl_bandit_ucb_score(uint32_t count, uint32_t successes, uint32_t completed) {
+    return bandit_ucb_score(count, successes, completed);
+}
+int rl_bandit_changed(void) { return bandit_changed; }
+double rl_bandit_probability(int a) { return a == 0 || a == 1 ? bandit_probability_quarters[a] / 4.0 : -1.0; }
+uint32_t rl_bandit_regret_half(void) { return bandit_regret_half; }
+uint32_t rl_bandit_increment_half(void) { return bandit_increment_half; }
+uint32_t rl_bandit_first20_count(int a) { return a == 0 || a == 1 ? bandit_first20_counts[a] : 0; }
+int32_t rl_bandit_first20_reward(void) { return bandit_first20_reward; }
 
 /*
  * A complete, deliberately bounded expression language, not C or JavaScript.
@@ -227,7 +279,20 @@ int rl_step(int mode, int manual_action) {
     if (rl_terminated() || rl_truncated()) return RL_DONE;
     if (environment != STUDY && (mode == LEARNER || mode == CODE)) return RL_CONFIG;
     int a;
-    switch (mode) {
+    if (environment >= BANDIT_STUDY) {
+        if (!bandit_mode(mode)) return RL_CONFIG;
+        if (mode == MANUAL && manual_action != 0 && manual_action != 1) return RL_ACTION;
+        /* Stage draws in a local copy: invalid decisions cannot advance RNG. */
+        uint32_t next_policy = action_rng;
+        double branch = (double)bandit_draw(&next_policy) / 4294967296.0;
+        int uniform = (int)(bandit_draw(&next_policy) >> 31);
+        BanditChoice choice;
+        int rc = bandit_choose(&choice, mode, manual_action, counts, sums, bandit_epsilon, branch, uniform);
+        if (rc) return rc;
+        bandit_choice = choice;
+        action_rng = next_policy;
+        a = choice.action;
+    } else switch (mode) {
         case MANUAL:
             if (manual_action != 0 && manual_action != 1) return RL_ACTION;
             a = manual_action;
@@ -288,6 +353,21 @@ int rl_step(int mode, int manual_action) {
             }
             terminated = steps == 1; /* End after second opportunity. */
             break;
+        case BANDIT_STUDY:
+        case BANDIT_DEVICE:
+            /* Only now, after selecting a, does the environment use the model
+               probabilities. The agent receives just the selected reward. */
+            for (int i = 0; i < 2; i++)
+                bandit_probability_quarters[i] = bandit_reward_quarters(environment, bandit_drift, steps, i);
+            bandit_changed = environment == BANDIT_DEVICE && bandit_drift && steps >= 20;
+            reward = bandit_draw(&env_rng) < (uint32_t)bandit_probability_quarters[a] * UINT32_C(0x40000000);
+            bandit_increment_half = bandit_probability_quarters[a] == 3 ? 0u : 1u;
+            bandit_regret_half += bandit_increment_half;
+            if (steps < 20) {
+                bandit_first20_counts[a]++;
+                bandit_first20_reward += reward;
+            }
+            break;
         default: return RL_CONFIG;
     }
     counts[a]++;
@@ -334,13 +414,7 @@ int32_t rl_undiscounted_total(void) { return undiscounted_total; }
 
 uint32_t rl_repeat_seed(uint32_t base, uint32_t index) {
     /* Spread nearby seeds via the fmix32 integer finalizer; zero-based index. */
-    uint32_t n = base + index * UINT32_C(0x9e3779b9);
-    n ^= n >> 16;
-    n *= UINT32_C(0x85ebca6b);
-    n ^= n >> 13;
-    n *= UINT32_C(0xc2b2ae35);
-    n ^= n >> 16;
-    return n;
+    return bandit_mix32(base + index * UINT32_C(0x9e3779b9));
 }
 
 int rl_repeat_trial(int env, uint32_t seed, uint32_t limit, int mode) {
@@ -348,6 +422,17 @@ int rl_repeat_trial(int env, uint32_t seed, uint32_t limit, int mode) {
     int rc = rl_reset_env(seed, limit, env);
     if (rc) return rc;
     while (!rl_terminated() && !rl_truncated()) {
+        rc = rl_step(mode, 0);
+        if (rc) return rc;
+    }
+    return RL_OK;
+}
+
+int rl_repeat_bandit(int env, uint32_t seed, uint32_t limit, int mode, int drift, double epsilon) {
+    if (!bandit_automatic(mode)) return RL_CONFIG;
+    int rc = rl_reset_bandit(seed, limit, env, drift, epsilon);
+    if (rc) return rc;
+    while (!rl_truncated()) {
         rc = rl_step(mode, 0);
         if (rc) return rc;
     }
