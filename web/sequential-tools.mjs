@@ -32,7 +32,7 @@ function download(name,value){
 }
 function settingsEqual(a,b){
   if(!a||!b)return false;
-  return Object.keys(b).every(key=>Array.isArray(b[key])?JSON.stringify(a[key])===JSON.stringify(b[key]):a[key]===b[key]);
+  return Object.keys(b).every(key=>b[key]!==null&&typeof b[key]==='object'?JSON.stringify(a[key])===JSON.stringify(b[key]):a[key]===b[key]);
 }
 const sharedParams=()=>({harvestProbability:number('harvest-probability'),startLevel:number('energy-start')});
 const planConfig=()=>({environment:'energy-mdp-v1',algorithm:$('plan-algorithm').value,gamma:number('plan-gamma'),harvestProbability:sharedParams().harvestProbability,initialPolicy:[number('plan-policy1'),number('plan-policy2')]});
@@ -131,6 +131,101 @@ function controlRender(data,stale){
   details('control-eval-training',snapshot);
   rows('control-eval-results',(data?.rows??[]).map(r=>[r.seed,r.steps,fmt(r.totalReward),fmt(r.discountedReturn),yn(r.terminated),yn(r.truncated)]));
 }
+const routePosition=state=>state===0?'0 (Depot)':state===1?'1 (Junction)':state===2?'2 (Sheltered detour)':state===3?'3 (Goal)':'—';
+const routeAction=value=>value===0?'Forward':value===1?'Detour':'—';
+const tabName=value=>value==='sarsa'?'SARSA':'Q-learning';
+const tabPolicyName=value=>({learned:'Learned',forward:'Always Forward',detour:'Detour at Depot'})[value]??value;
+const canonicalSource=algorithm=>`q + alpha * (reward + gamma * ${algorithm==='sarsa'?'nextPolicy':'nextMax'} - q)`;
+const defaultSource=(algorithm,draft)=>draft==='exercise'?'q + alpha * (reward - q)':canonicalSource(algorithm);
+const newDrafts=()=>Object.fromEntries(['sarsa','q-learning'].map(algorithm=>[algorithm,{starter:defaultSource(algorithm,'starter'),exercise:defaultSource(algorithm,'exercise')}]));
+const tabConfig=()=>({environment:'detour-route-v1',algorithm:$('tab-algorithm').value,seed:number('tab-seed'),episodes:number('tab-episodes'),horizon:number('tab-horizon'),gamma:number('tab-gamma'),alpha:number('tab-alpha'),epsilon:number('tab-epsilon'),crossProbability:number('cross-probability'),source:$('tab-source').value});
+const fixtureConfig=()=>({source:$('tab-source').value,inputs:{q:number('fixture-q'),reward:number('fixture-reward'),alpha:number('fixture-alpha'),gamma:number('fixture-gamma'),nextMax:number('fixture-next-max'),nextPolicy:number('fixture-next-policy'),terminated:number('fixture-terminated'),truncated:number('fixture-truncated')}});
+function tabEvalConfig(){
+  const {seed,episodes,horizon,...common}=tabConfig();
+  return {...common,policy:$('tab-eval-policy').value,trainSeed:seed,trainEpisodes:episodes,trainHorizon:horizon,evalSeed:number('tab-eval-seed'),evalEpisodes:number('tab-eval-episodes'),evalHorizon:number('tab-eval-horizon'),evalCrossProbability:number('tab-eval-probability')};
+}
+const fixtureFields=['fixture-q','fixture-reward','fixture-alpha','fixture-gamma','fixture-next-max','fixture-next-policy','fixture-terminated','fixture-truncated'];
+const fixtureCases={
+  bootstrap:[.5,-1,.5,.9,3,1,0,0],terminal:[1,4,.5,.9,0,0,1,0],cutoff:[.5,-1,.5,.9,3,1,0,1],
+  'alpha-zero':[.5,-1,0,.9,3,1,0,0],'alpha-one':[.5,-1,1,.9,3,1,0,0],mask:[.5,-2,.5,.9,4,4,0,0]
+};
+function applyFixtureCase(){const values=fixtureCases[$('tab-fixture-case').value]??fixtureCases.bootstrap;fixtureFields.forEach((id,i)=>$(id).value=values[i]);}
+function qRows(snapshot,policy=snapshot?.policy){
+  return policy?[0,1,2,3].map(state=>{
+    const q=snapshot?.qValues?.[state],counts=snapshot?.qCounts?.[state];
+    const value=action=>state===3?'Terminal':state===2&&action===1?'Unavailable':q?unknownEstimate(q[action],counts[action]):'—';
+    const count=action=>state===3||state===2&&action===1?'—':counts?.[action]??'—';
+    return [routePosition(state),value(0),count(0),value(1),count(1),routeAction(policy[state])];
+  }):[];
+}
+function curveRows(curve){return curve.map(row=>[row.episode,row.seed,row.steps,fmt(row.totalReward),fmt(row.discountedReturn),yn(row.terminated),yn(row.truncated)]);}
+function curveChart(curve){
+  const svg=$('tab-curve-chart');svg.replaceChildren();
+  if(!curve.length){svg.setAttribute('aria-label','No training episodes yet');return;}
+  const values=curve.map(row=>row.discountedReturn),low=Math.min(...values),high=Math.max(...values),span=high-low||1;
+  const ns='http://www.w3.org/2000/svg';
+  const element=(tag,attrs,textValue)=>{
+    const child=document.createElementNS(ns,tag);for(const [key,value] of Object.entries(attrs))child.setAttribute(key,String(value));
+    if(textValue!==undefined)child.textContent=textValue;svg.append(child);return child;
+  };
+  const x=i=>22+(curve.length===1?148:i/(curve.length-1)*296);
+  const y=value=>high===low?56:88-(value-low)/span*64;
+  element('line',{x1:22,y1:88,x2:318,y2:88,class:'tab-curve-axis'});
+  element('line',{x1:22,y1:20,x2:22,y2:88,class:'tab-curve-axis'});
+  if(curve.length>1)element('polyline',{points:values.map((value,i)=>`${x(i)},${y(value)}`).join(' '),class:'tab-curve-line'});
+  else element('circle',{cx:x(0),cy:y(values[0]),r:4,class:'tab-curve-point'});
+  element('text',{x:26,y:14,class:'tab-curve-label'},`Return range: ${fmt(low)} to ${fmt(high)}`);
+  element('text',{x:22,y:108,class:'tab-curve-label'},`Episode ${curve[0].episode}`);
+  if(curve.length>1)element('text',{x:318,y:108,'text-anchor':'end',class:'tab-curve-label'},`Episode ${curve.at(-1).episode}`);
+  svg.setAttribute('aria-label',`Actual discounted return across ${curve.length} episodes, range ${fmt(low)} to ${fmt(high)}. Exact data in the following table.`);
+}
+function tabularRender(data,stale){
+  const c=data?.config,last=data?.traces.at(-1),snap=last?.snapshot??data?.initial?.snapshot,t=last?.transition,u=last?.update;
+  const custom=c&&c.source.replace(/\s/g,'')!==canonicalSource(c.algorithm).replace(/\s/g,'');
+  text('tab-config',c?`${stale?'Previous tabular result — settings changed. ':''}${tabName(c.algorithm)} · seed ${c.seed} · ${c.episodes} episodes × max ${c.horizon} decisions · p=${c.crossProbability} · gamma=${c.gamma} · alpha=${c.alpha} · epsilon=${c.epsilon} · ${custom?'custom':'canonical'} expression`:'');
+  text('tab-episode',snap?.episode??'—');text('tab-completed',snap?.completed??'—');text('tab-truncated',snap?.truncated??'—');text('tab-decisions',snap?.decisions??'—');
+  const nextStatus=t?.nextActionStatus==='scheduled'?'Scheduled — this behavior action is used next if the episode continues':t?.nextActionStatus==='cutoff-proposal'?'Cutoff proposal — not executed in this episode':'None — natural terminal';
+  details('tab-inspector',t?[
+    ['Episode',t.episode],['Episode seed',t.episodeSeed],['Step',t.step],['Position before',routePosition(t.state)],['Action',routeAction(t.action)],['Reward',fmt(t.reward)],
+    ['Position after',routePosition(t.nextState)],['Terminated',yn(t.terminated)],['Truncated',yn(t.truncated)],['Decision reason',reasonName(t.reason)],
+    ['Next action',routeAction(t.nextAction)],['Next action status',nextStatus],['Next decision reason',t.nextReason?reasonName(t.nextReason):'—']
+  ]:[['Transition','No transition yet.']]);
+  rows('tab-trace',(data?.traces??[]).slice(-20).map(({transition})=>[transition.episode,transition.step,routePosition(transition.state),routeAction(transition.action),fmt(transition.reward),routePosition(transition.nextState),yn(transition.terminated),yn(transition.truncated),routeAction(transition.nextAction),transition.nextActionStatus]));
+  rows('tab-q-table',qRows(snap));
+  const policy=$('tab-policy-route');policy.replaceChildren();
+  if(snap)for(const state of [0,1,2,3])policy.append(cell('span',`${routePosition(state)} → ${state===3?'Terminal':routeAction(snap.policy[state])}`));
+  text('tab-update-note',u?(custom?'Custom expression actually executed. Canonical target, TD error and reference new value are comparison calculations for the selected algorithm, not necessarily the arithmetic of your edit.':'Canonical update expression actually executed in WebAssembly. The target and TD error use the selected algorithm’s continuation.'):'No update yet.');
+  details('tab-update',u?[
+    ['Selected cell',routePosition(u.state)+' / '+routeAction(u.action)],['Old Q (q)',fmt(u.qBefore)],['Reward',fmt(u.reward)],['Alpha',fmt(u.alpha)],['Gamma',fmt(u.gamma)],
+    ['Next Forward Q',u.nextQValues[0]===null?'Unavailable':fmt(u.nextQValues[0])],['Next Detour Q',u.nextQValues[1]===null?'Unavailable':fmt(u.nextQValues[1])],
+    ['Legal next actions',u.nextQValues.map((q,i)=>q===null?null:routeAction(i)).filter(Boolean).join(', ')||'None — terminal'],['Selected next policy Q (nextPolicy)',fmt(u.nextPolicy)],['Maximum legal next Q (nextMax)',fmt(u.nextMax)],['Terminated',yn(u.terminated)],['Truncated',yn(u.truncated)],
+    ['Canonical target',fmt(u.target)],['Canonical TD error',fmt(u.tdError)],['Reference new value',fmt(u.referenceNewValue)],
+    ['Actual expression result (new Q)',fmt(u.newValue)],['Count before',u.countBefore],['Count after',u.countAfter],['Executed expression',c.source]
+  ]:[['Update','No update yet.']]);
+  const curve=(data?.traces??[]).flatMap(trace=>trace.episodeResult?[trace.episodeResult]:[]);curveChart(curve);rows('tab-curve',curveRows(curve));
+}
+function fixtureRender(data,stale){
+  const result=data?.initial;
+  text('tab-fixture-config',data?`${stale?'Previous calculation — settings changed. ':''}Bounded arithmetic fixture · ${data.backend??'awaiting WebAssembly'}`:'');
+  text('fixture-result',fmt(result?.result));
+  details('fixture-inputs',result?[...Object.entries(result.inputs).map(([name,value])=>[name,fmt(value)]),['Executed expression',result.source]]:[['Inputs','No calculation yet.']]);
+}
+function tabEvalRender(data,stale){
+  const c=data?.config,summary=data?.summary,training=data?.training;
+  text('tab-eval-config',c?`${stale?'Previous evaluation — settings changed. ':''}${tabPolicyName(c.policy)} · ${tabName(c.algorithm)} · training seed ${c.trainSeed}, ${c.trainEpisodes} × ${c.trainHorizon}, p=${c.crossProbability} · holdout base ${c.evalSeed}, ${c.evalEpisodes} × ${c.evalHorizon}, p=${c.evalCrossProbability} · alpha=${c.alpha}, gamma=${c.gamma}, epsilon=${c.epsilon}`:'');
+  text('tab-eval-n',data?.rows.length??'—');text('tab-eval-mean',fmt(summary?.mean));text('tab-eval-min',fmt(summary?.min));text('tab-eval-max',fmt(summary?.max));
+  let snapshot=[['Training',data?'Waiting for separate training/setup.':'No evaluation yet.']];
+  if(data?.evalSeeds){
+    snapshot=training?[
+      ['Training completed',training.completed],['Training truncated',training.truncated],['Training decisions',training.decisions],['Fitted expression',c.source]
+    ]:[['Training','None — prepared baseline, no update expression executed.']];
+    for(const state of [0,1,2])snapshot.push(['Frozen policy at '+routePosition(state),routeAction(data.policy[state])]);
+  }
+  details('tab-eval-training',snapshot);
+  rows('tab-eval-q-table',qRows(training,data?.policy));
+  rows('tab-eval-curve',curveRows(training?.curve??[]));
+  rows('tab-eval-results',(data?.rows??[]).map(row=>[row.seed,row.steps,fmt(row.totalReward),fmt(row.discountedReturn),yn(row.terminated),yn(row.truncated)]));
+}
 const definitions=[
   {id:'plan',panel:'planning-panel',topic:'planning',kind:'rl-lab-planning',stepped:true,init:'initPlan',ready:'planReady',step:'planStep',trace:'planTrace',
     fields:['plan-algorithm','plan-gamma','plan-policy1','plan-policy2'],read:planConfig,render:planRender,finished:m=>m.converged?'converged':m.capped?'capped':null},
@@ -140,20 +235,32 @@ const definitions=[
     fields:['prediction-seeds'],read:predictionConfig,render:predictionRender},
   {id:'control-eval',panel:'control-eval-panel',topic:'control evaluation',kind:'rl-lab-control-evaluation',init:'evaluateLearning',batch:'learningEvaluation',
     fields:['control-eval-policy','control-train-seed','control-train-episodes','control-train-horizon','control-train-epsilon','control-gamma','control-eval-seed','control-eval-episodes','control-eval-horizon','control-eval-start'],read:controlConfig,render:controlRender},
+  {id:'tab',environment:'detour-route-v1',panel:'tabular-panel',topic:'tabular control',kind:'rl-lab-tabular-control',stepped:true,init:'initTabular',ready:'tabularReady',step:'tabularStep',trace:'tabularTrace',
+    fields:['tab-algorithm','tab-seed','tab-episodes','tab-horizon','tab-gamma','tab-alpha','tab-epsilon','tab-draft','tab-source'],read:tabConfig,render:tabularRender,finished:m=>m.snapshot.done?'complete':null},
+  {id:'tab-fixture',environment:'detour-route-v1',panel:'tab-fixture-panel',topic:'fixture',kind:'rl-lab-tabular-fixture',single:true,init:'tabularFixture',result:'tabularFixtureResult',
+    fields:['tab-fixture-case',...fixtureFields],read:fixtureConfig,render:fixtureRender},
+  {id:'tab-eval',environment:'detour-route-v1',panel:'tab-eval-panel',topic:'tabular evaluation',kind:'rl-lab-tabular-evaluation',init:'evaluateTabular',batch:'tabularEvaluation',
+    fields:['tab-eval-policy','tab-eval-seed','tab-eval-episodes','tab-eval-horizon','tab-eval-probability'],read:tabEvalConfig,render:tabEvalRender},
 ];
 
-export function mountSequentialTools({onChange,labId,enabled=false}){
-  let visible=enabled,otherBusy=false,tabOnly=false,originalSettings=null;
+export function mountSequentialTools({onChange,labId,environment}){
+  let selectedEnvironment=environment,otherBusy=false,tabOnly=false,originalSettings=null;
   const jobs=[];
   const notify=()=>{onChange();sync();};
-  const conflict=job=>!visible||otherBusy||jobs.some(other=>other!==job&&other.busy());
+  const visibleFor=job=>selectedEnvironment===(job.def.environment??'energy-mdp-v1');
+  const conflict=job=>!visibleFor(job)||otherBusy||jobs.some(other=>other!==job&&other.busy());
   const sync=()=>jobs.forEach(job=>job.sync(conflict(job)));
   class Job{
     constructor(def){
       this.def=def;this.prefix=def.id;this.phase='idle';this.worker=null;this.serial=0;this.waiting=false;this.intent=null;this.data=null;this.stale=false;this.history=[];this.historySelection='latest';this.historyNumber=0;this.timer=null;this.timeout=null;
+      if(def.id==='tab')this.restoreSourceDrafts();
       for(const field of def.fields)$(field).addEventListener($(field).tagName==='SELECT'?'change':'input',()=>{
-        this.saveSettings();this.invalidate();
-        if(def.id==='learn')jobs.find(j=>j.prefix==='prediction')?.invalidate();
+        if(def.id==='tab'){
+          if(field==='tab-algorithm'||field==='tab-draft')this.applySourceDraft();
+          if(field==='tab-source')this.rememberSourceDraft();
+        }
+        if(def.id==='tab-fixture'&&field==='tab-fixture-case')applyFixtureCase();
+        this.saveSettings();this.invalidate();this.invalidateDependents();
       });
       const click=(name,handler)=>{const button=$(this.prefix+'-'+name);if(button)button.addEventListener('click',handler);};
       if(def.stepped){
@@ -162,24 +269,64 @@ export function mountSequentialTools({onChange,labId,enabled=false}){
       }else click('run',()=>this.begin());
       click('pause',()=>this.pause());click('resume',()=>this.resume());click('cancel',()=>this.cancel());
       click('export',()=>this.export());
-      if(def.id==='prediction')$('prediction-history-select').addEventListener('change',()=>{this.historySelection=$('prediction-history-select').value;this.render();notify();});
+      if(this.historySelect())this.historySelect().addEventListener('change',()=>{this.historySelection=this.historySelect().value;this.render();notify();});
+      if(def.id==='tab')$('tab-source-restore').addEventListener('click',()=>{
+        const algorithm=$('tab-algorithm').value,draft=$('tab-draft').value;
+        if(draft==='reference')return;
+        this.sourceDrafts[algorithm][draft]=defaultSource(algorithm,draft);this.applySourceDraft();this.persistSourceDrafts();this.saveSettings();this.invalidate();this.invalidateDependents();
+      });
       def.fields.forEach(field=>{const input=$(field);input.dataset.initialValue=input.value;});
       this.restoreSettings();
+      if(def.id==='tab')this.applySourceDraft();
       this.render();
+    }
+    historySelect(){return this.def.id==='prediction'?$('prediction-history-select'):this.def.id==='tab-eval'?$('tab-eval-history-select'):null;}
+    invalidateDependents(){
+      if(this.def.id==='learn')jobs.find(j=>j.prefix==='prediction')?.invalidate();
+      if(this.def.id==='tab')for(const job of jobs)if(['tab-fixture','tab-eval'].includes(job.prefix))job.invalidate();
+    }
+    get sourceKey(){return `rl-lab:v1:tabular-sources:${labId}`;}
+    restoreSourceDrafts(){
+      this.sourceDrafts=newDrafts();
+      try{
+        const saved=JSON.parse(localStorage.getItem(this.sourceKey)??'null');
+        if(saved?.version===1)for(const algorithm of ['sarsa','q-learning'])for(const draft of ['starter','exercise']){
+          const value=saved.drafts?.[algorithm]?.[draft];
+          if(typeof value==='string'&&value.length<=256)this.sourceDrafts[algorithm][draft]=value;
+        }
+      }catch{}
+    }
+    persistSourceDrafts(){
+      if(tabOnly)return;
+      try{localStorage.setItem(this.sourceKey,JSON.stringify({version:1,drafts:this.sourceDrafts}));this.sourceStorageFailed=false;}
+      catch{this.sourceStorageFailed=true;text(this.prefix+'-draft-status','Could not save source drafts; this tab only. Export before closing.');}
+    }
+    rememberSourceDraft(){
+      const algorithm=$('tab-algorithm').value,draft=$('tab-draft').value;
+      if(draft==='reference')return;
+      this.sourceDrafts[algorithm][draft]=$('tab-source').value;this.persistSourceDrafts();
+    }
+    applySourceDraft(){
+      if(!['sarsa','q-learning'].includes($('tab-algorithm').value))$('tab-algorithm').value='q-learning';
+      if(!['starter','exercise','reference'].includes($('tab-draft').value))$('tab-draft').value='starter';
+      const algorithm=$('tab-algorithm').value,draft=$('tab-draft').value;
+      $('tab-source').value=draft==='reference'?canonicalSource(algorithm):this.sourceDrafts[algorithm][draft];
+      $('tab-source').readOnly=draft==='reference';
+      text('tab-source-note',draft==='reference'?'Reference solution is read-only. Your own exercise and starter drafts are preserved.':draft==='exercise'?'Own exercise is independently editable and saved separately.':'Starter example is editable; your own exercise and reference are separate.');
     }
     get storageKey(){return `rl-lab:v1:sequential:${labId}:${this.prefix}`;}
     restoreSettings(){
       try{
         const saved=JSON.parse(localStorage.getItem(this.storageKey)??'null');
         if(saved?.version===1)for(const field of this.def.fields){
-          const value=saved.fields?.[field];if(typeof value==='string'&&value.length<=130)$(field).value=value;
+          const value=saved.fields?.[field];if(typeof value==='string'&&value.length<=(field==='tab-source'?256:130))$(field).value=value;
         }
         text(this.prefix+'-draft-status','Settings are saved locally when edited; nothing runs automatically.');
       }catch{text(this.prefix+'-draft-status','Browser storage is unavailable; settings remain in this tab only.');}
     }
     saveSettings(){
       if(tabOnly){text(this.prefix+'-draft-status','Imported settings remain in this tab only. Original local settings are preserved.');return;}
-      try{localStorage.setItem(this.storageKey,JSON.stringify({version:1,fields:Object.fromEntries(this.def.fields.map(id=>[id,$(id).value]))}));text(this.prefix+'-draft-status','Settings saved locally.');}catch{text(this.prefix+'-draft-status','Could not save settings; this tab only. Export results before closing.');}
+      try{localStorage.setItem(this.storageKey,JSON.stringify({version:1,fields:Object.fromEntries(this.def.fields.map(id=>[id,$(id).value]))}));text(this.prefix+'-draft-status',this.sourceStorageFailed?'Settings saved, but source drafts remain in this tab only. Export before closing.':'Settings saved locally.');}catch{text(this.prefix+'-draft-status','Could not save settings; this tab only. Export results before closing.');}
     }
     busy(){return activePhases.has(this.phase);}
     button(name){return $(this.prefix+'-'+name);}
@@ -193,6 +340,12 @@ export function mountSequentialTools({onChange,labId,enabled=false}){
         select.replaceChildren(new Option('Latest batch','latest'),...this.history.map(item=>new Option(`Batch ${item.batchNumber}: ${learnName(item.config.algorithm)}`,String(item.batchNumber))));
         select.value=this.historySelection;
         rows('prediction-history',this.history.map(item=>[item.batchNumber,learnName(item.config.algorithm),fmt(item.summary.mean),`${fmt(item.summary.min)}–${fmt(item.summary.max)}`,`Seeds ${item.config.seedList.join(', ')} · ${item.config.episodes} episodes · max ${item.config.horizon} decisions · start ${item.config.startLevel} · p=${item.config.harvestProbability} · gamma=${item.config.gamma}${item.config.algorithm==='td0'?' · alpha='+item.config.alpha:''}`]));
+      }else if(this.def.id==='tab-eval'){
+        const select=this.historySelect();
+        select.replaceChildren(new Option('Latest batch','latest'),...this.history.map(item=>new Option(`Batch ${item.batchNumber}: ${tabPolicyName(item.config.policy)} · ${tabName(item.config.algorithm)}`,String(item.batchNumber))));
+        select.value=this.historySelection;
+        rows('tab-eval-history',this.history.map(item=>[item.batchNumber,tabPolicyName(item.config.policy),tabName(item.config.algorithm),fmt(item.summary.mean),`${fmt(item.summary.min)}–${fmt(item.summary.max)}`,
+          `Train seed ${item.config.trainSeed}, ${item.config.trainEpisodes}×${item.config.trainHorizon}, p=${item.config.crossProbability}; holdout ${item.config.evalSeed}, ${item.config.evalEpisodes}×${item.config.evalHorizon}, p=${item.config.evalCrossProbability}; α=${item.config.alpha}, γ=${item.config.gamma}, ε=${item.config.epsilon}; ${item.config.source}`]));
       }
     }
     sync(blocked){
@@ -204,11 +357,12 @@ export function mountSequentialTools({onChange,labId,enabled=false}){
         this.button('step').disabled=blocked||!ready;this.button('run').disabled=blocked||!ready;
         this.button('reset').disabled=blocked;
       }else this.button('run').disabled=blocked||active;
-      this.button('pause').disabled=blocked||this.phase!=='running';
-      this.button('resume').disabled=blocked||this.phase!=='paused';
-      this.button('cancel').disabled=blocked||!active;
+      if(this.button('pause'))this.button('pause').disabled=blocked||this.phase!=='running';
+      if(this.button('resume'))this.button('resume').disabled=blocked||this.phase!=='paused';
+      if(this.button('cancel'))this.button('cancel').disabled=blocked||!active;
       this.button('export').disabled=!this.displayed()?.backend;
-      if(this.def.id==='prediction')$('prediction-history-select').disabled=blocked||active||!this.history.length;
+      if(this.historySelect())this.historySelect().disabled=blocked||active||!this.history.length;
+      if(this.def.id==='tab')$('tab-source-restore').disabled=blocked||active||$('tab-draft').value==='reference';
     }
     kill(){
       clearTimeout(this.timer);clearTimeout(this.timeout);this.timer=this.timeout=null;
@@ -242,6 +396,11 @@ export function mountSequentialTools({onChange,labId,enabled=false}){
       clearTimeout(this.timeout);this.timeout=null;this.waiting=false;
       if(message.type==='error'){this.fail(message.message);return;}
       const d=this.data,def=this.def;
+      if(def.single){
+        if(message.type!==def.result){this.fail('Unexpected fixture response.');return;}
+        Object.assign(d,{backend:message.backend,engineVersion:message.engineVersion,initial:message,source:message.source,inputs:message.inputs,result:message.result,stopReason:'complete'});
+        this.kill();this.render();this.status('Fixture complete — actual WebAssembly calculation.','complete');return;
+      }
       if(def.stepped){
         if(message.type===def.ready){
           d.config=message.config;d.backend=message.backend;d.engineVersion=message.engineVersion;d.initial=message;
@@ -275,9 +434,9 @@ export function mountSequentialTools({onChange,labId,enabled=false}){
       if(message.type===prefix+'Resumed'){this.status(`Running ${def.topic} · ${message.completed} of ${message.trials} runs`,'running');this.armTimeout();return;}
       if(message.type===prefix+'Complete'){
         Object.assign(d,{config:message.config,backend:message.backend,engineVersion:message.engineVersion,rows:message.rows,summary:message.summary,stopReason:'complete'});
-        if(def.id==='control-eval')Object.assign(d,{training:message.training,policy:message.policy,trainSeeds:message.trainSeeds,evalSeeds:message.evalSeeds});
-        if(def.id==='prediction'){d.batchNumber=++this.historyNumber;this.history.unshift(d);this.history=this.history.slice(0,6);}
-        this.kill();this.render();this.status(def.id==='control-eval'?'Evaluation complete — frozen policy evaluated without learning.':'Comparison complete — actual WebAssembly runs and summary.','complete');return;
+        if(['control-eval','tab-eval'].includes(def.id))Object.assign(d,{training:message.training,policy:message.policy,trainSeeds:message.trainSeeds,evalSeeds:message.evalSeeds});
+        if(this.historySelect()){d.batchNumber=++this.historyNumber;this.history.unshift(d);this.history=this.history.slice(0,6);}
+        this.kill();this.render();this.status(['control-eval','tab-eval'].includes(def.id)?'Evaluation complete — frozen policy evaluated without learning.':'Comparison complete — actual WebAssembly runs and summary.','complete');return;
       }
       this.fail('Unexpected batch worker response.');
     }
@@ -297,7 +456,11 @@ export function mountSequentialTools({onChange,labId,enabled=false}){
     }
     reset({restore=false}={}){
       this.kill();this.data=null;this.stale=false;this.history=[];this.historySelection='latest';this.historyNumber=0;
-      if(restore){for(const id of this.def.fields)$(id).value=$(id).dataset.initialValue;this.saveSettings();}
+      if(restore){for(const id of this.def.fields)$(id).value=$(id).dataset.initialValue;if(this.def.id==='tab'){
+          const algorithm=$('tab-algorithm').value,draft=$('tab-draft').value;
+          if(draft!=='reference'){this.sourceDrafts[algorithm][draft]=defaultSource(algorithm,draft);this.persistSourceDrafts();}
+          this.applySourceDraft();
+        }this.saveSettings();}
       this.render();this.status(this.def.stepped?'Ready to prepare '+this.def.topic+'.':'Ready for '+this.def.topic+'.','idle');
     }
     invalidate(){
@@ -311,16 +474,16 @@ export function mountSequentialTools({onChange,labId,enabled=false}){
     }
   }
   for(const def of definitions)if($(def.panel))jobs.push(new Job(def));
-  const selectEnvironment=(isEnergy,{restore=false}={})=>{
-    visible=isEnergy;
-    for(const job of jobs){$(job.def.panel).hidden=!visible;job.reset({restore});}
+  const selectEnvironment=(id,{restore=false}={})=>{
+    selectedEnvironment=id;
+    for(const job of jobs){$(job.def.panel).hidden=!visibleFor(job);job.reset({restore:restore&&visibleFor(job)});}
     sync();
   };
-  for(const job of jobs)$(job.def.panel).hidden=!visible;
+  for(const job of jobs)$(job.def.panel).hidden=!visibleFor(job);
   sync();
   function beginImportedDraft(){
     if(tabOnly)return;
-    originalSettings=jobs.map(job=>({job,fields:job.def.fields.map(id=>[id,$(id).value]),status:$(job.prefix+'-draft-status').textContent}));
+    originalSettings=jobs.map(job=>({job,fields:job.def.fields.map(id=>[id,$(id).value]),status:$(job.prefix+'-draft-status').textContent,drafts:job.sourceDrafts?structuredClone(job.sourceDrafts):null}));
     tabOnly=true;
     for(const {job} of originalSettings)text(job.prefix+'-draft-status','Imported settings remain in this tab only. Original local settings are preserved.');
   }
@@ -329,6 +492,7 @@ export function mountSequentialTools({onChange,labId,enabled=false}){
     tabOnly=false;
     for(const saved of originalSettings??[]){
       for(const [id,value] of saved.fields)$(id).value=value;
+      if(saved.drafts){saved.job.sourceDrafts=saved.drafts;saved.job.applySourceDraft();}
       text(saved.job.prefix+'-draft-status',saved.status);
       saved.job.reset();
     }

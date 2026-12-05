@@ -20,9 +20,12 @@ jobs:
           node-version-file: .node-version
       - run: npm ci
       - run: npm ci --prefix engine --ignore-scripts
+      - run: npm ci --prefix python-runtime --ignore-scripts
       - run: npm run build
       - run: npm --prefix engine test
       - run: npm run test:data
+      - run: node --test tests/python-runner-page.test.mjs
+      - run: python3 examples/chapter-07/generate.py --check
       - run: npm run check
       - name: Verify distributed engine source archive
         run: |
@@ -83,16 +86,43 @@ jobs:
             test-results/
             playwright-report/
           if-no-files-found: ignore
+  python-runtime:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .node-version
+      - run: npm ci
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: site-under-test
+          path: dist
+      - run: npm run check
+      - run: npx playwright install --with-deps chromium
+      - name: Exercise actual Python/Gymnasium/PyTorch/SB3 WASM browser runtime
+        run: |
+          set -o pipefail
+          node tools/check-python-runtime.mjs dist/assets/python-runtime | tee python-runtime-evidence.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: python-runtime-evidence
+          path: python-runtime-evidence.json
+          if-no-files-found: ignore
   checks:
     if: always()
-    needs: [build, browser]
+    needs: [build, browser, python-runtime]
     runs-on: ubuntu-24.04
     steps:
-      - name: Require build and every browser shard
+      - name: Require build, every browser shard and actual Python runtime
         env:
           BUILD: ${{ needs.build.result }}
           BROWSERS: ${{ needs.browser.result }}
-        run: test "$BUILD" = success && test "$BROWSERS" = success
+          PYTHON: ${{ needs.python-runtime.result }}
+        run: test "$BUILD" = success && test "$BROWSERS" = success && test "$PYTHON" = success
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: checks

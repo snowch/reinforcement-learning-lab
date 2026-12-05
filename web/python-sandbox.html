@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Isolated Python runner</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://snowch.github.io http://localhost:* http://127.0.0.1:*; worker-src blob:; connect-src 'self' https://snowch.github.io http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
+</head><body><script>
+/* Must be embedded with sandbox=allow-scripts (without allow-same-origin).
+   The classic blob worker inherits the restrictive CSP. PyTorch's
+   Emscripten dynamic linker needs unsafe-eval; there is no GPU/process API. */
+// WebKit resolves CSP 'self' against the sandbox's opaque origin; explicit
+// Pages and loopback sources in the static policy permit the trusted boot.
+// Intersect that policy with this exact frame URL origin before accepting any
+// messages or creating a worker. Never use a scheme-wide network allowance.
+const frameURL=new URL(location.href);
+if(!['https:','http:'].includes(frameURL.protocol))throw Error('The Python runner requires an HTTP(S) static site.');
+const actualOrigin=frameURL.origin;
+const strictPolicy=document.createElement('meta');
+strictPolicy.httpEquiv='Content-Security-Policy';
+strictPolicy.content=`default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: ${actualOrigin}; worker-src blob:; connect-src ${actualOrigin}; base-uri 'none'; form-action 'none'`;
+document.head.append(strictPolicy);
+let child=null, token=null, started=false;
+const bridge='rl-python-bridge-v1';
+const send=(event)=>parent.postMessage({bridge,token,event},'*');
+addEventListener('message',async e=>{
+  const d=e.data;
+  if(e.source!==parent||d?.bridge!==bridge||typeof d.token!=='string')return;
+  if(token!==null&&d.token!==token)return;
+  if(d.type==='cancel'){child?.terminate();child=null;return;}
+  if(d.type!=='run'||started)return;
+  token=d.token;started=true;
+  const runId=d.request?.runId;
+  try {
+    const request=d.request;
+    if(request?.type!=='run')throw Error('Unexpected Python request.');
+    const response=await fetch(new URL('./python-worker.mjs',location.href),{credentials:'omit'});
+    if(!response.ok)throw Error('Python worker is unavailable (HTTP '+response.status+').');
+    const runtime=new URL('./python-runtime/',location.href).href;
+    const source='globalThis.__RL_RUNTIME_BASE__='+JSON.stringify(runtime)+';\n'+await response.text();
+    const url=URL.createObjectURL(new Blob([source],{type:'text/javascript'}));
+    child=new Worker(url);
+    child.onmessage=({data:event})=>{
+      if(event?.runId!==runId||!['status','output','done','error'].includes(event.type))return;
+      // Only structured evidence/messages, never HTML or executable content.
+      send(event);
+    };
+    child.onerror=()=>send({type:'error',runId,message:'The isolated Python worker failed to start or execute.'});
+    child.onmessageerror=()=>send({type:'error',runId,message:'The isolated Python worker returned an invalid message.'});
+    child.postMessage(request);
+    // The worker script is now loading from this blob; revoke asynchronously
+    // only when the document unloads, which also terminates the worker.
+    addEventListener('pagehide',()=>{child?.terminate();URL.revokeObjectURL(url);},{once:true});
+  }catch(error){send({type:'error',runId,message:String(error?.message||error)});}
+});
+parent.postMessage({bridge,event:{type:'bridge-ready'}},'*');
+</script></body></html>

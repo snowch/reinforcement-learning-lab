@@ -16,6 +16,7 @@ export function sequentialToolsBody(preset,playground){
   const has=tool=>playground||preset.tools?.includes(tool);
   const plan={algorithm:'value-iteration',gamma:.5,initialPolicy:[0,1],...preset.planning};
   const learn={algorithm:'mc-first',seed:9,episodes:4,horizon:20,gamma:.5,alpha:.5,epsilon:.2,...preset.learning};
+  const tab={algorithm:'q-learning',seed:16,episodes:5,horizon:3,gamma:.9,alpha:.5,epsilon:.4,draft:'starter',...preset.tabular};
   return `
   ${has('planning')?`<details id="planning-panel" hidden><summary>Planning</summary>
     <p>Given the exact transition model and a discount less than one, compute expected values rather than sample a path. Harvest probability is taken from the setup above; starting energy does not restrict the value table.</p>
@@ -62,7 +63,7 @@ export function sequentialToolsBody(preset,playground){
     ${action('learn-export','Export learning')}<p class="hint">This result archive preserves the actual configuration and evidence. Re-enter its settings or use the native replay source to reproduce it; Import run does not open these result archives.</p>
   </details>`:''}
   ${has('prediction-comparison')?`<details id="prediction-panel" hidden><summary>Compare prediction seeds</summary>
-    <p>Use the learning settings above (prediction algorithm, episodes, horizon, discount, rate, starting level and harvest probability), replacing Training seed with the same explicit seed list for each method. Compare error against the exact fixed-policy teaching oracle, not policy performance.</p>
+    <p>Use the learning settings above (prediction algorithm, episodes, horizon, discount, rate, starting level and harvest probability), replacing Learning seed with the same explicit seed list for each method. Compare error against the exact fixed-policy teaching oracle, not policy performance.</p>
     <label for="prediction-seeds">Seed list</label><input id="prediction-seeds" type="text" inputmode="text" maxlength="130" value="9,16,42" disabled>
     <p class="hint">Enter 2–10 distinct uint32 seeds separated by commas.</p>
     ${buttons('prediction','prediction comparison')}
@@ -94,6 +95,71 @@ export function sequentialToolsBody(preset,playground){
     <div class="metrics comparison-metrics" role="group" aria-label="Frozen control evaluation summary">${metric('control-eval-n','Holdout runs')}${metric('control-eval-mean','Mean discounted return')}${metric('control-eval-min','Minimum return')}${metric('control-eval-max','Maximum return')}</div>
     ${table('control-eval-results','Frozen control results',['Seed','Decisions','Total reward','Discounted return','Terminated','Truncated'])}
     ${action('control-eval-export','Export control evaluation')}<p class="hint">This result archive preserves the actual configuration and evidence. Re-enter its settings or use the native replay source to reproduce it; Import run does not open these result archives.</p>
+  </details>`:''}
+  ${has('tabular')?`<details id="tabular-panel" hidden><summary>Tabular control</summary>
+    <p>Learn action values from sampled route transitions. The supplied WASM model, legal-action checks, behavior policy and loop are fixed; your arithmetic expression is evaluated in WASM for every chosen cell. Crossing probability is taken from the setup above.</p>
+    <div class="field-grid">
+      ${select('tab-algorithm','Tabular algorithm',[['sarsa','SARSA'],['q-learning','Q-learning']],tab.algorithm)}
+      ${numeric('tab-seed','Tabular training seed',tab.seed,0,4294967295)}
+      ${numeric('tab-episodes','Tabular episodes',tab.episodes,1,100)}
+      ${numeric('tab-horizon','Tabular decisions per episode',tab.horizon,1,100)}
+      ${numeric('tab-gamma','Tabular discount (gamma)',tab.gamma,0,1,'any')}
+      ${numeric('tab-alpha','Tabular learning rate (alpha)',tab.alpha,0,1,'any')}
+      ${numeric('tab-epsilon','Tabular epsilon',tab.epsilon,0,1,'any')}
+      ${select('tab-draft','Update draft',[['starter','Starter example'],['exercise','Own exercise'],['reference','Reference solution']],tab.draft)}
+    </div>
+    <details><summary>Expression syntax and supplied inputs</summary><p>The complete editable expression returns the new value of the chosen Q cell. Supplied variables: <code>q</code> (old cell), <code>reward</code>, <code>alpha</code>, <code>gamma</code>, <code>nextMax</code> (maximum legal next Q), <code>nextPolicy</code> (selected next behavior action Q), <code>terminated</code>, <code>truncated</code> (0/1 flags). At a natural terminal both continuation values are zero. At cutoff a nonterminal continuation is still supplied. Supports bounded arithmetic + − * / % and parentheses, no loops, functions or host calls. Update results must remain within −1000 to 1000. The source is not general-purpose Rust, Python or JavaScript.</p></details>
+    <label for="tab-source">Update expression</label><textarea id="tab-source" rows="3" maxlength="256" spellcheck="false" autocomplete="off" autocapitalize="off" disabled></textarea>
+    <p id="tab-source-note" class="hint"></p><button id="tab-source-restore" type="button" disabled>Restore selected expression</button>
+    ${has('tabular-fixture')?'<p class="hint"><a href="#tab-fixture-panel">Test this expression in the numerical fixture</a>.</p>':''}
+    ${buttons('tab','tabular control',true,'Tabular step')}
+    <p id="tab-status" class="status" role="status">Ready to prepare tabular control.</p><p id="tab-config" class="hint"></p><p id="tab-draft-status" class="hint"></p>
+    <div class="metrics comparison-metrics" role="group" aria-label="Tabular training progress">${metric('tab-episode','Current episode')}${metric('tab-completed','Completed episodes')}${metric('tab-truncated','Truncated episodes')}${metric('tab-decisions','Decisions')}</div>
+    <h3>Latest tabular transition</h3><dl id="tab-inspector"><dt>Transition</dt><dd>No transition yet.</dd></dl>
+    <details id="tab-trace-panel"><summary>Recent tabular transitions</summary><p>Last 20 actual transitions; the archive retains every row. A scheduled next action is executed only if that episode continues.</p>${table('tab-trace','Recent tabular transitions',['Episode','Step','Position before','Action','Reward','Position after','Terminated','Truncated','Next action','Next action status'])}</details>
+    <h3>Q table and policy</h3><p class="hint">Unknown means not visited yet; initial selection value is zero. Unavailable actions and terminal continuation are not candidates in a maximum.</p>
+    <div id="tab-policy-route" class="state-graphic" aria-hidden="true"></div>
+    ${table('tab-q-table','Q table and policy',['Position','Forward Q','Forward visits','Detour Q','Detour visits','Greedy policy'])}
+    <h3>Update calculation</h3><p id="tab-update-note" class="hint">No update yet.</p><dl id="tab-update"><dt>Update</dt><dd>No update yet.</dd></dl>
+    <details id="tab-curve-panel"><summary>Training episode results</summary><p>Actual discounted return by completed or truncated episode. The chart is computed from received results; the table preserves every episode.</p><svg id="tab-curve-chart" viewBox="0 0 340 120" role="img" aria-label="No training episodes yet"></svg>${table('tab-curve','Training episode results',['Episode','Seed','Steps','Total reward','Discounted return','Terminated','Truncated'])}</details>
+    ${action('tab-export','Export tabular control')}<p class="hint">Result archive includes the exact expression, model settings and actual training trace. Re-enter its settings or use the downloadable native replay source; Import run does not open this archive.</p>
+  </details>`:''}
+  ${has('tabular-fixture')?`<details id="tab-fixture-panel" hidden><summary>Tabular update fixture</summary>
+    <p>Execute the current Update expression on supplied numeric inputs. This is a real WASM arithmetic calculation, not a sampled route transition. Change a fixture or expression to investigate a different update.</p><p><a href="#tab-source">Go to Update expression</a></p>
+    <div class="field-grid">
+      ${select('tab-fixture-case','Fixture case',[['bootstrap','Bootstrap at Junction'],['terminal','Natural terminal'],['cutoff','Time limit'],['alpha-zero','Alpha zero'],['alpha-one','Alpha one'],['mask','Only legal action']],'bootstrap')}
+      ${numeric('fixture-q','Fixture q',.5,-1000,1000,'any')}
+      ${numeric('fixture-reward','Fixture reward',-1,-10,10,'any')}
+      ${numeric('fixture-alpha','Fixture alpha',.5,0,1,'any')}
+      ${numeric('fixture-gamma','Fixture gamma',.9,0,1,'any')}
+      ${numeric('fixture-next-max','Fixture nextMax',3,-1000,1000,'any')}
+      ${numeric('fixture-next-policy','Fixture nextPolicy',1,-1000,1000,'any')}
+      ${select('fixture-terminated','Fixture terminated',[[0,'0'],[1,'1']],0)}
+      ${select('fixture-truncated','Fixture truncated',[[0,'0'],[1,'1']],0)}
+    </div>
+    <div class="actions" role="group" aria-label="Fixture controls">${action('tab-fixture-run','Run fixture',true)}${action('tab-fixture-cancel','Cancel fixture')}</div>
+    <p id="tab-fixture-status" class="status" role="status">Ready to calculate fixture.</p><p id="tab-fixture-config" class="hint"></p><p id="tab-fixture-draft-status" class="hint"></p>
+    <div class="metrics" role="group" aria-label="Fixture calculation">${metric('fixture-result','Fixture result')}</div><dl id="fixture-inputs"><dt>Inputs</dt><dd>No calculation yet.</dd></dl>
+    ${action('tab-fixture-export','Export fixture')}<p class="hint">The archive preserves actual inputs, expression and result; Import run does not open it.</p>
+  </details>`:''}
+  ${has('tabular-evaluation')?`<details id="tab-eval-panel" hidden><summary>Frozen tabular evaluation</summary>
+    <p>Train a new SARSA or Q-learning policy using the current Tabular control settings and exact Update expression, then freeze its greedy map. Held-out trials use separate generated seeds and a declared crossing probability; no evaluation reward updates the Q table. Prepared baselines do not train.</p>
+    <div class="field-grid">
+      ${select('tab-eval-policy','Tabular holdout policy',[['learned','Learned'],['forward','Always Forward'],['detour','Detour at Depot']],'learned')}
+      ${numeric('tab-eval-seed','Tabular holdout base seed',71,0,4294967295)}
+      ${numeric('tab-eval-episodes','Tabular holdout episodes',4,2,100)}
+      ${numeric('tab-eval-horizon','Tabular holdout decisions per episode',3,1,100)}
+      ${select('tab-eval-probability','Holdout crossing probability',[[0,'0'],[.25,'0.25'],[.5,'0.5'],[.75,'0.75'],[1,'1']],.75)}
+    </div>
+    ${buttons('tab-eval','tabular evaluation')}
+    <p id="tab-eval-status" class="status" role="status">Ready for tabular evaluation.</p><p id="tab-eval-config" class="hint"></p><p id="tab-eval-draft-status" class="hint"></p>
+    <h3>Training snapshot and frozen policy</h3><dl id="tab-eval-training"><dt>Training</dt><dd>No evaluation yet.</dd></dl>
+    ${table('tab-eval-q-table','Frozen Q table and policy',['Position','Forward Q','Forward visits','Detour Q','Detour visits','Frozen policy'])}
+    <details><summary>Training results from fitted run</summary>${table('tab-eval-curve','Fit episode results',['Episode','Seed','Steps','Total reward','Discounted return','Terminated','Truncated'])}</details>
+    <h3>Held-out evaluation (no learning)</h3><div class="metrics comparison-metrics" role="group" aria-label="Tabular holdout summary">${metric('tab-eval-n','Holdout runs')}${metric('tab-eval-mean','Mean discounted return')}${metric('tab-eval-min','Minimum return')}${metric('tab-eval-max','Maximum return')}</div>
+    ${table('tab-eval-results','Held-out tabular trials',['Seed','Steps','Total reward','Discounted return','Terminated','Truncated'])}
+    ${action('tab-eval-export','Export tabular evaluation')}<p class="hint">This result archive preserves source, training and held-out settings, fitted table and raw trial evidence; Import run does not open it.</p>
+    <details id="tab-eval-history-panel"><summary>Completed tabular evaluations</summary><p>Last six completed batches stay in this tab. Match training and holdout settings when comparing algorithms or baselines; a changed expression is a different fitted method.</p><label for="tab-eval-history-select">View tabular evaluation</label><select id="tab-eval-history-select" disabled><option value="latest">Latest batch</option></select>${table('tab-eval-history','Completed tabular evaluations',['Batch','Policy','Algorithm','Mean return','Min–max','Settings and source'])}</details>
   </details>`:''}
   `;
 }

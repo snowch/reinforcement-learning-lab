@@ -1,9 +1,10 @@
-import { mkdir, readFile, writeFile, copyFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, copyFile, readdir, rm, stat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { sequentialToolsBody } from './sequential-tools-page.mjs';
 import { personalStudyBody, personalStudyAssets } from './personal-study-page.mjs';
-import { environments, defaultEnvironment, getEnvironment, modeLabel, comparisonModes, defaultBanditParams, validBanditParams, defaultEnergyParams, validEnergyParams } from '../web/environments.mjs';
+import { pythonRunnerBody, pythonRunnerAssets, validatePythonActivity, SOURCE_LIMIT } from './python-runner-page.mjs';
+import { environments, defaultEnvironment, getEnvironment, modeLabel, comparisonModes, defaultBanditParams, validBanditParams, defaultEnergyParams, validEnergyParams, defaultDetourParams, defaultRoomParams, validDetourParams, validRoomParams } from '../web/environments.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dist');
 const get = async (file) => JSON.parse(await readFile(path.join(root, file), 'utf8'));
@@ -14,21 +15,52 @@ const check = (condition, message) => { if (!condition) throw new Error(message)
 const nonempty = x => typeof x === 'string' && x.trim().length > 0;
 const strArray = x => Array.isArray(x) && x.length > 0 && x.every(nonempty);
 const slug = x => typeof x === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x);
-const allowedTools = ['returns','comparison','evaluation','planning','learning','prediction-comparison','control-evaluation'];
+const pythonActivities=new Map();
+const pythonSourceFiles=new Set();
+async function loadPythonActivity(lesson){
+  const spec=lesson.python;
+  check(spec&&typeof spec==='object'&&!Array.isArray(spec),`${lesson.id}: missing Python source paths`);
+  const files=['starter','exercise','reference'].map(name=>spec[name]);
+  check(new Set(files).size===3,`${lesson.id}: Python drafts need three independent files`);
+  const actualRoot=await realpath(path.join(root,'examples'));
+  const code={profile:spec.profile??'numpy'};
+  for(const [name,file] of ['starter','exercise','reference'].map(name=>[name,spec[name]])){
+    check(typeof file==='string'&&/^examples\/(?:[a-z0-9][a-z0-9_-]*\/)*[a-z0-9][a-z0-9_-]*\.py$/.test(file),`${lesson.id}: invalid Python ${name} path`);
+    const absolute=await realpath(path.join(root,file));
+    const relative=path.relative(actualRoot,absolute);
+    check(relative&&!relative.startsWith('..'+path.sep)&&relative!=='..'&&!path.isAbsolute(relative),`${lesson.id}: Python source must remain inside examples`);
+    const info=await stat(absolute);
+    check(info.isFile()&&info.size<=SOURCE_LIMIT,`${lesson.id}: Python ${name} source file exceeds 64 KiB or is not a file`);
+    code[name]=new TextDecoder('utf-8',{fatal:true}).decode(await readFile(absolute));
+    pythonSourceFiles.add(file);
+  }
+  validatePythonActivity(code,lesson.id);
+  pythonActivities.set(lesson.id,code);
+}
+const allowedTools = ['returns','comparison','evaluation','planning','learning','prediction-comparison','control-evaluation','tabular','tabular-fixture','tabular-evaluation'];
 function validatePreset(p, id) {
   check(p && Number.isInteger(p.seed) && p.seed>=0 && p.seed<=4294967295, `${id}: invalid seed`);
   const env=getEnvironment(p.environment);
+  check(env && validDetourParams(p,env)&&validRoomParams(p,env),`${id}: invalid detour or room parameters`);
   check(env && validEnergyParams(p,env), `${id}: invalid energy model parameters`);
   check(env && validBanditParams(p,env), `${id}: invalid bandit parameters`);
   check(env && env.modes.includes(p.mode), `${id}: invalid mode`);
   check((p.source===undefined && p.mode!=='code') || nonempty(p.source) && p.source.length<=256, `${id}: invalid source`);
   check(p.horizon===undefined || Number.isInteger(p.horizon) && p.horizon>=1 && p.horizon<=100, `${id}: invalid horizon`);
+  check(!p.tools?.some(tool=>['tabular','tabular-fixture','tabular-evaluation'].includes(tool))||env.detour,`${id}: tabular tools require detour-route-v1`);
+  check(!p.tools?.some(tool=>['tabular-fixture','tabular-evaluation'].includes(tool))||p.tools.includes('tabular'),`${id}: tabular fixture/eval require tabular settings`);
   check(!p.tools?.includes('prediction-comparison')||p.tools.includes('learning'),`${id}: prediction comparison requires learning settings`);
   check(!p.tools?.some(tool=>['planning','learning','prediction-comparison','control-evaluation'].includes(tool))||env.energy,`${id}: sequential tools require energy-mdp-v1`);
   check(!p.tools?.includes('evaluation')||env.context, `${id}: frozen evaluation requires context-study-v1`);
   check(p.tools===undefined || Array.isArray(p.tools) && p.tools.every(tool=>allowedTools.includes(tool)), `${id}: invalid tools`);
   const unit=(value,max)=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=max;
   const budget=value=>Number.isInteger(value)&&value>=1&&value<=100;
+  if(p.tabular!==undefined){
+    const config=p.tabular;
+    check(config&&typeof config==='object'&&['sarsa','q-learning'].includes(config.algorithm)&&Number.isInteger(config.seed)&&config.seed>=0&&config.seed<=4294967295&&
+      budget(config.episodes)&&budget(config.horizon)&&unit(config.gamma,1)&&unit(config.alpha,1)&&unit(config.epsilon,1)&&
+      (config.draft===undefined||['starter','exercise','reference'].includes(config.draft)),`${id}: invalid tabular preset`);
+  }
   if(p.planning!==undefined){
     const config=p.planning;
     check(config&&typeof config==='object'&&['value-iteration','policy-iteration'].includes(config.algorithm)&&unit(config.gamma,.95)&&
@@ -57,8 +89,14 @@ for (const chapter of chapters) {
     for (const key of ['title','summary','objective','prediction','exercise','feedback','takeaway']) check(nonempty(lesson[key]), `${lesson.id}: missing ${key}`);
     for (const key of ['intro','workedExample','instructions','interpretation','change']) check(strArray(lesson[key]), `${lesson.id}: invalid ${key}`);
     check(Array.isArray(lesson.prerequisites) && lesson.prerequisites.every(id=>seen.has(id)), `${lesson.id}: prerequisites must refer to earlier lesson IDs`);
-    if(lesson.activity==='personal-study') check(lesson.preset===undefined,`${lesson.id}: personal study uses the standalone tool, not a synthetic preset`);
-    else {check(lesson.activity===undefined,`${lesson.id}: unknown activity`);validatePreset(lesson.preset, lesson.id);}
+    if(lesson.activity==='python'){
+      check(lesson.preset===undefined,`${lesson.id}: a primary Python activity does not also mount the synthetic dashboard`);
+      await loadPythonActivity(lesson);
+    }else{
+      check(lesson.python===undefined,`${lesson.id}: Python source requires activity=python`);
+      if(lesson.activity==='personal-study') check(lesson.preset===undefined,`${lesson.id}: personal study uses the standalone tool, not a synthetic preset`);
+      else {check(lesson.activity===undefined,`${lesson.id}: unknown activity`);validatePreset(lesson.preset, lesson.id);}
+    }
     seen.add(lesson.id);
   }
 }
@@ -83,7 +121,7 @@ function chrome(title, base, body, lab=false) {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; worker-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>${h(title)} | Reinforcement Learning Lab</title>
   <link rel="icon" href="${base}assets/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="${base}assets/styles.css">
@@ -108,7 +146,7 @@ const option = (value,label)=>`<option value="${h(value)}">${h(label)}</option>`
 function workbench(id,preset,base) {
   const env=getEnvironment(preset.environment);
   const playground=id==='playground';
-  const initial={environment:defaultEnvironment,horizon:env.horizon,source:'steps % 2',...(env.bandit?defaultBanditParams:{}),...(env.energy?defaultEnergyParams:{}),...preset};
+  const initial={environment:defaultEnvironment,horizon:env.horizon,source:'steps % 2',...(env.bandit?defaultBanditParams:{}),...(env.energy?defaultEnergyParams:{}),...(env.detour?defaultDetourParams:{}),...(env.room?defaultRoomParams:{}),...preset};
   const toolVisible=tool=>playground || initial.tools?.includes(tool);
   return `<section class="workbench" id="experiment" data-lab-id="${h(id)}" data-environment="${h(initial.environment)}" data-bandit="${Boolean(env.bandit)}" data-preset="${h(JSON.stringify(initial))}" aria-labelledby="workbench-heading">
     <div class="workbench-title"><span class="eyebrow">Interactive experiment</span><h2 id="workbench-heading">${h(env.title)}</h2>
@@ -119,11 +157,20 @@ function workbench(id,preset,base) {
         <div class="field"><label for="seed">Seed</label><input id="seed" type="number" inputmode="numeric" min="0" max="4294967295" step="1" value="${initial.seed}"></div>
         <div class="field"><label for="horizon">Decisions</label><input id="horizon" type="number" inputmode="numeric" min="1" max="100" step="1" value="${initial.horizon}"></div>
         <div class="field"><label for="mode">Mode</label><select id="mode">${env.modes.map(mode=>option(mode,modeLabel(mode,env))).join('')}</select></div>
+        <div class="field" id="cross-probability-field" hidden><label for="cross-probability">Crossing probability</label><select id="cross-probability">${[0,.25,.5,.75,1].map(value=>option(value,String(value))).join('')}</select></div>
+        <div class="field room-field" hidden><label for="initial-moisture">Initial moisture</label><select id="initial-moisture">${[0,1,2,3].map(value=>option(value,String(value))).join('')}</select></div>
+        <div class="field room-field" hidden><label for="initial-energy">Initial energy</label><select id="initial-energy">${[0,1,2,3].map(value=>option(value,String(value))).join('')}</select></div>
+        <div class="field room-field" hidden><label for="observation-mode">Observation mode</label><select id="observation-mode">${option('full','Full moisture')}${option('coarse','Coarse presence')}</select></div>
+        <div class="field room-field" hidden><label for="reward-mode">Reward mode</label><select id="reward-mode">${option('proxy','Dry-count proxy')}${option('sparse','Sparse final')}${option('dense','Dense in-band')}${option('shaped','Potential-shaped sparse')}</select></div>
+        <div class="field room-field" hidden><label class="mask-checkbox"><input type="checkbox" id="moisture-guard">Moisture guard</label><p class="hint">Prevents further drying at low moisture independently of the reward.</p></div>
+        <div class="field" id="room-penalty-field" hidden><label for="room-penalty">Penalty per low step</label><input type="number" id="room-penalty" min="0" max="2" step="any" value="0"></div>
+        <div class="field" id="shaping-gamma-field" hidden><label for="shaping-gamma">Shaping discount (gamma)</label><input type="number" id="shaping-gamma" min="0" max="1" step="any" value="1"></div>
         <div class="field" id="energy-start-field" hidden><label for="energy-start">Starting energy</label><select id="energy-start">${option(1,'1 (available)')}${option(2,'2 (full)')}</select></div>
         <div class="field" id="harvest-probability-field" hidden><label for="harvest-probability">Harvest probability</label><select id="harvest-probability">${[0,.25,.5,.75,1].map(value=>option(value,String(value))).join('')}</select></div>
         <div class="field" id="schedule-field" hidden><label for="schedule">Reward schedule</label><select id="schedule">${option('stationary','Stationary')}${option('drift','Drift after 20 decisions')}</select></div>
         <div class="field" id="epsilon-field" hidden><label for="epsilon">Epsilon</label><input id="epsilon" type="number" inputmode="decimal" min="0" max="1" step="any" value="${initial.epsilon??0.2}"></div>
         <div class="field context-observation" id="context-observation" hidden><span class="hint">Current context</span><strong id="current-context">Prepare experiment to observe the first context.</strong></div>
+        <div class="field context-observation" id="mask-observation-field" hidden><span class="hint">Current observation</span><strong id="prepared-state">Prepare experiment to observe the model.</strong><p class="hint">Allowed actions: <span id="allowed-actions">—</span></p><p class="hint" id="mask-help"></p></div>
         <div class="field" id="action-field"><label for="action">Action</label><select id="action">${env.actions.map((action,i)=>option(i,action)).join('')}</select></div>
       </div>
       <p class="hint" id="mode-help"></p>
@@ -164,11 +211,16 @@ function workbench(id,preset,base) {
       </details>
       <details id="bandit-oracle"><summary>Teaching oracle</summary><p>The model's true success rates are available here to help you evaluate the policy. They are not supplied to the choosing algorithm and do not reveal unchosen sampled outcomes.</p><dl id="oracle-values"><dt>Latest decision</dt><dd>No decision yet.</dd></dl></details>
     </div>
+    <section id="room-outcomes" hidden aria-labelledby="room-outcome-heading"><h3 id="room-outcome-heading">Independent outcome measures</h3><p class="hint">These actual model outcomes are teaching evidence, not additional observations supplied to a coarse-observation policy. The target band is 1–2 abstract tokens.</p>
+      <div class="metrics comparison-metrics" role="group" aria-label="Room outcome measures"><div><span>Steps in target band</span><strong id="room-band-steps">—</strong></div><div><span>Energy used</span><strong id="room-energy-used">—</strong></div><div><span>Low violations</span><strong id="room-low-violations">—</strong></div></div>
+      <details id="room-breakdown-panel"><summary>Reward breakdown</summary><dl id="room-reward-breakdown"><dt>Latest reward</dt><dd>No decision yet.</dd></dl></details>
+      <details id="room-oracle-panel"><summary>Room teaching oracle</summary><p>True moisture is separate from the coarse observation. The policy does not receive this teaching information.</p><dl id="room-oracle"><dt>Latest transition</dt><dd>No decision yet.</dd></dl></details>
+    </section>
     <h3>Decision timeline</h3>
     <p class="hint table-hint" id="timeline-hint">Scroll the table sideways if columns are out of view.</p>
     <div class="table-wrap" id="timeline-wrap" tabindex="0" role="region" aria-label="Scrollable decision timeline">
       <table id="timeline"><caption>Executed decisions, in order.</caption>
-      <thead><tr><th scope="col">Decision</th><th scope="col">Action</th><th scope="col">Reward</th><th scope="col">Total reward</th><th scope="col">Source</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State before</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State after</th><th class="bandit-column" scope="col" hidden>Decision reason</th><th class="bandit-column" scope="col" hidden>Regret increment (oracle)</th><th class="bandit-column model-period-column" scope="col" hidden>Model period (oracle)</th><th class="context-column" scope="col" hidden>Context before</th><th class="context-column" scope="col" hidden>Next context</th></tr></thead>
+      <thead><tr><th scope="col">Decision</th><th scope="col">Action</th><th scope="col">Reward</th><th scope="col">Total reward</th><th scope="col">Source</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State before</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State after</th><th class="bandit-column" scope="col" hidden>Decision reason</th><th class="bandit-column" scope="col" hidden>Regret increment (oracle)</th><th class="bandit-column model-period-column" scope="col" hidden>Model period (oracle)</th><th class="context-column" scope="col" hidden>Context before</th><th class="context-column" scope="col" hidden>Next context</th><th class="room-column" scope="col" hidden>In target band (oracle)</th><th class="room-column" scope="col" hidden>Low violation (oracle)</th><th class="mask-column" scope="col" hidden>Allowed before</th><th class="mask-column" scope="col" hidden>Allowed after</th></tr></thead>
       <tbody></tbody></table>
     </div>
     <details id="detail-inspection"><summary>Inspect the last transition</summary><p>Compare the observed values before and after one action. Terminated means a natural environment end; truncated means the selected decision limit stopped the run before a natural end. If both would coincide, termination takes priority.</p><dl id="inspector"><dt>Last transition</dt><dd>No decision yet.</dd></dl></details>
@@ -252,21 +304,27 @@ const cards=chapters.map(chapter=>`<section class="chapter"><p class="eyebrow">C
 await page('',chrome(home.title,'./',`<section class="hero"><p class="eyebrow">A hands-on course in decisions</p><h1>${h(home.title)}</h1>${paragraphs(home.intro)}<a class="button-link primary" href="${lessonLink('./',lessons[0])}">Start with the first lesson</a></section><section id="course"><h2>Available lessons</h2><p>${lessons.length} available lesson${lessons.length===1?'':'s'} · Early course release. More chapters are planned; this index lists only the lessons in this build.</p>${cards}</section>${projects.length?`<section class="reading"><h2>Practical projects</h2><ul>${projects.map(project=>`<li><a href="./projects/${project.id}/">${h(project.title)}</a> — ${h(project.summary)}</li>`).join('')}</ul></section>`:''}${home.sections.map(section=>`<section class="reading"><h2>${h(section.title)}</h2>${paragraphs(section.paragraphs)}</section>`).join('')}`));
 for (const [i,lesson] of lessons.entries()) {
   const base='../../', prior=lesson.prerequisites.map(id=>lessons.find(l=>l.id===id));
+  const standalone=lesson.activity==='personal-study'||lesson.activity==='python';
+  const activity=lesson.activity==='personal-study'
+    ? `<section class="reading callout"><h2>Try the local study tool</h2><p>You can use fictional practice instead of entering real personal information.</p><p><a class="button-link primary" href="${base}tools/study-experiment/">Open My study experiment</a></p><p><a href="${base}projects/adaptive-study/">Read the adaptive study project</a>.</p></section>`
+    : lesson.activity==='python'
+      ? pythonRunnerBody(lesson.id,pythonActivities.get(lesson.id),base)
+      : workbench(lesson.id,lesson.preset,base);
   await page(`lessons/${lesson.id}`,chrome(lesson.title,base,`<article>
   <div class="reading"><p class="eyebrow">Chapter ${lesson.chapter} · Lesson ${i+1} of ${lessons.length}</p><h1>${h(lesson.title)}</h1><p class="lede">${h(lesson.summary)}</p>
   <p><strong>Before you start:</strong> ${prior.length?prior.map(p=>`<a href="${lessonLink(base,p)}">${h(p.title)}</a>`).join(', '):'Basic reading and arithmetic; no previous course lessons.'}</p>
-  <p><strong>Learning objective:</strong> ${h(lesson.objective)}</p>${paragraphs(lesson.intro)}
+  <p><strong>Learning objective:</strong> ${h(lesson.objective)}</p>${lesson.activity==='python'?`<p><a href="#python-experiment">Jump to Python source</a></p>`:''}${paragraphs(lesson.intro)}
   <h2>Worked example</h2>${paragraphs(lesson.workedExample)}
   <h2>Predict and try</h2><p class="callout">${h(lesson.prediction)}</p>${list(lesson.instructions)}</div>
-  ${lesson.activity==='personal-study'?`<section class="reading callout"><h2>Try the local study tool</h2><p>You can use fictional practice instead of entering real personal information.</p><p><a class="button-link primary" href="${base}tools/study-experiment/">Open My study experiment</a></p><p><a href="${base}projects/adaptive-study/">Read the adaptive study project</a>.</p></section><script type="module" src="${base}assets/lesson-note.mjs"></script>`:workbench(lesson.id,lesson.preset,base)}
+  ${activity}${standalone?`<script type="module" src="${base}assets/lesson-note.mjs"></script>`:''}
   <div class="reading"><h2>Make sense of the result</h2>${paragraphs(lesson.interpretation)}
   <h2>Change one thing</h2>${list(lesson.change)}
   <h2>Check your understanding</h2><p>${h(lesson.exercise)}</p>
-  <label for="mastery-note">Your own explanation (optional)</label><textarea id="mastery-note" data-lesson-id="${h(lesson.id)}" rows="4" maxlength="2000"></textarea>${lesson.activity==='personal-study'?'<p class="hint" id="mastery-note-status" role="status"></p>':''}
+  <label for="mastery-note">Your own explanation (optional)</label><textarea id="mastery-note" data-lesson-id="${h(lesson.id)}" rows="4" maxlength="2000"></textarea>${standalone?'<p class="hint" id="mastery-note-status" role="status"></p>':''}
   <details><summary>Reveal explanation</summary><p>${h(lesson.feedback)}</p></details>
-  <h2>Takeaway</h2><p>${h(lesson.takeaway)}</p>
+  <h2>Takeaway</h2><p>${h(lesson.takeaway)}</p>${lesson.activity==='python'&&lesson.chapter===7?`<p class="hint">Optional: <a href="${base}playground/">open the native WASM playground</a> and choose Stochastic delivery detour for a visual model inspection. Its random generator differs from this Python example; use Python output to answer this lesson.</p>`:''}
   <nav class="lesson-nav" aria-label="Lesson sequence">${i>0?`<a href="${lessonLink(base,lessons[i-1])}">← ${h(lessons[i-1].title)}</a>`:'<span></span>'}${i+1<lessons.length?`<a href="${lessonLink(base,lessons[i+1])}">${h(lessons[i+1].title)} →</a>`:`<a href="${base}#course">Course overview →</a>`}</nav>
-  </div></article>`,lesson.activity!=='personal-study'));
+  </div></article>`,!standalone));
 }
 await page('playground',chrome('Playground','../',`<div class="reading"><p class="eyebrow">Independent workspace</p><h1>Playground</h1><p>Try another decision rule or bring back an exported run. Choose an environment to use the same models and worker as the lessons. Each environment has an independent local draft.</p></div>${workbench('playground',lessons[0].preset,'../')}`,true));
 if(projects.length){
@@ -282,16 +340,23 @@ if(projects.length){
 }
 await page('tools/study-experiment',chrome('My study experiment','../../',personalStudyBody('../../')));
 await page('reference',chrome(reference.title,'../',`<div class="reading"><h1>${h(reference.title)}</h1><p>${h(reference.intro)}</p><dl class="glossary">${reference.terms.map(t=>`<dt>${h(t.term)}</dt><dd>${h(t.definition)}</dd>`).join('')}</dl></div>`));
-await page('getting-started',chrome('Getting started','../',`<div class="reading"><h1>Getting started</h1><p>You only need a browser. The study simulation runs locally in a WebAssembly engine inside a worker. Start with the guided lesson before exploring the playground independently.</p><p><a class="button-link primary" href="${lessonLink('../',lessons[0])}">Open the first lesson</a></p><p><a href="../using-the-workbench/">Learn how to use the controls</a>.</p></div>`));
-await page('using-the-workbench',chrome('Using the workbench','../',`<div class="reading"><h1>Using the workbench</h1><p>Each decision is one simulated action. In Manual mode, choose an available action. Contextual models require Prepare experiment first: the worker reveals the actual current context before any choice, without taking a step. Step asks the engine for one decision, then stops. Run continues until the model ends or reaches the selected decision limit (in Manual mode, it repeats the selected action).</p><h2>Control a run</h2><p>Pause stops scheduling new decisions; an already requested decision may finish first. Resume continues. Cancel stops the worker and retains decisions already received. Reset clears the trace while retaining your setup; it does not run automatically.</p><h2>Change and replay</h2><p>Edits to the setup end the current worker. Prior results are marked stale until you run the new setup. Use the same seed and the same actions for a repeatable trial. After a completed trial, Run or Step starts another trial in the ordinary models. In a contextual model, use Prepare experiment again before choosing.</p><h2>Inspect and save</h2><p>The decision timeline and inspection panels show the values returned by actual engine execution. Export run saves its configuration, source and decisions in a JSON file. Import run previews the configuration; Use imported configuration opens an independent tab-only draft. The original draft is preserved. Manual choices can be repeated using the exported timeline.</p><h2>Implementation scope</h2><p>Code mode executes a bounded arithmetic expression rather than general-purpose JavaScript or Python. The environment, action choice and expression are executed by the WebAssembly engine. There are no arbitrary host calls or loops. Other modes use prepared rules; editing configuration is not code execution. Returns computes mathematical weights from the executed rewards; Compare seeds runs fresh simulator trials, with a shared maximum decision limit and reproducible mixed seeds.</p><p>Offline installation is not included in this initial slice. An initial connection is needed to obtain the page and engine.</p><p><a href="../playground/">Open the playground</a></p></div>`));
-for(const name of ['styles.css','workbench.mjs','worker.mjs','favicon.svg','environments.mjs','sequential-tools.mjs','lesson-note.mjs',...personalStudyAssets]) await copyFile(path.join(root,'web',name),path.join(out,'assets',name));
+await page('getting-started',chrome('Getting started','../',`<div class="reading"><h1>Getting started</h1><p>You only need a browser. The small introductory simulations use a local WebAssembly engine inside a worker. Programming lessons run complete editable Python programs locally in a separate WebAssembly worker. The Python runtime loads only when requested. Start with the guided lesson before exploring the playground independently.</p><p><a class="button-link primary" href="${lessonLink('../',lessons[0])}">Open the first lesson</a></p><p><a href="../using-the-workbench/">Learn how to use the controls</a>.</p></div>`));
+await page('using-the-workbench',chrome('Using the workbench','../',`<div class="reading"><h1>Using the workbench</h1><p>Each decision is one simulated action. In Manual mode, choose an available action. Contextual models require Prepare experiment first: the worker reveals the actual current context before any choice, without taking a step. Step asks the engine for one decision, then stops. Run continues until the model ends or reaches the selected decision limit (in Manual mode, it repeats the selected action).</p><h2>Control a run</h2><p>Pause stops scheduling new decisions; an already requested decision may finish first. Resume continues. Cancel stops the worker and retains decisions already received. Reset clears the trace while retaining your setup; it does not run automatically.</p><h2>Change and replay</h2><p>Edits to the setup end the current worker. Prior results are marked stale until you run the new setup. Use the same seed and the same actions for a repeatable trial. After a completed trial, Run or Step starts another trial in the ordinary models. In a contextual model, use Prepare experiment again before choosing.</p><h2>Inspect and save</h2><p>The decision timeline and inspection panels show the values returned by actual engine execution. Export run saves its configuration, source and decisions in a JSON file. Import run previews the configuration; Use imported configuration opens an independent tab-only draft. The original draft is preserved. Manual choices can be repeated using the exported timeline.</p><h2>Implementation scope</h2><p>Code mode executes a bounded arithmetic expression rather than general-purpose JavaScript or Python. The environment, action choice and expression are executed by the WebAssembly engine. There are no arbitrary host calls or loops. Other modes use prepared rules; editing configuration is not code execution. Returns computes mathematical weights from the executed rewards; Compare seeds runs fresh simulator trials, with a shared maximum decision limit and reproducible mixed seeds.</p><h2>Python programming lessons</h2><p>In a code-first lesson, choose Starter or Own exercise, edit Python source, then Run code. The first run loads the lesson's pinned local Python libraries; subsequent runs use a new isolated worker, not the previous program's namespace. Stop ends the worker, including startup and loops. Actual stdout, errors and runtime details come from execution. Reference is a separate read-only program revealed on request. Download source saves the selected program; Download run saves the executed source, actual output and runtime metadata. Editing source does not update earlier output until another explicit run.</p><p>The native visual workbench and the Python activity are distinct implementations. They may use different random-number generators: do not expect their traces to match. Never enter sensitive data or execute untrusted code.</p><p>Offline installation is not included in this initial slice. An initial connection is needed to obtain the page and engine.</p><p><a href="../playground/">Open the playground</a></p></div>`));
+for(const name of ['styles.css','workbench.mjs','worker.mjs','favicon.svg','environments.mjs','sequential-tools.mjs','lesson-note.mjs',...personalStudyAssets,...(pythonActivities.size?[...pythonRunnerAssets,'python-worker-adapter.mjs','python-sandbox.html','python-worker.mjs']:[])]) await copyFile(path.join(root,'web',name),path.join(out,'assets',name));
 await copyFile(path.join(root,'engine/engine.wasm'),path.join(out,'assets/engine.wasm'));
 await mkdir(path.join(out,'source'),{recursive:true});
-const sourceFiles=['study.c','study.h','bandit.c','bandit.h','mdp.c','mdp.h','native.c','README.md','build.mjs','test.mjs','test-worker-host.mjs','package.json','package-lock.json'];
+const sourceFiles=['study.c','study.h','bandit.c','bandit.h','mdp.c','mdp.h','control.c','control.h','native.c','README.md','build.mjs','test.mjs','test-worker-host.mjs','package.json','package-lock.json'];
 for (const name of sourceFiles) await copyFile(path.join(root,'engine',name),path.join(out,'source',name));
 for(const name of personalStudyAssets)await copyFile(path.join(root,'web',name),path.join(out,'source',name));
 await copyFile(path.join(root,'tools/personal-study-page.mjs'),path.join(out,'source/personal-study-page.mjs'));
-await page('source',chrome('Model source','../',`<div class="reading"><h1>Model and replay source</h1><p>The editable expression is the complete policy decision program. For independent native replay, download all of the engine files below into a directory named <code>engine</code>. For the worker protocol tests, create a sibling directory named <code>web</code> and save the browser worker source there as <code>worker.mjs</code>. Run the commands in engine/README.md from their parent directory. Run exports record the learner expression, seed, decision limit, action choices, and actual feedback. Comparison exports record base seed, trial configuration, actual trial seeds and raw trial results. These inputs and the supplied source reproduce the models independently of the website.</p><p><a href="./engine-source.tar.gz" download>Download complete engine source archive (.tar.gz)</a></p><ul>${sourceFiles.map(name=>`<li><a href="./${name}" download>${name}</a></li>`).join('')}<li><a href="../assets/worker.mjs" download>Browser worker source (save in web/)</a></li><li><a href="../assets/engine.wasm" download>Compiled WebAssembly</a></li></ul><h2>Local study tool source</h2><ul>${[...personalStudyAssets,'personal-study-page.mjs'].map(name=>`<li><a href="./${name}" download>${name}</a></li>`).join('')}</ul></div>`));
+for(const file of pythonSourceFiles){
+  const target=path.join(out,file);
+  await mkdir(path.dirname(target),{recursive:true});
+  await copyFile(path.join(root,file),target);
+}
+if(pythonActivities.size)await copyFile(path.join(root,'python-runtime/README.md'),path.join(out,'source/python-runtime-README.md'));
+const pythonSourceSection=pythonActivities.size?`<h2>Python programming activities</h2><p>Each program below is a complete standalone source file. The same source is available inside each lesson, in independent editable Starter and Own exercise drafts. Reference files contain worked solutions. Use the pinned numerical and Gymnasium libraries listed in the runtime metadata to run the examples outside the browser; the generated browser runner loads the local pinned package profile before executing the selected program.</p><p><a href="./python-runtime-README.md">Runtime provenance and qualification</a> · <a href="../assets/python-runtime/runtime-manifest.json">Pinned runtime manifest</a> · <a href="../assets/python-runtime/THIRD_PARTY.md">Third-party licenses and notices</a>.</p><ul><li><a href="../assets/python-runner.mjs" download>Code runner interface source</a></li><li><a href="../assets/python-worker-adapter.mjs" download>Isolated worker adapter source</a></li><li><a href="../assets/python-sandbox.html" download>Isolated runner frame source</a></li><li><a href="../assets/python-worker.mjs" download>Python worker source</a></li></ul>${lessons.filter(lesson=>pythonActivities.has(lesson.id)).map(lesson=>`<details><summary>${h(lesson.title)} — program files</summary><ul>${['starter','exercise','reference'].map(name=>`<li><a href="../${h(lesson.python[name])}" download>${name==='reference'?'Reference solution':name==='starter'?'Starter':'Own exercise'} (.py)</a></li>`).join('')}</ul></details>`).join('')}`:'';
+await page('source',chrome('Model source','../',`<div class="reading"><h1>Model and replay source</h1><p>In the native visual workbench, the editable expression is the complete policy decision program. For independent native replay, download all of the engine files below into a directory named <code>engine</code>. For the worker protocol tests, create a sibling directory named <code>web</code> and save the browser worker source there as <code>worker.mjs</code>. Run the commands in engine/README.md from their parent directory. Run exports record the learner expression, seed, decision limit, action choices, and actual feedback. Comparison exports record base seed, trial configuration, actual trial seeds and raw trial results. These inputs and the supplied source reproduce the models independently of the website.</p><p><a href="./engine-source.tar.gz" download>Download complete engine source archive (.tar.gz)</a></p><ul>${sourceFiles.map(name=>`<li><a href="./${name}" download>${name}</a></li>`).join('')}<li><a href="../assets/worker.mjs" download>Browser worker source (save in web/)</a></li><li><a href="../assets/engine.wasm" download>Compiled WebAssembly</a></li></ul><h2>Local study tool source</h2><ul>${[...personalStudyAssets,'personal-study-page.mjs'].map(name=>`<li><a href="./${name}" download>${name}</a></li>`).join('')}</ul>${pythonSourceSection}</div>`));
 await writeFile(path.join(out,'course.json'),JSON.stringify({schemaVersion:1,chapters,projects},null,2)+'\n');
 await writeFile(path.join(out,'.nojekyll'),'');
 console.log(`Built ${lessons.length} lessons, playground and reference. WASM: ${(await stat(path.join(out,'assets','engine.wasm'))).size} bytes.`);

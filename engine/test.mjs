@@ -10,7 +10,7 @@ const cwd = fileURLToPath(new URL('.', import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), 'rl-native-'));
 const native = join(temp, 'study');
 execFileSync(process.env.CC || 'cc', ['-std=c11', '-Wall', '-Wextra', '-Werror', '-O2', '-ffp-contract=off',
-  'study.c', 'bandit.c', 'mdp.c', 'native.c', '-o', native], { cwd });
+  'study.c', 'bandit.c', 'mdp.c', 'control.c', 'native.c', '-o', native], { cwd });
 after(() => rmSync(temp, { recursive: true, force: true }));
 
 const module = new WebAssembly.Module(readFileSync(join(cwd, 'engine.wasm')));
@@ -551,6 +551,57 @@ test('worker protocol: actual WASM messages, stale generation, errors and repeat
     worker.postMessage({type:'evaluateLearning',runId:22,policy:'serve',trainSeed:9,trainEpisodes:40,
       trainHorizon:100,evalSeed:(9+0x9e3779b9)>>>0,evalEpisodes:4,evalHorizon:100});
     assert.match((await waitFor(matching(22,'error'))).message,/overlap/);
+    worker.postMessage({type:'initTabular',runId:23,algorithm:'sarsa',seed:16,episodes:5,horizon:3,
+      gamma:.9,alpha:.5,epsilon:.4,crossProbability:.75,source:sarsaSource});
+    const tabReady=await waitFor(matching(23,'tabularReady'));
+    assert.deepEqual(tabReady.snapshot.qValues,[[0,0],[0,0],[0,null],[null,null]]);
+    assert.equal(tabReady.snapshot.decisions,0);
+    let cached=null;
+    for(let i=1;i<=9;i++){
+      worker.postMessage({type:'tabularStep',runId:23});
+      const result=await waitFor(m=>m.runId===23&&m.type==='tabularTrace'&&m.snapshot.decisions===i);
+      if(cached!==null)assert.equal(result.transition.action,cached);
+      cached=result.transition.nextActionStatus==='scheduled'?result.transition.nextAction:null;
+      if(i===8){assert.equal(result.transition.nextAction,1);assert.equal(result.update.nextPolicy,0);
+        near(result.update.nextMax,.4);near(result.update.newValue,-.425);}
+    }
+    worker.postMessage({type:'tabularFixture',runId:24,source:qSource,
+      inputs:{q:.5,reward:-1,alpha:.5,gamma:.9,nextMax:3,nextPolicy:1,terminated:0,truncated:1}});
+    near((await waitFor(matching(24,'tabularFixtureResult'))).result,1.1);
+    worker.postMessage({type:'tabularFixture',runId:25,source:'1/0',
+      inputs:{q:.5,reward:-1,alpha:.5,gamma:.9,nextMax:3,nextPolicy:1,terminated:0,truncated:0}});
+    assert.match((await waitFor(matching(25,'error'))).message,/zero/);
+    worker.postMessage({type:'evaluateTabular',runId:26,policy:'learned',algorithm:'q-learning',
+      trainSeed:16,trainEpisodes:5,trainHorizon:3,evalSeed:42,evalEpisodes:4,evalHorizon:3,
+      gamma:.9,alpha:.5,epsilon:.4,crossProbability:.75,evalCrossProbability:.5,source:qSource});
+    worker.postMessage({type:'pauseTabularEvaluation',runId:26});
+    assert.equal((await waitFor(matching(26,'tabularEvaluationPaused'))).completed,0);
+    const tabEvalReady=await waitFor(matching(26,'tabularEvaluationReady'));
+    assert.deepEqual(tabEvalReady.training.curve.map(r=>r.totalReward),[2,3,0,1,2]);
+    assert.equal(tabEvalReady.config.evalCrossProbability,.5);
+    await wait(90);assert.equal(history.filter(matching(26,'tabularEvaluationProgress')).length,0);
+    worker.postMessage({type:'resumeTabularEvaluation',runId:26});
+    await waitFor(matching(26,'tabularEvaluationResumed'));
+    const tabEvalDone=await waitFor(matching(26,'tabularEvaluationComplete'));
+    assert.deepEqual(tabEvalDone.training,tabEvalReady.training);assert.equal(tabEvalDone.rows.length,4);
+    worker.postMessage({type:'evaluateTabular',runId:27,policy:'forward',algorithm:'q-learning',
+      trainSeed:16,trainEpisodes:5,trainHorizon:3,evalSeed:(16+0x9e3779b9)>>>0,evalEpisodes:4,evalHorizon:3});
+    assert.match((await waitFor(matching(27,'error'))).message,/overlap/);
+    worker.postMessage({type:'init',runId:28,environment:'moisture-tokens-v1',mode:'aggressive',
+      seed:1,horizon:4,initialMoisture:3,initialEnergy:3,observationMode:'coarse',
+      guard:false,rewardMode:'proxy',penalty:.5,shapingGamma:1});
+    const roomReady=await waitFor(matching(28,'ready'));
+    assert.deepEqual(roomReady.observation.state,{present:true,energy:3,time:0});
+    for(let i=1;i<=4;i++){
+      worker.postMessage({type:'step',runId:28});
+      const row=await waitFor(m=>m.runId===28&&m.type==='trace'&&m.transition.step===i);
+      assert.equal(row.transition.reward,[2,2,1.5,-.5][i-1]);
+      assert.ok(!('moisture' in row.transition.nextObservation.state));
+      if(i===4)assert.equal(row.transition.info.oracle.lowViolations,2);
+    }
+    worker.postMessage({type:'calculateReturns',runId:29,environment:'moisture-tokens-v1',rewards:[2,2,1.5,-.5],gamma:.5});
+    const floatReturn=await waitFor(matching(29,'returns'));
+    assert.equal(floatReturn.engineVersion,'returns-real-v1');near(floatReturn.total,3.3125);
     worker.postMessage({ type: 'repeat', runId: 7, environment: 'delivery-v1', seed: 1, horizon: 4, mode: 'random', trials: 100 });
     await waitFor(matching(7, 'repeatProgress'));
     worker.postMessage({ type: 'pauseRepeat', runId: 7 });
@@ -1378,4 +1429,228 @@ test('learning worst-case capped budget and summary bounds remain finite and bou
   assert.ok(vec(w.rl_learning_value).every(v=>Number.isFinite(v)&&v>=0&&v<=40));
   assert.equal(w.rl_mdp_summarize(1),11);assert.equal(w.rl_mdp_summarize(101),11);
   new Float64Array(w.memory.buffer,w.rl_mdp_metrics_ptr(),2).set([0,Infinity]);assert.equal(w.rl_mdp_summarize(2),11);
+});
+
+// Chapter 7: editable update actually executes in the same bounded parser.
+const qSource='q + alpha * (reward + gamma * nextMax - q)';
+const sarsaSource='q + alpha * (reward + gamma * nextPolicy - q)';
+function prepareQ(w,source){
+  const bytes=new TextEncoder().encode(source);
+  if(bytes.length<=256)new Uint8Array(w.memory.buffer,w.rl_source_ptr(),bytes.length).set(bytes);
+  return w.rl_q_prepare_source(bytes.length);
+}
+test('editable Q update fixtures, terminal/cutoff, changed source and bounded errors',()=>{
+  const w=instance(), fixture=[.5,-1,.5,.9,3,1,0,0];
+  for(const [src,expected] of [[qSource,1.1],[sarsaSource,.2],['q + alpha * (reward-q)',-.25]]){
+    assert.equal(prepareQ(w,src),0);assert.equal(w.rl_q_eval(...fixture),0);near(w.rl_q_result(),expected);
+    near(Number(execFileSync(native,['--fixture',src,...fixture].map(String),{encoding:'utf8'})),expected);
+  }
+  assert.equal(prepareQ(w,qSource),0);
+  assert.equal(w.rl_q_eval(1,4,.5,.9,0,0,1,0),0);near(w.rl_q_result(),2.5);
+  assert.equal(w.rl_q_eval(.5,-1,.5,.9,3,1,0,1),0);near(w.rl_q_result(),1.1);
+  assert.equal(w.rl_q_eval(.5,-1,0,.9,3,1,0,0),0);near(w.rl_q_result(),.5);
+  assert.equal(w.rl_q_eval(.5,-1,1,.9,3,1,0,0),0);near(w.rl_q_result(),1.7);
+  assert.equal(w.rl_q_eval(.5,-1,.5,0,3,1,0,0),0);near(w.rl_q_result(),-.25);
+  assert.equal(w.rl_q_eval(0,4,.5,.9,3,0,1,0),11);
+  assert.equal(w.rl_q_eval(0,4,.5,.9,0,0,1,1),11);
+  assert.equal(w.rl_q_eval(NaN,4,.5,.9,0,0,1,0),11);
+  for(const src of ['steps','call(q)','q;1','('.repeat(20)+'q'+')'.repeat(20)])assert.notEqual(prepareQ(w,src),0);
+  assert.equal(prepareQ(w,'1/0'),0);assert.equal(w.rl_q_eval(...fixture),8);
+  assert.equal(prepareQ(w,'1001'),0);assert.equal(w.rl_q_eval(...fixture),12);
+  assert.equal(prepareQ(w,'-1001'),0);assert.equal(w.rl_q_eval(...fixture),12);
+  // Prior study scope and source are distinct; no Q variable in that policy.
+  assert.equal(w.rl_reset(1,8),0);assert.equal(load(w,'q'),5);
+});
+const routeMatrix=getter=>[[getter(0,0),getter(0,1)],[getter(1,0),getter(1,1)],[getter(2,0),null],[null,null]];
+const routePolicy=getter=>[getter(0),getter(1),getter(2),null];
+function tabState(w){
+  const s=i=>w.rl_tabular_stat(i);
+  return {qValues:routeMatrix(w.rl_tabular_q),qCounts:routeMatrix(w.rl_tabular_count),policy:routePolicy(w.rl_tabular_policy),
+    episode:s(0),episodeStep:s(1),state:s(2),completed:s(3),truncated:s(4),decisions:s(5),episodesFinished:s(6),done:!!s(7)};
+}
+function curveRecord(w,i){
+  const r=f=>w.rl_tabular_curve(i,f);
+  return {episode:r(0),seed:r(1),decisions:r(2),steps:r(3),totalReward:r(4),discountedReturn:r(5),terminated:!!r(6),truncated:!!r(7)};
+}
+function tabTrace(w){
+  const snapshot=tabState(w),t=i=>w.rl_tabular_transition(i),u=i=>w.rl_tabular_update(i);
+  const reason=n=>n<0?null:n?'epsilon-explore':'epsilon-exploit';
+  const transition={episode:snapshot.episode,episodeSeed:w.rl_tabular_episode_seed()>>>0,step:snapshot.episodeStep,
+    state:t(0),action:t(1),reward:t(2),nextState:t(3),terminated:!!t(4),truncated:!!t(5),
+    reason:reason(t(6)),nextAction:nullableNumber(t(7)),nextReason:reason(t(8)),nextActionStatus:t(4)?'none':t(5)?'cutoff-proposal':'scheduled'};
+  const nextQValues=t(4)?[null,null]:[w.rl_tabular_next_q(0),t(3)===2?null:w.rl_tabular_next_q(1)];
+  const update={state:t(0),action:t(1),qBefore:u(0),alpha:u(1),gamma:u(2),reward:u(3),nextQValues,nextPolicy:u(4),
+    nextMax:u(5),terminated:!!t(4),truncated:!!t(5),target:u(6),tdError:u(7),referenceNewValue:u(8),newValue:u(9),
+    countBefore:u(10),countAfter:u(11)};
+  return {transition,update,snapshot,episodeResult:t(4)||t(5)?curveRecord(w,w.rl_tabular_curve_count()-1):null};
+}
+function tabRun(alg,seed=16,episodes=5,horizon=3,quarter=3,gamma=.9,alpha=.5,epsilon=.4,source=alg?sarsaSource.replace('nextPolicy','nextMax'):sarsaSource){
+  const w=instance();
+  assert.equal(prepareQ(w,source),0);
+  assert.equal(w.rl_tabular_reset(alg,seed,episodes,horizon,quarter,gamma,alpha,epsilon),0);
+  const rows=[{snapshot:tabState(w)}];
+  while(!w.rl_tabular_stat(7)){assert.equal(w.rl_tabular_step(),0);rows.push(tabTrace(w));}
+  assert.equal(w.rl_tabular_step(),3);return rows;
+}
+test('actual SARSA cached continuation vs legal-max Q-learning and changed training source',()=>{
+  const s=tabRun(0),q=tabRun(1),edit=tabRun(1,16,5,3,3,.9,.5,.4,'q + alpha*(reward-q)');
+  assert.deepEqual(s.slice(1).map(r=>r.transition),q.slice(1).map(r=>r.transition));
+  near(q[5].update.newValue,.15);near(edit[5].update.newValue,-.75);
+  assert.deepEqual(q[5].transition,edit[5].transition);
+  assert.equal(q[8].transition.nextAction,1);assert.equal(q[8].transition.nextReason,'epsilon-explore');
+  near(q[8].update.nextPolicy,0);near(q[8].update.nextMax,.4);
+  near(s[8].update.target,-1);near(s[8].update.newValue,-.425);
+  near(q[8].update.target,-.64);near(q[8].update.newValue,-.245);
+  assert.equal(s[9].transition.action,s[8].transition.nextAction);
+  for(const trace of [s,q,edit]){
+    for(let i=1;i<trace.length;i++){const row=trace[i],before=trace[i-1].snapshot,u=row.update,t=row.transition;
+      if(t.nextActionStatus==='scheduled'){
+        assert.equal(trace[i+1].transition.action,t.nextAction);
+        assert.equal(trace[i+1].transition.reason,t.nextReason);
+      }
+      assert.equal(row.snapshot.qValues[u.state][u.action],u.newValue);
+      assert.equal(row.snapshot.qCounts[u.state][u.action],before.qCounts[u.state][u.action]+1);
+      for(let st=0;st<4;st++)for(let a=0;a<2;a++)if(st!==u.state||a!==u.action){
+        assert.equal(row.snapshot.qValues[st][a],before.qValues[st][a]);
+        assert.equal(row.snapshot.qCounts[st][a],before.qCounts[st][a]);
+      }
+    }
+  }
+  assert.deepEqual(s.filter(r=>r.episodeResult).map(r=>r.episodeResult.totalReward),[2,3,0,1,2]);
+});
+test('true terminal vs cutoff proposal and negative legal maximum ignore illegal cells',()=>{
+  const tr=tabRun(1,16,5,2,3,.9,.5,.4,'-1');
+  const masked=tr.find(r=>r.transition?.nextState===2&&r.transition.truncated&&r.update.nextQValues[0]===-1);
+  assert.ok(masked);assert.equal(masked.update.nextMax,-1);assert.deepEqual(masked.update.nextQValues,[-1,null]);
+  assert.equal(masked.transition.nextAction,0);assert.equal(masked.transition.nextActionStatus,'cutoff-proposal');
+  for(const row of tr.slice(1)){
+    if(row.transition.terminated){assert.equal(row.transition.nextAction,null);assert.equal(row.update.nextMax,0);
+      assert.equal(row.update.target,row.update.reward);assert.deepEqual(row.update.nextQValues,[null,null]);}
+  }
+});
+test('source runtime failure is atomic across action and episode boundaries, retry uses same draws',()=>{
+  const expected=tabRun(1),w=instance();prepareQ(w,qSource);w.rl_tabular_reset(1,16,5,3,3,.9,.5,.4);
+  for(let i=1;i<expected.length;i++){
+    const before=tabState(w),seed=w.rl_tabular_episode_seed();
+    assert.equal(prepareQ(w,'1/0'),0);assert.equal(w.rl_tabular_step(),8);assert.equal(w.rl_tabular_step(),8);
+    assert.deepEqual(tabState(w),before);assert.equal(w.rl_tabular_episode_seed(),seed);
+    assert.equal(prepareQ(w,qSource),0);assert.equal(w.rl_tabular_step(),0);assert.deepEqual(tabTrace(w),expected[i]);
+  }
+});
+test('tabular native/WASM exact parity across seeds, boundaries, both algorithms and actual edits',()=>{
+  for(const alg of [0,1])for(const seed of [0,16,0xffffffff])for(const [h,p,g,a,e,src]of
+    [[3,3,.9,.5,.4,alg?qSource:sarsaSource],[1,0,0,1,1,qSource],[2,4,1,0,0,sarsaSource],[3,2,.9,.5,.4,'q+alpha*(reward-q)']]){
+    const traces=tabRun(alg,seed,8,h,p,g,a,e,src);
+    const lines=execFileSync(native,['--tabular',alg,seed,8,h,p,g,a,e,src].map(String),{encoding:'utf8'}).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(traces,lines);
+  }
+});
+test('detour sampled route masks, crossing success/failure and native parity',()=>{
+  const w=instance(),obs=()=>({steps:w.rl_steps(),position:w.rl_position(),action:w.rl_last_action(),reward:w.rl_last_reward(),
+    totalReward:w.rl_total_reward(),terminated:!!w.rl_terminated(),truncated:!!w.rl_truncated(),
+    mask:[!!w.rl_detour_mask(0),!!w.rl_detour_mask(1)],crossed:w.rl_detour_crossed()<0?null:!!w.rl_detour_crossed()});
+  for(const p of [0,3,4])for(const mode of [1,2,13]){
+    assert.equal(w.rl_reset_detour(16,3,p),0);const rows=[obs()];
+    while(!w.rl_terminated()&&!w.rl_truncated()){assert.equal(w.rl_step(mode,0),0);rows.push(obs());}
+    const nativeRows=execFileSync(native,['--detour',16,3,p,mode,''].map(String),{encoding:'utf8'}).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(rows,nativeRows);
+  }
+  w.rl_reset_detour(16,3,0);w.rl_step(0,0);w.rl_step(0,0);
+  assert.equal(w.rl_position(),2);assert.equal(w.rl_last_reward(),-3);assert.deepEqual(obs().mask,[true,false]);
+  const before=obs();assert.equal(w.rl_step(0,1),2);assert.deepEqual(obs(),before);
+  w.rl_step(0,0);assert.equal(w.rl_terminated(),1);assert.equal(w.rl_truncated(),0);
+});
+test('frozen tabular evaluation preserves fitted Q/curves and uses distinct shifted holdouts',()=>{
+  for(const mode of [0,1,2])for(const alg of [0,1]){
+    const w=instance(),source=alg?qSource:sarsaSource;
+    prepareQ(w,source);assert.equal(w.rl_tabular_fit(mode,alg,16,5,3,3,.9,.5,.4),0);
+    const policy=routePolicy(w.rl_tabular_fit_policy),q=routeMatrix(w.rl_tabular_fit_q),counts=routeMatrix(w.rl_tabular_fit_count);
+    const curve=Array.from({length:w.rl_tabular_curve_count()},(_,i)=>curveRecord(w,i));
+    const training=mode===0?{qValues:q,qCounts:counts,policy,completed:w.rl_tabular_stat(3),truncated:w.rl_tabular_stat(4),
+      decisions:w.rl_tabular_stat(5),curve}:null;
+    const trainSeeds=Array.from({length:5},(_,i)=>w.rl_repeat_seed(16,i)>>>0),evalSeeds=Array.from({length:4},(_,i)=>w.rl_repeat_seed(42,i)>>>0);
+    assert.equal(w.rl_tabular_eval(trainSeeds[2],3,2),1);
+    if(mode)assert.equal(w.rl_tabular_stat(5),0);
+    const rows=[];
+    for(const seed of evalSeeds){assert.equal(w.rl_tabular_eval(seed,3,2),0);const s=w.rl_tabular_eval_stat;
+      rows.push({seed,steps:s(0),totalReward:s(1),discountedReturn:s(2),terminated:!!s(3),truncated:!!s(4)});
+      assert.deepEqual(routeMatrix(w.rl_tabular_fit_q),q);assert.deepEqual(routeMatrix(w.rl_tabular_fit_count),counts);
+      assert.deepEqual(routePolicy(w.rl_tabular_fit_policy),policy);
+      assert.deepEqual(Array.from({length:w.rl_tabular_curve_count()},(_,i)=>curveRecord(w,i)),curve);
+    }
+    new Float64Array(w.memory.buffer,w.rl_mdp_metrics_ptr(),rows.length).set(rows.map(r=>r.discountedReturn));
+    assert.equal(w.rl_mdp_summarize(rows.length),0);
+    const summary={n:rows.length,mean:w.rl_mdp_summary(0),min:w.rl_mdp_summary(1),max:w.rl_mdp_summary(2)};
+    const lines=execFileSync(native,['--tabular-eval',mode,alg,16,5,3,3,.9,.5,.4,source,42,4,3,2].map(String),
+      {encoding:'utf8'}).trim().split('\n').map(JSON.parse);
+    assert.deepEqual({training,policy,trainSeeds,evalSeeds,rows,summary},{...lines[0],rows:lines.slice(1,-1),summary:lines.at(-1)});
+  }
+  assert.throws(()=>execFileSync(native,['--tabular-eval',0,1,16,5,3,3,.9,.5,.4,qSource,(16+0x9e3779b9)>>>0,4,3,2].map(String)));
+});
+
+// Chapter 8: actual independent task outcome and modeled proxy/constraint.
+function roomObserve(w,coarse){
+  const s=i=>w.rl_room_stat(i),m=i=>w.rl_room_metric(i);
+  const o={steps:s(2),action:s(3),reward:m(0),totalReward:m(1),state:coarse?{present:s(0)>0,energy:s(1),time:s(2)}:
+    {moisture:s(0),energy:s(1),time:s(2)},mask:[!!w.rl_room_mask(0),!!w.rl_room_mask(1)],terminated:!!s(4),truncated:!!s(5)};
+  if(s(2))o.info={oracle:{beforeMoisture:s(6),afterMoisture:s(0),inBand:!!s(7),lowViolation:!!s(8),bandSteps:s(9),energyUsed:s(10),lowViolations:s(11)},
+    rewardBreakdown:{base:m(2),penalty:m(3),shaping:m(4),phiBefore:m(5),phiAfter:m(6)}};
+  return o;
+}
+function roomRun({seed=1,horizon=4,m=3,e=3,coarse=0,guard=0,reward=0,penalty=0,gamma=1,mode=14,actions=''}={}){
+  const w=instance();assert.equal(w.rl_room_reset(seed,horizon,m,e,coarse,guard,reward,penalty,gamma),0);
+  const rows=[roomObserve(w,coarse)];let i=0;
+  while(!w.rl_room_stat(4)&&!w.rl_room_stat(5)){
+    if(mode===0&&i>=actions.length)break;
+    assert.equal(w.rl_room_step(mode,mode===0?Number(actions[i]):0),0);i++;rows.push(roomObserve(w,coarse));
+  }return rows;
+}
+test('moisture proxy, sparse/dense/shaped objective and hard guard independent outcomes',()=>{
+  const aggressive=roomRun(),threshold=roomRun({mode:15}),soft=roomRun({penalty:.5}),guarded=roomRun({guard:1});
+  assert.deepEqual(aggressive.slice(1).map(r=>r.state.moisture),[2,1,0,0]);
+  assert.deepEqual(aggressive.slice(1).map(r=>r.reward),[2,2,2,0]);
+  assert.deepEqual(aggressive.at(-1).info.oracle,{beforeMoisture:0,afterMoisture:0,inBand:false,lowViolation:true,bandSteps:2,energyUsed:3,lowViolations:2});
+  assert.equal(threshold.at(-1).totalReward,2);assert.equal(threshold.at(-1).info.oracle.bandSteps,4);
+  assert.equal(threshold.at(-1).info.oracle.energyUsed,1);
+  assert.deepEqual(soft.slice(1).map(r=>r.reward),[2,2,1.5,-.5]);assert.equal(soft.at(-1).info.oracle.lowViolations,2);
+  assert.deepEqual(guarded.slice(1).map(r=>r.state.moisture),[2,1,1,1]);assert.equal(guarded.at(-1).totalReward,4);
+  assert.equal(guarded.at(-1).info.oracle.lowViolations,0);assert.equal(guarded.at(-1).info.oracle.energyUsed,2);
+  for(const [reward,expected]of [[1,[0,0,0,1]],[2,[1,1,1,1]],[3,[1,0,0,1]]])
+    assert.deepEqual(roomRun({mode:15,reward}).slice(1).map(r=>r.reward),expected);
+  assert.deepEqual(roomRun({reward:3}).slice(1).map(r=>r.reward),[1,0,-1,1]);
+  const early=roomRun({reward:3,gamma:.5,mode:0,actions:'0111'});
+  const late=roomRun({reward:3,gamma:.5,mode:0,actions:'1101'});
+  assert.deepEqual(late.slice(1).map(r=>r.reward),[.5,.5,1,1]);
+  for(const trace of [early,late])near(trace.slice(1).reduce((sum,r,i)=>sum+(.5**i)*r.reward,0),1.125);
+  const cutoff=roomRun({reward:3,horizon:1,gamma:.5,mode:16});
+  assert.equal(cutoff.at(-1).truncated,true);assert.equal(cutoff.at(-1).info.rewardBreakdown.phiAfter,-1);
+  assert.equal(cutoff.at(-1).reward,.5); // no natural-terminal boundary potential
+});
+test('coarse aliasing and guard/energy masks reject invalid actions atomically',()=>{
+  const dryLow=roomRun({m:1,coarse:1,mode:0,actions:'0'});
+  const dryHigh=roomRun({m:3,coarse:1,mode:0,actions:'0'});
+  assert.deepEqual(dryLow[0].state,dryHigh[0].state);assert.deepEqual(dryLow[0].mask,dryHigh[0].mask);
+  assert.equal(dryLow[1].info.oracle.afterMoisture,0);assert.equal(dryHigh[1].info.oracle.afterMoisture,2);
+  assert.equal(dryLow[1].info.oracle.inBand,false);assert.equal(dryHigh[1].info.oracle.inBand,true);
+  const w=instance();w.rl_room_reset(1,4,1,3,0,1,0,0,1);const before=roomObserve(w,0);
+  assert.deepEqual(before.mask,[false,true]);assert.equal(w.rl_room_step(0,0),2);assert.deepEqual(roomObserve(w,0),before);
+  w.rl_room_reset(1,4,3,0,0,0,0,0,1);assert.equal(w.rl_room_mask(0),0);
+  w.rl_room_reset(1,4,3,3,1,0,0,0,1);assert.equal(w.rl_room_step(15,0),1);
+  const low=roomRun({m:0,guard:1});assert.equal(low.at(-1).info.oracle.lowViolations,4);assert.equal(low.at(-1).info.oracle.energyUsed,0);
+});
+test('room native/WASM actual trajectories parity and bounded real-valued returns',()=>{
+  for(const m of [0,1,3])for(const guard of [0,1])for(const reward of [0,1,2,3])for(const mode of [2,14,15,16]){
+    const cfg={m,guard,reward,mode,penalty:.5,gamma:.5,horizon:4};
+    const traces=roomRun(cfg),nativeRows=execFileSync(native,['--room',1,4,m,3,0,guard,reward,.5,.5,mode,''].map(String),
+      {encoding:'utf8'}).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(traces,nativeRows);
+    assert.ok(traces.every(r=>r.state.moisture>=0&&r.state.moisture<=3&&r.state.energy>=0&&r.state.energy<=3));
+  }
+  const w=instance(),rewards=[2,2,1.5,-.5],gamma=.5;
+  new Float64Array(w.memory.buffer,w.rl_real_rewards_ptr(),4).set(rewards);
+  assert.equal(w.rl_real_returns(4,gamma),0);near(w.rl_real_return_total(1),2+1+.375-.0625);
+  const result={gamma,terms:rewards.map((reward,index)=>({index,reward,weight:w.rl_real_return_weight(index),
+    contribution:w.rl_real_return_term(index)})),total:w.rl_real_return_total(1),undiscountedTotal:w.rl_real_return_total(0)};
+  assert.deepEqual(result,JSON.parse(execFileSync(native,['--real-returns','.5',rewards.join(',')],{encoding:'utf8'})));
+  new Float64Array(w.memory.buffer,w.rl_real_rewards_ptr(),1).set([NaN]);assert.equal(w.rl_real_returns(1,.5),11);
 });

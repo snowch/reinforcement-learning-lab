@@ -1,0 +1,13 @@
+.python-runner{margin:1.5rem 0 2.5rem;min-width:0;max-width:100%;background:var(--surface,#fff);border:1px solid var(--line,#c8d0cd);border-radius:.85rem;padding:clamp(.8rem,3vw,1.6rem)}
+.python-runner h2{margin:.2em 0 .6em}
+.python-runner p{max-width:72ch}
+.python-draft-controls{display:flex;flex-wrap:wrap;align-items:end;gap:.6rem}
+.python-draft-controls>div{flex:1;min-width:12rem}
+.python-draft-controls select{margin-bottom:0}
+.python-note{color:var(--muted,#52636a);font-size:.88rem;margin:.5rem 0}
+#python-source{width:100%;max-width:100%;box-sizing:border-box;font: .9rem/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre;overflow:auto;tab-size:4;min-height:11rem;max-height:65vh;resize:vertical}
+#python-source[readonly]{background:var(--soft,#e4efeb)}
+.python-actions{display:flex;gap:.65rem;flex-wrap:wrap;margin:.8rem 0}
+#python-output{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;min-height:4rem;max-height:26rem;margin:.7rem 0;padding:.7rem;background:var(--bg,#f7f8f3);color:var(--ink,#183035);border:1px solid var(--line,#c8d0cd);border-radius:.4rem;font:.9rem/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
+.python-source-tools{margin-top:1rem}
+@media(max-width:32rem){.python-draft-controls>div{min-width:0;flex-basis:100%}#python-source{max-height:58vh;font-size:16px}}

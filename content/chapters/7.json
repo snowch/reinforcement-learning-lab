@@ -1,0 +1,168 @@
+{
+  "chapter": 7,
+  "title": "Tabular control",
+  "lessons": [
+    {
+      "id": "choose-and-update-a-q-cell",
+      "title": "SARSA: learn from the action you take",
+      "summary": "Run a complete Gymnasium/NumPy program and inspect how SARSA uses the next action actually chosen.",
+      "prerequisites": [
+        "exact-vs-sampled-values"
+      ],
+      "objective": "Calculate and verify one SARSA target using the chosen next behavior action.",
+      "intro": [
+        "Chapter 6 used TD for state values. Here NumPy creates q = np.zeros((4, 2)): four state rows and two action columns. Zero is the initial estimate, not evidence from an unvisited cell.",
+        "The original Gymnasium environment models Depot, Junction, Shelter and Goal. Forward from Depot costs1; Detour costs2. At Junction, Forward reaches Goal (+4) with chance .75, otherwise Shelter (−3). Detour at Junction costs 2 and leads to Shelter. From Shelter only Forward (+4) is legal. The code supplies reset(seed=...) and step, which returns observation, reward, terminated, truncated and info. Its explicit action_mask identifies permitted actions.",
+        "SARSA means state, action, reward, next state, next action. Choose the next behavior action once, then use its Q estimate in the target: reward + gamma × next Q. At Goal use reward alone. In choose, np.flatnonzero finds permitted indices; np.argmax picks a largest legal estimate (the first on a tie)."
+      ],
+      "workedExample": [
+        "If old q=.5, reward=−1, gamma=.9, alpha=.5 and the selected next-action value is1, target=−.1 and new q=.2."
+      ],
+      "prediction": "Suppose a sampled Depot/Forward movement earns −1, reaches Junction and the exploratory next action has Q0 while another legal action has Q2. Which continuation would SARSA use?",
+      "instructions": [
+        "Select Starter in Source draft. The settings, target and update functions are at the top of Python source. Leave the supplied model class and helpers unchanged. The rest is the complete training loop; seed16, six episodes and epsilon0.4 are prepared.",
+        "Run code. In Program output find ep 2 step 1: compare selectedQ, maxQ, target and Q before/after. Does the following row execute the cached next action?",
+        "Inspect the final Q/count rows and arithmetic fixture. A passing check verifies arithmetic, not a lucky policy win."
+      ],
+      "interpretation": [
+        "The prescribed Python run's episode 2 step 1 selects next Detour (estimated0) although Forward's estimate is2. The SARSA target is −1 and the current Q moves from −.5 to −.75. The next row actually executes Detour. This is on-policy: the target uses the behavior action.",
+        "Gymnasium and NumPy generate these actual observations locally; their seeded random sequences differ from the earlier C model's generator. Same Python source and settings reproduce the run. At a natural terminal there is no next action."
+      ],
+      "change": [
+        "Change ALPHA from 0.5 to 0, then Run code. Training Q estimates stay zero while visit counts grow. The independently specified fixture at the end still uses its own alpha=.5; it can still print an updated Q=.2. That is not a trained cell.",
+        "Open Source and run details and select Restore draft to recover your original Starter, or change ALPHA back to 0.5."
+      ],
+      "exercise": "Select Own exercise and Run code. The incomplete target omits continuation, so an actual assertion fails after the trace. Calculate the stated fixture, repair the nonterminal return line, and Run code again. Reveal reference only to compare the separate solution.",
+      "feedback": "Return reward + gamma * next_values[next_action] for a nonterminal state; keep the terminal branch returning reward. The stated fixture target is −.1 and new q=.2. The corrected program must also preserve terminal reward and rate0/1 behavior. The selected next action is not necessarily the maximum legal Q; compare the actual cached action against the following trace.",
+      "takeaway": "SARSA learns about the behavior policy it follows. Next, change the target to the largest permitted next-action estimate.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-07/choose-and-update-a-q-cell/starter.py",
+        "exercise": "examples/chapter-07/choose-and-update-a-q-cell/exercise.py",
+        "reference": "examples/chapter-07/choose-and-update-a-q-cell/reference.py"
+      }
+    },
+    {
+      "id": "learn-about-a-greedy-policy",
+      "title": "Q-learning: change the target",
+      "summary": "Edit the actual Python update and observe the difference between the chosen continuation and the largest legal estimate.",
+      "prerequisites": [
+        "choose-and-update-a-q-cell"
+      ],
+      "objective": "Implement and verify the Q-learning target in a complete sampled update program.",
+      "intro": [
+        "Q-learning uses the same sampled current cell and one-step update as SARSA. Its target uses the maximum legal next-state Q, even when the behavior chooses a different exploratory action. This is off-policy: it learns about a greedy target from exploratory experience.",
+        "The new target function uses next_values[next_mask], NumPy boolean indexing that keeps only the permitted actions, and np.max finds the largest retained estimate. The rest of the Gymnasium environment and training loop is the same, and the next selected action is still cached for execution. At Goal return just reward."
+      ],
+      "workedExample": [
+        "Old q=.5, reward=−1, alpha=.5, gamma=.9, next values [3,1], both legal, chosen next action Detour. Q-learning target=−1+.9×3=1.7, so new q=1.1. SARSA uses1 and gives .2."
+      ],
+      "prediction": "In the same episode 2 step 1 as before, selectedQ is 0 and maxQ is 2. Which continuation belongs in Q-learning? Compute the target and update from old q=−.5.",
+      "instructions": [
+        "Select Starter and Run code. In Program output find ep 2 step 1 and compare selectedQ, maxQ, target and Q with the previous SARSA lesson.",
+        "Read the target and update functions in Python source. Check the actual fixture result and the arithmetic assertions, including learning rates 0 and 1.",
+        "Select Own exercise. Its nonterminal target accidentally uses the selected next action (SARSA). Run code to see the actual changed trajectory/update and the failing fixture."
+      ],
+      "interpretation": [
+        "In the original Q-learning run the matched episode 2 step 1 gives target .8 and Q changes from −.5 to .15, instead of SARSA's −.75. The next action is still the exploratory Detour. Later behavior may diverge because estimates changed.",
+        "The code is executing the edited Python calculation, not reading a parameter from an imitation editor. The fixture uses declared Q inputs to check the arithmetic independently of stochastic training."
+      ],
+      "change": [
+        "Repair Own exercise's nonterminal line to return reward + gamma * np.max(next_values[next_mask]). Run code again. Compare the passing fixture and actual episode 2 update with Starter.",
+        "Reveal reference to check the complete solution; this selects the separate read-only Reference. Select Own exercise again to return to your corrected draft, then open Source and run details and select Download source to keep your exact program."
+      ],
+      "exercise": "For q=.5, reward=−1, gamma=.9, next legal values [3,1], compute the Q update at alpha=.5, 0 and 1. For q=1, reward4 at terminal, alpha=.5, calculate the update. Explain why taking the chosen next action's Q instead of max legal Q implements a different target. Keep your own corrected Python source as evidence.",
+      "feedback": "Correct target=1.7; updates 1.1, .5 and 1.7 respectively. Terminal target4 gives 2.5. The actual repaired target must use the maximum of the permitted next-state values; at Goal there are none, so return reward directly. The learner draft's former assertion failure came from a real mathematical discrepancy, not a failed reward goal.",
+      "takeaway": "Q-learning targets a greedy continuation. Next, check the two actual Gymnasium stopping flags and legal-action maximum.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-07/learn-about-a-greedy-policy/starter.py",
+        "exercise": "examples/chapter-07/learn-about-a-greedy-policy/exercise.py",
+        "reference": "examples/chapter-07/learn-about-a-greedy-policy/reference.py"
+      }
+    },
+    {
+      "id": "end-state-and-time-limit",
+      "title": "Termination, truncation and masks",
+      "summary": "Execute real Gymnasium TimeLimit transitions and diagnose a cutoff bootstrap error.",
+      "prerequisites": [
+        "learn-about-a-greedy-policy"
+      ],
+      "objective": "Implement a target that bootstraps at a nonterminal cutoff, preserves terminal reward and ignores unavailable actions.",
+      "intro": [
+        "Gymnasium's step result distinguishes terminated (natural endpoint) from truncated (an external stop). TimeLimit imposes the decision limit. It can report both flags true when Goal is reached at that limit. The episode stops on either; continuation is zero only when terminated is true.",
+        "The Python program runs three actual routes and supplies declared diagnostic Q values for the arithmetic. These values are not quantities learned from those routes. At Shelter only Forward is legal; next_values[mask] must exclude an unavailable Detour even when its diagnostic value is large."
+      ],
+      "workedExample": [
+        "Old q=.5, reward−1, gamma=.9, alpha=.5, next legal max3 and a nonterminal cutoff. Correct target=1.7, new q=1.1. Treating the cutoff as a natural endpoint wrongly gives target−1 and new q=−.25."
+      ],
+      "prediction": "Predict the target and update for the external cutoff. If a true terminal arrives at Goal with reward4, old q=1 and alpha=.5, does that last reward still count?",
+      "instructions": [
+        "Select Starter and Run code. The program actually steps Forward under TimeLimit(max_episode_steps=1), then prints External cutoff. Check its flags, mask, target and updated Q.",
+        "Inspect Natural endpoint: Detour then Forward reaches Goal at the limit. Read both flags and target. Inspect Only legal next action: in the p=0 route a failed crossing reaches Shelter, its illegal Detour diagnostic cell is 100, and the valid maximum excludes it.",
+        "Compare the actual arithmetic checks with your calculations. The supplied values in the fixture are explicit constants; the transitions themselves really ran."
+      ],
+      "interpretation": [
+        "The external cutoff is not terminal: target1.7, new Q1.1. Reaching Goal has terminated=True and truncated=True here because of Gymnasium's actual wrapper; target4 and new Q2.5 still count the terminal reward without continuation.",
+        "In Shelter only Forward's next Q2 participates, not diagnostic 100 in an unavailable column: target−3+.9×2=−1.2 and new Q .4. The mask belongs to our original environment, not an automatic property of all Gymnasium algorithms."
+      ],
+      "change": [
+        "Select Own exercise. Its target function returns reward if terminated or truncated. Run code and inspect the incorrect cutoff values and actual assertion error.",
+        "Repair the condition to if terminated: and run again. Show that the actual cutoff, natural endpoint and mask checks now pass. Reveal reference only after attempting the repair."
+      ],
+      "exercise": "Compute correct and cutoff-suppressed updates for old q=2, reward−3, gamma=.9, alpha=.5, legal next Forward Q2, cutoff true, terminated false. Which condition belongs in the target function? Why does the illegal sentinel not enter the maximum?",
+      "feedback": "Correct target−1.2, new Q .4. Incorrect cutoff suppression yields target−3 and new Q−.5. Use if terminated: return reward, otherwise reward + GAMMA * np.max(values[mask]). There is no future action at Goal; the terminal reward still counts. A nonterminal cutoff leaves a valid continuation estimate even if the next action was not executed.",
+      "takeaway": "Inspect the actual stopping reason and allowed actions before deciding which estimate enters a target.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-07/end-state-and-time-limit/starter.py",
+        "exercise": "examples/chapter-07/end-state-and-time-limit/exercise.py",
+        "reference": "examples/chapter-07/end-state-and-time-limit/reference.py"
+      }
+    },
+    {
+      "id": "compare-detour-policies",
+      "title": "Freeze and compare policies",
+      "summary": "Train SARSA and Q-learning with matching settings, then evaluate their frozen maps on separate seeds.",
+      "prerequisites": [
+        "end-state-and-time-limit"
+      ],
+      "objective": "Run a reproducible train/holdout comparison and interpret raw returns, decision budgets and a changed model distribution.",
+      "intro": [
+        "Training can include exploration and change Q. Evaluation should test an already fitted policy without updates. This complete Python program trains both algorithms and extracts an immutable greedy mapping, then passes only that map to evaluate. It asserts training Q and visit counts did not change.",
+        "The environment and budget are declared at the source top: 40 training episodes and eight separate holdout seeds, at most three moves per episode. Episode count matches, but actual training decisions can differ. The no-learning baselines are Always Forward and Detour at Depot.",
+        "At gamma=.9 the direct success path returns2.6, a failed crossing followed by shelter returns−.46, and detour-first returns1.6. These are hand-calculated discounted returns, not predictions of every random trial."
+      ],
+      "workedExample": [
+        "If the crossing chance is .75, the model expectation for always Forward is .75×2.6+.25×(−.46)=1.835. For .25 it is .305. A constant detour return1.6 can therefore look better under the altered model; a few observed trials still have variation."
+      ],
+      "prediction": "If only HOLDOUT_CROSSING changes, should the same deterministic training process fit a different map? Could the heldout rewards change while the map stays the same?",
+      "instructions": [
+        "Select Starter and Run code. Read TRAIN_SEEDS and TEST_SEEDS in Python source and the printed lists. Compare the two actual training decision counts, greedy maps and visit counts.",
+        "Read the raw holdout rows (seed, total, discounted, steps, terminated, truncated), their mean and range. Compare the learned maps with the simple rule baselines. Does one test establish that either learning method is generally superior?",
+        "Inspect evaluate: it has no Q update and receives only a frozen map. The actual assertion checks the training arrays remain unchanged."
+      ],
+      "interpretation": [
+        "In the prescribed run SARSA chooses Detour at Depot and Q-learning chooses Forward. Their holdout mean discounted returns are 1.600 and 2.218 respectively, tying the corresponding fixed rules. These are actual seeded results, not a guarantee of superiority.",
+        "A policy that avoids Junction gives no heldout evidence about how it behaves at Junction. Exploratory training rewards answer a different question from the frozen greedy evaluation. A naturally completed route can also have truncated=True when it coincides with TimeLimit."
+      ],
+      "change": [
+        "In Own exercise change only HOLDOUT_CROSSING from .75 to .25, then Run code. Compare printed training counts/maps and actual holdout outcomes with the starter. Keep TRAIN_CROSSING unchanged. The changed distribution is an explicit sensitivity test, not training.",
+        "Reveal reference to check the changed configuration, then select Own exercise again before exporting your edited source. Open Source and run details: Download source saves the selected program and Download run retains the actual last executed source, output and runtime metadata. If you tune a policy using these results, set aside a new untouched holdout set before a later final comparison."
+      ],
+      "exercise": "Plan another fair comparison with a new base seed chosen in advance. State the training and test budgets, model and objective; run the program with that seed, retain its separate seed lists and raw discounted returns, and explain whether the observed evidence justifies learning instead of a simple rule.",
+      "feedback": "A fair report fixes the environment, maximum episode length, objective, training algorithm settings and holdout seeds for each comparison, reports actual training decisions and raw outcome variation, and never updates from the evaluation. If a simpler rule meets the objective, choose it. Distinct seeds provide reproducible different trials, not statistical proof of universal superiority. With the prescribed seeds and changed .25 holdout crossing rate, the Forward map's eight returns are −.46 and the Detour map's returns 1.6. The trained maps/counts remain unchanged; this is a deliberately changed synthetic distribution, not a universal ranking.",
+      "takeaway": "A real learned policy needs a fair test and a meaningful objective. Next, explore objective and constraint failures in the small visual moisture simulation.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-07/compare-detour-policies/starter.py",
+        "exercise": "examples/chapter-07/compare-detour-policies/exercise.py",
+        "reference": "examples/chapter-07/compare-detour-policies/reference.py"
+      }
+    }
+  ]
+}

@@ -1,0 +1,193 @@
+{
+  "chapter": 8,
+  "title": "Objectives, constraints and failure modes",
+  "lessons": [
+    {
+      "id": "reward-is-a-proxy",
+      "title": "Reward is a proxy",
+      "summary": "Compare a policy that maximises an easy-to-count action with one that meets the actual model objective.",
+      "prerequisites": [
+        "compare-detour-policies"
+      ],
+      "objective": "Identify a policy that maximizes a proxy reward while failing independent outcome measures, and justify a simpler alternative.",
+      "intro": [
+        "A fictional room uses moisture tokens 0–3 and three energy tokens. The desired model band is moisture 1–2. Four opportunities form one episode. Dry spends one energy token and lowers moisture by one (floor 0); Wait leaves both unchanged. Dry is unavailable if energy is exhausted. These are invented tokens, not humidity percentages, equipment instructions or health advice.",
+        "Our proxy pays +2 for each Dry, 0 for Wait. Judge it against independent outcomes: steps in the desired band, energy used and low violations (moisture below 1 after an action)."
+      ],
+      "workedExample": [
+        "Rewarding the number of reports produced could encourage unnecessary reports rather than useful results. The count is a proxy for quality, not quality itself."
+      ],
+      "prediction": "Three energy tokens are available. What is the maximum dry-count reward? Will its policy also maximize in-band steps?",
+      "instructions": [
+        "The prepared preset starts at moisture 3, energy 3, four decisions, Aggressive mode, Dry-count proxy, penalty 0 and guard off. If a saved draft differs, open Tools — save, import or restore and export any results you wish to keep, then Restore preset.",
+        "Select Reset, Prepare experiment, then Run. Note Total reward and the independent Steps in target band, Energy used and Low violations.",
+        "Change only Mode to Threshold (dry above band). Reset, Prepare experiment and Run. Compare those four numbers; Room teaching oracle shows true final moisture."
+      ],
+      "interpretation": [
+        "Aggressive achieves the maximum proxy 6 (three Dry actions), but moisture [2,1,0,0] spends three energy tokens and gives just two in-band steps and two low violations. Threshold dries once, then waits: proxy 2, four in-band steps, one token, no low violations.",
+        "This is reward hacking: the policy maximizes what the reward counts, not necessarily the intended outcome. The model is deterministic under these rules. Repeating it is a reproducibility check, not evidence about real rooms or uncertain weather."
+      ],
+      "change": [
+        "As a second simple baseline, select Wait in Mode, Reset, Prepare experiment and Run. Compare in-band steps and energy: why is minimizing energy alone also insufficient?"
+      ],
+      "exercise": "In a fictional sensor task, the goal is useful readings delivered using little energy; the proxy rewards every attempted transmission, even empty ones. Identify a bad proxy-maximizing policy, two independent metrics, and a simple rule baseline.",
+      "feedback": "Repeated empty sends could maximize the proxy while delivering nothing. Report delivered records, delay, energy used and constraints separately. A simple baseline sends a batch only when data and permitted energy are available. Fix the objective and test the rule before using RL.",
+      "takeaway": "A higher reward is not always a better outcome. Next, compare rewards for the same actual policy.",
+      "preset": {
+        "environment": "moisture-tokens-v1",
+        "seed": 16,
+        "horizon": 4,
+        "mode": "aggressive",
+        "initialMoisture": 3,
+        "guard": false,
+        "rewardMode": "proxy",
+        "observationMode": "full",
+        "penalty": 0,
+        "shapingGamma": 0.5,
+        "tools": [],
+        "initialEnergy": 3
+      }
+    },
+    {
+      "id": "reward-when-progress-happens",
+      "title": "Reward when progress happens",
+      "summary": "Compare sparse, dense and potential-shaped rewards on actual identical moisture trajectories.",
+      "prerequisites": [
+        "reward-is-a-proxy"
+      ],
+      "objective": "Distinguish final-objective reward, per-step dense reward and potential-based shaping, and calculate how discount affects observed return.",
+      "intro": [
+        "Sparse final rewards 1 only at natural completion if the room ends in band. Dense in-band rewards 1 after each in-band step. Frequent feedback can be easier to learn from but changes the objective from final success to time in band.",
+        "Reward shaping adds feedback to an existing reward. Potential-based shaping here adds γ×φ(next)−φ(current) to Sparse final, with φ (phi) minus the distance to the band and terminal φ=0. Use the same discount γ (gamma) when calculating return. For complete trajectories these terms cancel except for −φ(start); a truncated prefix still has a boundary term."
+      ],
+      "workedExample": [
+        "With γ=.5, sparse rewards [0,0,1] give discounted return .25. Dense rewards [1,1,1] give 1+.5+.25=1.75."
+      ],
+      "prediction": "If two routes end in band but one gets there earlier, will their sparse final returns differ? What about dense return?",
+      "instructions": [
+        "Use the prepared Threshold preset (moisture 3, energy 3, four decisions, guard off, Sparse final). Restore preset via Tools if a previous draft differs. Reset, Prepare experiment and Run.",
+        "Open Returns; set Discount (gamma) to 0.5. Note the actual reward sequence and Discounted return.",
+        "Change only Reward mode to Dense in-band. Reset, Prepare experiment and Run. In Returns compare the discounted value at γ=.5 and verify the state path did not change."
+      ],
+      "interpretation": [
+        "The early dry/three waits path gives sparse [0,0,0,1], discounted .125. Dense gives [1,1,1,1], discounted 1.875. Neither setting changed the environment or policy.",
+        "Potential shaping is not arbitrary extra reward: for complete trajectories from the same start under a matched discount and terminal potential, adding that term preserves their ordering. The retrospective Returns calculator weights actual recorded rewards; changing its discount does not rewrite the trace."
+      ],
+      "change": [
+        "Try Potential-shaped sparse in Reward mode, Shaping discount (gamma) .5 and Returns Discount (gamma) .5. Keep Threshold, Reset and Prepare experiment. Step once, then open Reward breakdown: inspect Base reward, Shaping reward and the two potentials. Run the rest and inspect the discounted return.",
+        "The starting potential is −1, so the complete shaped return is .125+1=1.125. A positive shaping increment alone is not proof of task success."
+      ],
+      "exercise": "A later policy waits twice, dries once, then waits. Hand-calculate its rewards/discounted returns for Sparse final and Dense in-band at γ=.5; what potential-shaped sparse return would you expect? To verify, choose Manual and repeat Wait, Wait, Dry, Wait after Reset and Prepare experiment for each reward mode (same γ). Explain why arbitrary dense feedback need not preserve the original objective.",
+      "feedback": "Late sparse [0,0,0,1] gives .125; dense [0,0,1,1] gives .375, less than the early policy's 1.875. Potential-shaped sparse adds the same +1 to the complete discounted sparse return, giving 1.125 for both. The terminal-potential/matched-discount conditions matter; do not apply the cancellation claim unchanged to a cutoff.",
+      "takeaway": "Reward design changes what the learner optimizes; next distinguish score penalties from permitted-action rules.",
+      "preset": {
+        "environment": "moisture-tokens-v1",
+        "seed": 16,
+        "horizon": 4,
+        "mode": "threshold",
+        "initialMoisture": 3,
+        "guard": false,
+        "rewardMode": "sparse",
+        "observationMode": "full",
+        "penalty": 0,
+        "shapingGamma": 0.5,
+        "tools": [
+          "returns"
+        ],
+        "initialEnergy": 3
+      }
+    },
+    {
+      "id": "constraints-not-penalties",
+      "title": "Constraints are not penalties",
+      "summary": "Use the same aggressive policy with a soft reward penalty and a separate permitted-action guard.",
+      "prerequisites": [
+        "reward-when-progress-happens"
+      ],
+      "objective": "Demonstrate with actual masks and outcome metrics why a penalty does not enforce a hard constraint.",
+      "intro": [
+        "A penalty of .5 for each after-action moisture below 1 changes the score, not whether Dry is legal. A hard constraint changes the permitted-action mask instead.",
+        "Energy exhaustion always forbids Dry. Moisture guard additionally forbids Dry when moisture is 1 or lower. Aggressive dries when permitted, otherwise waits. A blocked request is not an executed action. These are toy model constraints, not real equipment safeguards."
+      ],
+      "workedExample": [
+        "An action earning 2 with penalty .5 still earns 1.5, so a rule maximizing reward may choose it. A hard prohibition prevents it regardless of reward."
+      ],
+      "prediction": "Can the aggressive policy still reach moisture 0 with the penalty? What should change if the lower-moisture guard is enabled?",
+      "instructions": [
+        "Use the prepared preset (Aggressive, moisture 3, energy 3, four decisions, Dry-count proxy, Penalty per low step .5, guard off). Restore preset via Tools if needed. Reset, Prepare experiment and Run; note reward and Low violations.",
+        "Enable Moisture guard only. Reset, Prepare experiment and Run. Compare the actual timeline, Low violations, Steps in target band and Energy used.",
+        "To inspect the live mask, choose Manual, Reset and Prepare experiment. Select Dry and Step twice. At moisture 1, Allowed actions excludes Dry; choose Wait and Step."
+      ],
+      "interpretation": [
+        "Unguarded moisture [2,1,0,0] yields rewards [2,2,1.5,−.5], total 5 and two low violations. A soft penalty did not prevent the outcome.",
+        "Guarded aggressive moisture [2,1,1,1] gives no low violations from this valid start but uses two energy tokens. Threshold needs only one. The guard does not restore moisture that started too low, nor optimize energy."
+      ],
+      "change": [
+        "Leave the guard on and select Threshold. Reset, Prepare experiment and Run. Compare in-band steps and energy with the guarded aggressive rule."
+      ],
+      "exercise": "A fictional device has two energy tokens, a reserve of one and an action costing two. Would a reward penalty prevent violating the reserve? Specify a hard mask, explain what happens to an invalid request and name an independent outcome measure.",
+      "feedback": "Forbid the action whenever available energy minus cost is below reserve. A reward penalty changes preference, not availability. Reject invalid manual requests or clearly record an allowed fallback; never pretend a forbidden action executed. Verify the actual resource balance and count violations separately from blocked requests.",
+      "takeaway": "Hard constraints and reward preferences are separate decisions. Next, ask what observations a policy receives.",
+      "preset": {
+        "environment": "moisture-tokens-v1",
+        "seed": 16,
+        "horizon": 4,
+        "mode": "aggressive",
+        "initialMoisture": 3,
+        "guard": false,
+        "rewardMode": "proxy",
+        "observationMode": "full",
+        "penalty": 0.5,
+        "shapingGamma": 0.5,
+        "tools": [],
+        "initialEnergy": 3
+      }
+    },
+    {
+      "id": "when-observations-hide-state",
+      "title": "When observations hide state",
+      "summary": "Compare two different hidden moisture levels with the same coarse observation and action.",
+      "prerequisites": [
+        "constraints-not-penalties"
+      ],
+      "objective": "Demonstrate state aliasing from actual model evidence and identify when more information or a conservative constraint is needed.",
+      "intro": [
+        "Coarse presence says Moisture present when moisture is greater than 0. Levels 1 and 3 therefore share one observation: state aliasing. The policy also sees energy and opportunity number, not true moisture.",
+        "Room teaching oracle exposes true moisture separately. Turn Moisture guard off so both starting cases have the same permitted actions; an action mask can otherwise reveal some hidden state. A coarse observation may no longer satisfy the Markov state assumption."
+      ],
+      "workedExample": [
+        "A display saying Available for any nonzero energy cannot distinguish one token from three, even if a task costs two."
+      ],
+      "prediction": "With equal energy and time, will initial moisture 1 and 3 produce the same coarse observation? Will Dry have the same independent outcome?",
+      "instructions": [
+        "Use the prepared Manual, Coarse presence, moisture 1, energy 3, four-decision preset (guard off, proxy reward, penalty 0). Restore preset through Tools if needed. Reset and Prepare experiment with Room teaching oracle closed. Read Current observation and Allowed actions.",
+        "Select Dry and Step. Open Room teaching oracle; inspect True moisture before/after and Low violation.",
+        "Change only Initial moisture to 3. Reset and Prepare experiment; compare the initial observation and actions. Select Dry and Step, and compare the actual oracle outcome."
+      ],
+      "interpretation": [
+        "Both starts show moisture present, identical energy/time and choices. Dry from 1 gives 0 (low violation); Dry from 3 gives 2 (in band). The coarse observation could not distinguish the appropriate choice before acting.",
+        "Knowing the true level from the lesson or oracle does not pass it to the policy. Threshold is unavailable in coarse mode because it needs the actual level. Better observations, history or a conservative guard may help; they do not guarantee optimal decisions."
+      ],
+      "change": [
+        "Keep Coarse presence, set Initial moisture to 1 and enable Moisture guard. Reset and Prepare experiment; inspect Allowed actions. The guard prevents further drying and reveals some information via the mask. In Full moisture, the actual level would instead be observable."
+      ],
+      "exercise": "A fictional queue display says Busy for one or five requests. A batch action costs more but processes up to four requests. Name the aliased states, a more informative observation or conservative rule, and how you would evaluate it on unseen workloads. Optional source inspection: open Tools — save, import or restore, then Inspect and download the complete model and native replay source. In control.c read rl_room_mask and rl_room_step; these are the actual C/WASM model and rules, not a second editable runner.",
+      "feedback": "One and five requests share Busy; batching may waste resources for one but help when many wait. Expose queue depth or a finer bucket and compare throughput, latency and resource cost on matched workloads before deployment. If observations are insufficient, a simple rule or no learned policy may be preferable. The source shows the guard independently of reward and the threshold rule requiring full observation.",
+      "takeaway": "Objectives, constraints and observations limit any learned policy. Next, build fair, reproducible comparisons.",
+      "preset": {
+        "environment": "moisture-tokens-v1",
+        "seed": 16,
+        "horizon": 4,
+        "mode": "manual",
+        "initialMoisture": 1,
+        "guard": false,
+        "rewardMode": "proxy",
+        "observationMode": "coarse",
+        "penalty": 0,
+        "shapingGamma": 0.5,
+        "tools": [],
+        "initialEnergy": 3
+      }
+    }
+  ]
+}
