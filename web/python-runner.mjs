@@ -129,7 +129,7 @@ function mount(root){
       const instance=createPythonWorker();worker=instance;
       instance.onerror=event=>{
         if(worker!==instance||active?.runId!==runId)return;
-        event.preventDefault();append((event.message||'Python worker could not start')+'\n');
+        event.preventDefault?.();append((event.message||'Python worker could not start')+'\n');
         finish('Python worker failed. Try another run or check the connection.','Run failed. Output received so far is retained.');
       };
       instance.onmessageerror=()=>{if(worker===instance&&active?.runId===runId)finish('Python worker response unreadable.','Run failed. Output received so far is retained.');};
