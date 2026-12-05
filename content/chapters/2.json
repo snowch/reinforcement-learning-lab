@@ -5,175 +5,159 @@
     {
       "id": "add-up-feedback",
       "title": "Add up the rewards",
-      "summary": "Compute a return from a recorded route, including effort costs and arrival reward.",
+      "summary": "Add every observed reward from a complete Taxi-v3 route and contrast with an incomplete run.",
       "prerequisites": [
         "save-energy-for-later"
       ],
-      "objective": "Calculate the cumulative undiscounted reward of a finite trajectory and match it with the workbench.",
+      "objective": "Calculate the cumulative undiscounted reward of a finite trajectory and match the actual program calculation.",
       "intro": [
-        "A reward is one piece of numerical feedback after an action. When you care about a whole sequence of decisions, you need to combine those pieces. The return is the sum of rewards over a stated sequence, optionally with a weight for each reward. Here the weights are all 1, so we call it the undiscounted return.",
-        "Revisit the delivery model: each movement costs 1 point and arriving earns a bonus of 5. A trajectory is the ordered sequence of transitions recorded from a run. Its end may be natural (reaching Customer) or a cutoff (reaching the horizon). A return calculated from a truncated trajectory includes only rewards actually received in that recorded part."
+        "A reward is one piece of numerical feedback. The return is the sum over a defined sequence of rewards, optionally weighted. With all weights1, this is the undiscounted return. A trajectory is the ordered sequence of transitions from an actual run. Its end may be natural or a cutoff; a truncated return covers only the recorded part.",
+        "Revisit the real Gymnasium Taxi-v3 environment from Chapter 1. Use seed 2 (initial observation 128), which encodes taxi position, passenger location and destination in one observation number as in Chapter 1. Standard Gymnasium reward is −1 per ordinary move or successful pickup, −10 for illegal pickup/dropoff, and +20 for a successful destination dropoff. This task’s rewards are benchmark rules, not real transport prices or expenses.",
+        "The code supplies a ten-action route: South, West, South, South, Pickup, North four times, Dropoff. It sets a 12-decision limit and appends each actual step reward to rewards. The built-in Python sum adds all the recorded values."
       ],
       "workedExample": [
-        "An illustrative four-decision log in another resource model contains rewards 2, −1, 3 and −2. Add them in order: 2 − 1 + 3 − 2 = 2. Even negative rewards and the last reward count."
+        "An illustrative separate log [2,−1,3,−2] sums to 2. Negative rewards and the final reward both count."
       ],
-      "prediction": "The direct route takes two movements. A detour that goes from Depot to Junction, back to Depot and then directly to Customer takes four. Before running the detour, write the rewards you expect in order and add them. Which points will be earned on the last movement?",
+      "prediction": "If the route earns nine rewards of −1 and then +20, what is its undiscounted return? What if a failed illegal Dropoff is inserted at the beginning and the successful route still fits in the limit?",
       "instructions": [
-        "Set Decisions to 4, Mode to Manual and Reset. Step Move toward customer, Move toward depot, Move toward customer and Move toward customer, choosing the appropriate Action before every Step.",
-        "Inspect Reward in each row of the Decision timeline. Add the four rewards yourself; compare the result with Total reward.",
-        "Open Returns. Set Discount (gamma) to 1. It gives each reward a weight of 1; compare Undiscounted return and Discounted return with your calculation. Open Inspect the last transition and check that the arrival is terminated."
+        "Run Starter. Read the actual state/action/next/reward rows in Program output. Check the last dropoff and natural terminal flag.",
+        "Add every reward yourself, then compare Actual Gym rewards and undiscounted return. Read the count of printed transitions: only recorded rewards are summed."
       ],
       "interpretation": [
-        "The detour's rewards are −1, −1, −1 and +4. Their sum is 1. The final reward already includes the arrival movement's effort cost, so do not subtract that cost twice or add the arrival bonus again.",
-        "Both route length and stopping conditions matter. Total reward in the timeline includes the actual decisions made so far. The Returns panel uses those same recorded rewards in a retrospective mathematical calculation, not another simulated journey."
+        "The prepared Taxi route produces nine −1 rewards and a final +20, for a return of11. It naturally ends in ten decisions. The return includes the benefit of delivering the passenger as well as movement costs. An invalid pickup/dropoff is a defined action with a penalty; it is not excluded from the sum.",
+        "The program uses actual Gymnasium rewards unchanged. It does not make up a cost or replace the reward with a visual score. A cutoff does not assert that the passenger was delivered."
       ],
       "change": [
-        "Press Reset, keep Manual and Decisions 4. Now remove the detour: select Move toward customer and press Step twice. Open Returns if closed and compare the new return (with Discount still 1) and actual Decisions made with the previous run.",
-        "Both paths reached the destination within the same maximum budget. Which paid less movement cost?"
+        "Change ACTIONS to [5,0,3,0,0,4,1,1,1,1,5] and Run code. The initial Dropoff is illegal and earns −10; inspect the actual first row and final return. It still arrives under the same 12-decision limit, but with return 1."
       ],
-      "exercise": "Use Manual mode with Decisions 4 and Reset. Suppose the courier moves toward Depot four times and never arrives. Predict the return, then select Move toward depot and Run. Check the return calculation with Discount 1 and the stopping flags. Explain whether the truncated return tells you what the next reward would have been if the courier had been allowed another movement.",
-      "feedback": "Every attempt costs 1 point even at Depot, so the four rewards are −1 each and the return is −4. Truncated Yes indicates that we stopped at the decision limit, not at Customer. The observed return says nothing by itself about a later action that was never taken. The model rules may let us predict an additional transition, but that is a separate calculation.",
-      "takeaway": "The return combines feedback across a stated horizon or completed episode. Next, explore a different objective in which rewards farther into the future count less.",
-      "preset": {
-        "environment": "delivery-v1",
-        "seed": 1,
-        "horizon": 4,
-        "mode": "manual",
-        "source": "steps % 2",
-        "tools": [
-          "returns"
-        ]
+      "exercise": "Select Own exercise. Set ACTIONS to [5]*12 (twelve copies of Dropoff), run, and check each reward, undiscounted sum and stopping flags. Predict what happens to the passenger. Does this incomplete trajectory reveal what the next reward would be?",
+      "feedback": "The code executes twelve illegal dropoffs, each −10; the sum is −120 and the cutoff is True, terminal False. The passenger remains unserved. A truncated trajectory does not reveal a future reward; a model may specify possible outcomes, but those are not observations from this run. Reveal reference to compare the separate edit.",
+      "takeaway": "A return combines observed rewards over a stated sequence; always inspect whether the task actually ended.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-02/add-up-feedback/starter.py",
+        "exercise": "examples/chapter-02/add-up-feedback/exercise.py",
+        "reference": "examples/chapter-02/add-up-feedback/reference.py"
       }
     },
     {
       "id": "give-later-rewards-weight",
       "title": "Give later rewards a weight",
-      "summary": "Change the discount on one actual trajectory and interpret a different mathematical objective.",
+      "summary": "Calculate several discounted objectives from the same actual Taxi trajectory.",
       "prerequisites": [
         "add-up-feedback"
       ],
       "objective": "Calculate and interpret discounted returns for factors 0, 0.5 and 1 without changing the recorded trajectory.",
       "intro": [
-        "In the battery task, two sequences had different immediate and later rewards. Sometimes we want earlier rewards to carry more weight in the objective. A discount factor, written γ (gamma), is a number between 0 and 1. It controls how the weight shrinks as each reward is farther from the starting decision.",
-        "The first reward always has weight 1. The next reward has weight γ, the one after that has γ times γ, and so on. Multiply each reward by its weight and add the results. This gives a discounted return. With γ = 1 all weights are 1. With γ = 0 only the first reward counts. This choice changes the objective, not the environment's rewards."
+        "Sometimes earlier feedback matters more to an objective than later feedback. A discount factor γ (gamma) is a number from 0 to 1. The first reward has weight1, then γ, then γ² (gamma multiplied by itself), and so on. Multiply each reward by its weight and sum. Gamma 1 counts all rewards equally; gamma 0 counts only the first.",
+        "Use the same genuine Taxi example. It returns −1 on ordinary steps and +20 at the destination. The program records one actual route, then calculates several discounted returns over that recorded list, without calling step again for each gamma. Changing the arithmetic does not alter the environment or its recorded rewards. Python ** raises a number to a power; zip pairs each reward with its matching weight.",
+        "A discount can strongly devalue delayed benefits. A negative discounted return need not mean the taxi failed: the assigned objective may penalize early costs more than the later success reward. Select gamma with the intended decision objective in mind."
       ],
       "workedExample": [
-        "Consider illustrative rewards 2, 4, 8 and γ = 0.5. The weights are 1, 0.5 and 0.25 (half of 0.5). Multiply: 2 × 1 = 2, 4 × 0.5 = 2, and 8 × 0.25 = 2. Their sum is 6 instead of the undiscounted total 14."
+        "Illustrative rewards 2,4,8 with gamma .5 have weights1,.5,.25; contributions2,2,2; return 6 instead of undiscounted14."
       ],
-      "prediction": "The direct delivery route earns −1 and +4. Predict its discounted return at γ = 0.5. Does reducing the weight of the delayed arrival bonus change the rewards the courier actually received?",
+      "prediction": "The first Taxi reward is −1 and the last is +20. Predict its gamma 0 and gamma 1 returns. Will the late positive reward count at full weight when gamma=.5?",
       "instructions": [
-        "Use Decisions 4 and Fixed mode, press Reset and Run. The actual Decision timeline contains the recorded two rewards.",
-        "Open Returns. Set Discount (gamma) to 0.5. Inspect the weight and contribution for each decision, and compare Discounted return with your prediction. Undiscounted return still adds the original rewards.",
-        "Change Discount (gamma) to 0, without resetting or running again. Inspect the weights and discounted return. Then change it to 1 and check both return values. Verify that the Decision timeline did not change."
+        "Run Starter. Read Actual recorded Gym rewards and Undiscounted return. Then inspect the gamma 0, gamma 0.5 and gamma 1 lines: weights, contributions and discounted return.",
+        "Check the final reward’s weight at gamma .5: it is .5 raised to the ninth power, .001953125. Multiply +20 by this weight and compare the last contribution. Read the negative first contribution; all terms are included.",
+        "All three calculations use the same list created before the for gamma loop. Inspect the code to see that env.close occurs before this loop; no environment action depends on gamma."
       ],
       "interpretation": [
-        "With γ = 0.5 the calculation is −1 × 1 + 4 × 0.5 = 1; with γ = 0 it is −1; with γ = 1 it is 3. The workbench computes this from the same two executed rewards. No policy was retrained and no new trajectory was produced by changing the discount.",
-        "Discounting a reward changes that reward's contribution to the mathematical objective. Even a negative discounted return is not an execution error. For longer sequences the weight may become small, which can make the delayed effects of a decision less important to the chosen objective."
+        "Gamma 0 gives −1, gamma 1 gives 11 and gamma .5 gives about −1.957. The final +20 is heavily discounted to .0390625, despite the successful dropoff. This is a different mathematical objective, not a failed arrival or a change in the reward rules.",
+        "Changing when a reward arrives can affect its weighted contribution; later rewards have smaller weights when gamma is less than1."
       ],
       "change": [
-        "Keep Decisions 4, select Manual in Mode and Reset. Step through Move toward customer, Move toward depot, Move toward customer and Move toward customer again. Set Discount (gamma) back to 0.5 without running again. Compare Discounted return with Undiscounted return for the detour.",
-        "Use the individual contribution rows to explain why this detour's later bonus receives a smaller weight than the bonus on the direct route."
+        "Change only DELAY from 0 to 1 and Run code. The expression [2]*DELAY repeats East that many times. At the initial Taxi location East is blocked, so this adds an ordinary −1 step before the same route. Compare reward list, gamma 1 return 10 and gamma .5 return about −1.979. Restore DELAY=0."
       ],
-      "exercise": "Return mentally to the battery exercise. Sending twice produced rewards [2, 0], while charging then sending produced [0, 5]. Calculate both discounted returns at γ = 0.5 and γ = 0.25. Which policy is favoured by each mathematical objective? Explain why changing gamma cannot change stored energy in the environment. To check your calculation through execution, optionally open Playground, select Two-opportunity battery in Environment, set Decisions 2 and Manual mode, and Reset. Use Step to run each action sequence (reset between them) and the Returns panel to compare discounts.",
-      "feedback": "Sending twice yields 2 × 1 + 0 × γ = 2 at both discounts. Charging then sending gives 0 × 1 + 5 × 0.5 = 2.5, or 5 × 0.25 = 1.25. So γ = 0.5 favours charging then sending, but γ = 0.25 favours the immediate send. The model's battery and rewards have not changed; the weighting of future feedback changed. These are hand calculations on the reward sequences from the earlier experiment.",
-      "takeaway": "A discount describes how much later rewards count in the objective. Next, consider that even under a fixed objective the reward sequence can be uncertain.",
-      "preset": {
-        "environment": "delivery-v1",
-        "seed": 1,
-        "horizon": 4,
-        "mode": "fixed",
-        "source": "steps % 2",
-        "tools": [
-          "returns"
-        ]
+      "exercise": "Select Own exercise. Change GAMMAS to [0,.25,1] and run. Verify the new discount uses the original trajectory with the same actual rewards. Independent calculation: illustrative energy choices produce [2,0] or [0,5]. Calculate both returns at gamma .5 and .25; which objective favors which path?",
+      "feedback": "The actual Taxi route is unchanged; gamma .25 returns about −1.3333, gamma 0 −1 and gamma 1 11. For the illustrative energy rewards, gamma .5 gives 2 versus 2.5 (second path); gamma .25 gives 2 versus 1.25 (first path). Changing gamma changes the stated return, not the available energy or physical movement. Reveal reference to compare your separate edited calculation.",
+      "takeaway": "Discounts express how the objective weights timing. Distinguish a changed return calculation from a changed trajectory.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-02/give-later-rewards-weight/starter.py",
+        "exercise": "examples/chapter-02/give-later-rewards-weight/exercise.py",
+        "reference": "examples/chapter-02/give-later-rewards-weight/reference.py"
       }
     },
     {
       "id": "sample-uncertain-feedback",
       "title": "Samples and expectations",
-      "summary": "Repeat a short study experiment and compare its mean and range with a modelled expectation.",
+      "summary": "Use a tiny slippery Gymnasium map to compare a known expectation with actual sampled rewards.",
       "prerequisites": [
         "give-later-rewards-weight"
       ],
       "objective": "Distinguish the model's expected return from a mean calculated from a finite set of executed trials.",
       "intro": [
-        "Recall the synthetic study session: Recall has a 75% chance of reward 1 and a 25% chance of reward 0. These probabilities describe the invented model, not a measured success rate for people. Probability describes the chance of an outcome: for example, 75% is 3 in 4, on average under the model.",
-        "Suppose we always choose Recall for four decisions. The expected reward per decision is 0.75 × 1 + 0.25 × 0 = 0.75. Adding the expected rewards of the four decisions gives an expected return of 4 × 0.75 = 3. This expectation is a mathematical average over modelled possibilities, not a promised result of any run. Each actual reward is still 0 or 1.",
-        "A sample is a finite set of observations we collect. To calculate its mean, add the measured values and divide by their count. The range (maximum minus minimum) is one simple measure of variability: how far apart the most extreme values are."
+        "Probability describes the chance of an outcome. A stochastic environment can produce different next states for the same starting state and requested action. We now use actual standard FrozenLake-v1 with its slippery setting on a tiny 2×2 map: top row S G, bottom F F. The environment’s Right action from Start can move Down, Right or Up with equal probability (1/3 each); Up stays at the boundary. Only reaching Goal earns 1.",
+        "Give each trial precisely one decision; the expected return is (1/3)×1+(2/3)×0=1/3. This is the model expectation, not a promised single reward or a measured fact about real ice. Each actual reward is still0 or1.",
+        "The source creates the real Gymnasium environment. It resets for each seed and calls step(2) for Right. A sample is a finite collection of observed results. The mean adds values and divides by the number of samples; range is maximum minus minimum. Seeds make generated trials repeatable, not necessarily statistically independent representative samples."
       ],
       "workedExample": [
-        "An illustrative sample of return totals in a different experiment is [2, 0, 4]. Its mean is (2 + 0 + 4) ÷ 3 = 2, minimum 0, maximum 4 and range 4 − 0 = 4. Those statistics describe these three values, not every possible trial."
+        "An illustrative separate sample [2,0,4] has mean 2 and range 4. These statistics describe those three observations, not every possible result."
       ],
-      "prediction": "If the expected return for four Recall choices is 3, must every recorded trial total 3? If you add another trial to a sample, must its mean become closer to the expectation?",
+      "prediction": "For the one-step slippery Right trial, can an actual reward equal 1/3? Do you expect every group of three sampled trials to contain exactly one success?",
       "instructions": [
-        "Use Decisions 4 and Fixed mode. Press Reset and Run to inspect one actual study trial. This keeps selecting Recall. Record its total and compare it with the calculated expected return of 3.",
-        "Open Compare seeds. Set Base seed to 1, Trials to 4 and Comparison policy to Fixed. Select Run comparison. It runs four new four-decision trials with a reproducible set of generated seeds, rather than replaying the same seed four times.",
-        "Read the actual trial Seed and Total reward rows. Add the totals and divide by the displayed Runs count, then check Mean total reward. Subtract Minimum from Maximum for the range. Compare that mean with the expectation of 3."
+        "Run Starter. Read each seed, next observation, reward and flags. Confirm that the reward is 0 or1, not 1/3.",
+        "Count the successes in the five actual rows. Calculate sample mean and range, then compare with the printed expected return (known model) and sample statistics.",
+        "Read the row where Goal is reached. Gymnasium TimeLimit can report both terminal=True and cutoff=True when arrival coincides with the one-step limit; the actual reward still counts."
       ],
       "interpretation": [
-        "Each seed produces a repeatable trajectory. The comparison collects different seeded runs, with the same four-decision budget and policy. A sample mean can agree with the model expectation even when the individual returns differ. The mean summarises variation rather than making it disappear.",
-        "These seeds are generated deterministically from a base seed to spread the starting values and make the set reproducible. Different seeds do not prove the trials are statistically independent. A larger collection may give a more useful picture of variation, but a particular increase in sample size does not guarantee that its mean moves toward the expectation. These are simulated trials, not independent measurements of people."
+        "On seeds0–4 the actual rewards are [0,0,0,0,1]; sample mean is .2, range 1. The model expectation remains1/3. Finite random samples can be unrepresentative. The supplied chance comes from the standard slippery action rule; it is not a statistic estimated from these five draws.",
+        "Running the same code again reproduces the same generated cases. Collecting more distinct predeclared seeds creates additional trials. An exact repeat is useful for verifying reproducibility, not for increasing evidence."
       ],
       "change": [
-        "Keep Decisions 4, Base seed 1 and Comparison policy Fixed. Increase Trials from 4 to 5 and select Run comparison.",
-        "Compare the five raw totals with the previous four. The added trial keeps the first four seeds unchanged. How has Mean total reward changed? Is it now closer to, or farther from, the mathematical expectation of 3?"
+        "Change TRIALS from 5 to 12 and Run code. The first five cases remain the same and seven additional cases are sampled. Compare the sample mean and range with the model expectation."
       ],
-      "exercise": "Consider an independent illustrative sample containing return totals [1, 3, 4] from three four-decision study trials. Calculate the sample mean and the range. Does the mean have to equal the model's expected return of 3? Explain why replaying an existing seed is different from collecting another trial with a new seed.",
-      "feedback": "The sample mean is (1 + 3 + 4) ÷ 3 = 8/3, about 2.67; the range is 4 − 1 = 3. A sample mean does not have to equal the expected return, which is calculated over the modelled possibilities. Repeating an identical seed and policy can check reproducibility, but the same path and rewards do not add a different opportunity sequence.",
-      "takeaway": "Samples show actual outcomes under stated settings. Next, compare policies with an explicit trial budget and look at variation, not just the highest return.",
-      "preset": {
-        "environment": "study-v1",
-        "seed": 1,
-        "horizon": 4,
-        "mode": "fixed",
-        "source": "steps % 2",
-        "tools": [
-          "comparison"
-        ]
+      "exercise": "Select Own exercise. Set TRIALS=12, run, and calculate the actual sample mean yourself. Does a larger sample have to equal the known expectation? For a separate illustrative set [1,3,4], calculate mean and range.",
+      "feedback": "The actual 12 cases give three successes, mean .25 and range 1. This is closer to 1/3 in this case, not a guarantee every added trial moves closer. The illustrative sample [1,3,4] has mean 8/3 and range 3. Distinguish mathematical expectations, observations and repeated seeded evidence. A real-world forecast would need appropriate validation data, not just this benchmark.",
+      "takeaway": "Probability is a model claim; a sample mean is evidence from actual recorded outcomes. Do not confuse the two.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-02/sample-uncertain-feedback/starter.py",
+        "exercise": "examples/chapter-02/sample-uncertain-feedback/exercise.py",
+        "reference": "examples/chapter-02/sample-uncertain-feedback/reference.py"
       }
     },
     {
       "id": "compare-many-trips",
       "title": "Compare many trips",
-      "summary": "Compare fixed and random delivery policies using matched trial settings and raw stopping evidence.",
+      "summary": "Compare a known FrozenLake state policy and random policy on matched trial seeds and decision limits.",
       "prerequisites": [
         "sample-uncertain-feedback"
       ],
       "objective": "Make a fair repeated-run comparison, explain its limitations and justify the simpler policy where warranted.",
       "intro": [
-        "When choosing a policy, one lucky route is rarely enough. Compare a candidate with a simple baseline using a stated objective and budget. Here we want delivery reward, including movement costs and arrival bonus. We'll give each policy the same maximum number of decisions and compare the recorded returns.",
-        "Fixed follows the known direct path. Random chooses actions with generated apparently random numbers. This delivery environment has no random transitions: the movement rules are deterministic, meaning that the same position and action give the same next position and reward. Variation in Random comes from its action choices.",
-        "Using the same set of trial seeds for both policies makes the comparison reproducible and helps control the experiment settings. In this deterministic route the seed affects Random, not Fixed. Different policies may end at different decision counts because reaching Customer is part of the objective."
+        "When choosing a policy, one lucky outcome is rarely sufficient. Compare against a credible simple reference (baseline) with the same declared evaluation conditions. Return here is the sum of genuine FrozenLake rewards; also track whether Goal is reached and the stopping reason.",
+        "Use the standard deterministic 4×4 FrozenLake map again. Direct maps known positions to their next safe-path actions. Random selects each of the four action indices using a separate seeded Python random generator. The environment’s movement is deterministic here; variation in Random comes from its action choices. The fallback Left in the direct map is unused along the declared path. DIRECT is a dictionary of state:action pairs; DIRECT.get(state, 0) retrieves the stored action for the observation, or the fallback 0 if absent.",
+        "Both policies get the same maximum decision limit and actual seed list. They can stop sooner at Goal or a hole. Do not force a naturally terminated run to continue. Different seed numbers give reproducible distinct generated cases but not a statistical guarantee about real places. The range(BASE_SEED, BASE_SEED+TRIALS) loop generates that declared number of successive seed cases."
       ],
       "workedExample": [
-        "If one policy completes a route in two movements and the other in three, both may fit inside a four-decision horizon. It would not be fair to force the earlier finisher to keep moving after reaching its natural endpoint; instead compare under the same limit and inspect both the reward and ending reason."
+        "If one policy naturally finishes in six actions and another fails in two, both can be compared under the same eight-decision limit. The shared limit does not require equal actual lengths."
       ],
-      "prediction": "Could Random ever choose the same route as Fixed? If the fixed rule earns more reward, does that necessarily demonstrate that learning algorithms would be worse in another environment?",
+      "prediction": "With LIMIT=8, the direct route can reach Goal in six actions. If you shorten the limit to 4, can it still reach Goal? How should you distinguish a hole from a goal if both are natural terminal states?",
       "instructions": [
-        "Use Decisions 4, Mode Random and Seed 1. Reset and Run once, then examine the Decision timeline. This is one route, not the repeated comparison.",
-        "Open Compare seeds. Use Base seed 1, Trials 4 and Comparison policy Random. Select Run comparison. Note the raw Seed, Total reward, Decisions and Stop reason rows, the mean and the minimum and maximum. Keep a record of those results for the next comparison.",
-        "Keep the same Base seed, Trials and Decisions. Change Comparison policy to Fixed and select Run comparison again. Compare the new raw rows and mean, minimum and maximum with your notes. Count successful arrivals versus truncated runs in each set."
+        "Run Starter. Read the four Direct seed rows: return, decisions, arrived, terminal and cutoff. Check the mean/min/max return and arrivals count.",
+        "Read Random’s four rows and compare the seed list and maximum budget. Which runs reached Goal? Which naturally ended without arrival? The policy random stream is distinct from the environment reset seed."
       ],
       "interpretation": [
-        "Fixed moves directly to Customer in two actions. The model gives a cost for each movement and a bonus only on arrival. Random may choose that same shortest route, arrive after extra moves, or fail to arrive within the limit. This model is deliberately small and known: the direct rule cannot be beaten on the stated reward objective by taking extra steps. It can tie with Random if Random chooses its direct route.",
-        "The comparison tells you about the given policies, seeds and deterministic route. It does not demonstrate that Fixed is universally better, and it does not prove an algorithm learned anything: neither policy trains here. In later lessons, learners will use some experiences to change a policy (training), then evaluate the resulting policy on separate scenarios."
+        "On the prepared seeds Direct reaches Goal in all four cases (mean return 1, min=max1). Random reaches no goals in these four cases, so mean/min/max all0, but some natural terminal episodes ended in holes. A policy that knows the deterministic route is a strong simpler baseline. Do not generalize this result to a slippery or unknown map.",
+        "Matching policies on a declared test protocol is more informative than a single run. If the task changes, e.g. movement becomes stochastic, the fixed route may no longer suffice; compare on relevant new scenarios."
       ],
       "change": [
-        "Choose a new Base seed that you have not tried, and write it down before seeing any results. Keep Decisions 4 and Trials 4. Run both policy comparisons again using that same new base seed. Check that the displayed seed list is distinct from the earlier list, and record each mean and the outcome range.",
-        "Compare with the original set. Does your conclusion about the direct rule depend on which seed set you chose? Why might separate test cases, held back from choosing or changing a policy, be more informative than continually revising a test until the policy looks good?"
+        "Change LIMIT from 8 to 4. Run code. Compare returns, arrived count and flags: Direct is cut off before the goal. Equal scores in this setting do not imply the policies behave identically."
       ],
-      "exercise": "Design your own repeated delivery comparison. Choose a maximum decision budget and number of trials before running. Compare Fixed and Random using the same settings and base seed; record the raw results, number of arrivals, means, minima and maxima. Which policy would you use in this model and what assumptions support your recommendation? Name one change to the problem that would require reconsidering it.",
-      "feedback": "A good comparison uses the same limit, model and trial seeds, records the actual ending reason and reports more than one maximum return. For a limit that allows two moves, Fixed always takes the shortest path. With a limit of one neither policy can arrive and both incur one movement cost. Thus you should not pick Random just because a sampled trial looks good. A blocked or unknown path, variable movement costs or missing position information could change which choices are reasonable; those would need an explicit new model and comparison. Preserve a separate uninspected test set when deciding how to improve a policy.",
-      "takeaway": "The safest starting point is a simple policy and a fair experiment. Next, study decision problems with unknown feedback rates, where the best action may not be known in advance.",
-      "preset": {
-        "environment": "delivery-v1",
-        "seed": 1,
-        "horizon": 4,
-        "mode": "random",
-        "source": "steps % 2",
-        "tools": [
-          "comparison"
-        ]
+      "exercise": "Select Own exercise. Set LIMIT=4 and run. Explain the different termination/cutoff outcomes for Direct and Random even though neither arrives. Choose another base seed list and budget before inspecting outcomes; execute the fair repeated comparison and justify whether a simple policy suffices.",
+      "feedback": "At limit4 Direct cannot arrive: every Direct run is cutoff=True, terminal=False. Random may reach a hole naturally (terminal=True) or be cut off; return 0 alone does not distinguish them. Use identical map, horizon, seed cases and outcome metrics for compared policies. A changed map or slippery movements require new held-out evidence. Direct is appropriate in the known deterministic map with enough decisions; learning is not required.",
+      "takeaway": "Fair repeated tests reveal when a known rule is sufficient, and when the evidence or problem needs a different approach.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-02/compare-many-trips/starter.py",
+        "exercise": "examples/chapter-02/compare-many-trips/exercise.py",
+        "reference": "examples/chapter-02/compare-many-trips/reference.py"
       }
     }
   ]

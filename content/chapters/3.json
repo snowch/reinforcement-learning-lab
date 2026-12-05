@@ -11,7 +11,7 @@
       ],
       "objective": "Calculate an incremental sample-mean update, identify which observation supports it and distinguish observed simulated reward from expected regret.",
       "intro": [
-        "Choose Recall from cue (answer from memory) or Explain example (explain a worked example). Our new fictional model gives success chances .25 for Recall and .75 for Explain, different from Chapter 0. Success yields 1, otherwise 0. These are invented probabilities, not evidence from learners.",
+        "Choose Recall from cue (answer from memory) or Explain example (explain a worked example). Chapter 0 chose between entire FrozenLake routes. Now use a simpler fictional study model of independent choices with success chances .25 for Recall and .75 for Explain. Success yields 1, otherwise 0. These are invented probabilities, not evidence from learners.",
         "This is a multi-armed bandit: several actions, called arms, with feedback only for the action chosen. Here the chances stay fixed (stationary), and choosing one action does not change later opportunities. Keep a count and sample mean for each arm. A new reward r updates an old mean m by m+(r−m)/n, where n is the count after adding the new observation. No samples means unknown, not zero.",
         "We now run actual editable Python with NumPy arrays and a seeded random generator. ACTIONS lists our chosen activity indices (0 Recall, 1 Explain). A for loop repeats the same calculations for every choice. The function learner_update takes the old mean, reward and new count and returns the new mean. If Python is new, the optional Read this Python guide explains the small pieces.",
         "The model’s probabilities generate rewards but are not observed means. Expected regret is the best supplied probability minus that of the chosen arm, accumulated over the decisions. It is a teaching-oracle calculation, not a measured unchosen reward."
@@ -51,7 +51,7 @@
       ],
       "objective": "Distinguish exploitation from exploration, verify epsilon's endpoints and explain a cold-start limitation of greedy choices.",
       "intro": [
-        "Chapter 0’s Learner tried each action first. Here Greedy instead chooses the highest selection estimate, with ties favoring Recall (index0). Unseen arms start with numeric estimate0 but have unknown observed mean. Exploitation means choosing what looks best; exploration means trying alternatives to gain experience.",
+        "Chapter 0’s route-level Learner deliberately tried each candidate route once. Here Greedy instead chooses the highest selection estimate, with ties favoring Recall (index0). Unseen arms start with numeric estimate0 but have unknown observed mean. Exploitation means choosing what looks best; exploration means trying alternatives to gain experience.",
         "Uniform selects either arm without using estimates. Epsilon-greedy selects the random branch with probability epsilon, then chooses uniformly; otherwise it chooses the largest estimate. The best helper chooses the first index of the largest value, treating scores within 10⁻¹² as numerical ties to avoid tiny rounding differences. The code uses a separate seeded policy RNG, so action random draws do not change the environment’s feedback stream.",
         "An exploration branch can choose the same action that greedy would select. The printed decision reason records the branch, not just the chosen activity. For epsilon=.2, each decision has random-branch probability .2, not exactly two in ten."
       ],
