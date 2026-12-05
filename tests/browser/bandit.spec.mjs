@@ -410,7 +410,9 @@ test('device policy comparison exposes distinct pre/post periods and no fabricat
   for(const record of stationary) expect(record.rows.map(r=>r.seed)).toEqual(records[0].rows.map(r=>r.seed));
   await disclosure(page,/^Completed comparisons$/);
   await expect(page.locator('#history-results tbody tr')).toHaveCount(8);
-  await expect(page.locator('#history-results tbody tr').first()).toContainText(/Different conditions/);
+  // Newest stationary batch is first; oldest previous drift batch is last.
+  await expect(page.locator('#history-results tbody tr').first()).toContainText(/Matches current conditions/);
+  await expect(page.locator('#history-results tbody tr').last()).toContainText(/Different conditions/);
   await page.locator('#history-select').selectOption('1');
   expect((await downloadJSON(page,'Export comparison')).rows).toEqual(records[0].rows);
   await testInfo.attach('device-comparisons.json',{body:JSON.stringify({records,stationary},null,2),contentType:'application/json'});
