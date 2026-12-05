@@ -412,7 +412,7 @@ async function controlEvaluation(p,{policy='learned',trainSeed=9,trainEpisodes=4
  }
  await panel(p,'control-eval-start').selectOption(String(evalStart));
  await button(p,'Run control evaluation').click();
- await expect(panel(p,'control-eval-status')).toContainText(/^Comparison complete —/i,{timeout:35_000});
+ await expect(panel(p,'control-eval-status')).toContainText(/^Evaluation complete —/i,{timeout:35_000});
  await expect(panel(p,'control-eval-results').locator('tbody tr')).toHaveCount(evalEpisodes);
  const archive=await download(p,'Export control evaluation');
  const trained=control({base:trainSeed,episodes:trainEpisodes,horizon:trainHorizon,gamma,epsilon});
