@@ -4,128 +4,125 @@
   "lessons": [
     {
       "id": "one-delivery-step",
-      "title": "One step of a delivery",
-      "summary": "Move along a tiny delivery route and inspect exactly what changes after a decision.",
+      "title": "One Taxi transition",
+      "summary": "Read a real Gymnasium Taxi-v3 interaction: reset, movement, reward and stopping flags.",
       "prerequisites": [
         "rules-predictions-learners"
       ],
       "objective": "Describe one executed transition using the observation before the action, the action, its reward, the observation afterwards and the two stopping flags.",
       "intro": [
-        "A courier needs to deliver something to a customer. You can choose a movement, see the result and then decide what to do next. The decision-maker is called the agent. The surroundings and their rules are called the environment. They determine what happens after an action.",
-        "Our invented route has three positions: Depot (0), Junction (1) and Customer (2). Move toward customer advances one position; Move toward depot goes back one position, or stays at Depot if you are already there. Each attempt costs 1 reward point for effort. Arrival at Customer earns a bonus of 5 points, on top of the effort cost. These are model points, not money or physical distance.",
-        "The model starts at Depot. Its route state is the current position, which determines what a chosen movement does. The runner also counts completed decisions to enforce a limit. An observation is the information available to the agent: here those values are visible, but in other environments some state may be hidden. One movement, with its feedback and new observation, is a transition. Terminated says whether you reached the natural endpoint (Customer). Truncated says whether the chosen decision limit stopped the route before that endpoint."
+        "An agent chooses actions; an environment returns observations and rewards. Rather than write the environment ourselves, we will use the actual standard Gymnasium benchmark Taxi-v3. It represents a taxi on a 5×5 grid with walls, a passenger and a destination. It is a model, not a measurement of real journeys or taxi earnings.",
+        "Taxi-v3 has numbered observations and six numbered actions: South (0), North (1), East (2), West (3), Pickup (4), Dropoff (5). Its Taxi-specific decoder reveals four fields: taxi row, taxi column, passenger location and destination. Rows and columns start at zero; passenger code 4 means inside the taxi, while codes 0–3 identify four fixed locations. The destination is one of those four. An attempted ordinary movement costs one reward point even if a wall prevents movement. Illegal pickup or dropoff costs ten; successfully delivering the passenger earns twenty and ends the task.",
+        "Gymnasium's reset returns an initial observation and extra info, without a reward. The action is sent to step; step returns next observation, reward, terminated, truncated and extra info. Terminated describes a natural end in the model; truncated describes an external limit. In this code LIMIT is the maximum steps allowed by Gymnasium's TimeLimit wrapper. A terminal transition still has a reward."
       ],
       "workedExample": [
-        "Imagine a different route with a movement cost of 2 and an arrival bonus of 7. A movement into its destination would earn a net reward of 7 − 2 = 5, because both parts belong to the same transition. That is a hand calculation, not a result from the route below."
+        "For an illustrative grid movement, suppose we start at row 1, column 1, then move one row South to row 2, column 1. If moving costs a point, the transition reward is −1. The example establishes what to inspect; the actual reset and step below supply the real benchmark result."
       ],
-      "prediction": "You are at Depot. Predict the position and reward after moving toward the customer once. Will either stopping flag say Yes?",
+      "prediction": "The prepared seed starts the taxi at row 1, column 1. Predict the decoded position and reward for SOUTH. Should either stopping flag be true after that one movement?",
       "instructions": [
-        "Use Manual in Mode and 4 in Decisions. Press Reset so the model returns to Depot.",
-        "Select Move toward customer in Action and press Step. Open Inspect the last transition. Compare Previous position, Action, Reward, Position after, Terminated and Truncated with your prediction.",
-        "Without resetting, leave the same Action selected and press Step again. Inspect the same fields. Has the route stopped? Read both rows in the Decision timeline, including their rewards."
+        "Select Starter and read the short complete source. It imports Gymnasium, creates Taxi-v3, resets with SEED=2, and chooses ACTIONS=[SOUTH]. Run code. The code executes the list of actions and stops early if either stopping flag becomes true.",
+        "Read Reset observation and its decoded fields. Read Decision 1: before observation, chosen action, next observation, reward and both flags. Compare the actual decoded next position with your prediction. The action list ending is not itself a terminal or truncated state.",
+        "At the top change ACTIONS to [SOUTH, NORTH] and Run code. This is a fresh reset with the same seed; inspect the second actual transition. The loop asks the environment for each next row, rather than displaying predetermined results."
       ],
       "interpretation": [
-        "The new position and reward belong to the action just taken. The first move costs one point without an arrival bonus. The second move arrives at Customer and earns 5 − 1 = 4 points. The last transition is still part of the route; being terminated does not remove its reward.",
-        "We often write (s, a, r, s′, terminated, truncated) for a transition: starting state, action, reward, next state (read s-prime), and the two stopping flags. If only part of the state is visible, the record instead contains observations. In this workbench, read the position as the route state and the decision count as context for the cutoff."
+        "The actual seeded reset returns observation 128, decoded [1,1,2,0]. South advances to observation 228, decoded [2,1,2,0], reward −1, both flags false. The passenger and destination do not move. North then returns to 128 with another reward −1, still without a natural end.",
+        "An observation is a number in this benchmark, not a coordinate by itself. The decoder is a Taxi-specific convenience; the reset and step interfaces are standard Gymnasium. The before observation and chosen action belong to the transition whose reward and next observation follow."
       ],
       "change": [
-        "Press Reset. Select Move toward depot and Step from Depot. Inspect Previous position and Position after. Record the reward; staying in the same place is still a transition because you tried an action and used one decision.",
-        "Keep the same route and move toward Customer next. Compare the decision count and position with your first experiment."
+        "Change ACTIONS to [EAST] and Run code. At the prepared start a wall blocks eastward travel: can the observation stay unchanged even though the attempted action has a cost?",
+        "Change ACTIONS to [PICKUP] and Run code. At this starting position pickup is not possible because the taxi is not at the passenger's location; compare its reward with a movement attempt. Restore [SOUTH], then set LIMIT to 1 and Run code to inspect the external cutoff without delivery."
       ],
-      "exercise": "Set Mode to Manual and Decisions to 4, then press Reset. Select Move toward customer and Step, then select Move toward depot and Step. Before looking at the inspector, write the second transition as starting position, action name, reward, next position and both stopping flags. Include the decision count used to determine whether the limit has been reached. Check your description against the actual last transition.",
-      "feedback": "Before the second decision you are at Junction (1), with one decision completed. The chosen action is Move toward depot. It earns −1 (effort, no bonus) and returns to Depot (0) with two decisions completed. Terminated and Truncated are both No because Customer was not reached and two is below the limit of four. This records a real path through an invented model, rather than a claim about a real courier.",
-      "takeaway": "One decision may change the state and produces one reward. Next you will compare whole routes and distinguish reaching the goal from running out of decisions.",
-      "preset": {
-        "environment": "delivery-v1",
-        "seed": 1,
-        "horizon": 4,
-        "mode": "manual",
-        "source": "steps % 2",
-        "tools": []
+      "exercise": "Choose Own exercise. It initially chooses only SOUTH. Edit ACTIONS to [SOUTH, NORTH], Run code and record the second complete transition before comparing with Reference. Include the decoded next position, actual reward, decision count and both flags. Then explain what the cutoff would mean if LIMIT were 1.",
+      "feedback": "The second decision starts at 228 and chooses North (action 1), which returns the taxi to observation 128, decoded [1,1,2,0], reward −1, terminated=False, truncated=False at LIMIT=4. If LIMIT=1, only the first South movement is executed; its next 228 is nonterminal but truncated=True. A movement or reward does not necessarily end an episode.",
+      "takeaway": "A transition records what the environment actually returned. Next, use a policy to choose repeated actions and distinguish different ways the interaction can stop.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-01/one-delivery-step/starter.py",
+        "exercise": "examples/chapter-01/one-delivery-step/exercise.py",
+        "reference": "examples/chapter-01/one-delivery-step/reference.py"
       }
     },
     {
       "id": "routes-and-policies",
       "title": "Routes, rules and stopping points",
-      "summary": "Compare manual, fixed and random movement, then stop a delivery before it reaches the customer.",
+      "summary": "Implement a state-based FrozenLake policy and compare actual trajectories with a random rule.",
       "prerequisites": [
         "one-delivery-step"
       ],
-      "objective": "Use the actual stopping flags to distinguish a natural endpoint from a decision limit, and implement a simple policy with manual choices.",
+      "objective": "Use actual stopping flags to distinguish a natural end from a decision limit, and implement a simple state-based policy without learning.",
       "intro": [
-        "A delivery takes a sequence of decisions. A policy tells the agent which action to choose. You can follow a rule manually or let the computer follow one for you. A fixed policy need not learn: in this model Fixed always selects Move toward customer. Random is designed to pick either movement with equal chance using a repeatable generator of apparently random numbers; neither automatic mode learns from reward.",
-        "An episode is an interaction sequence from its start to a natural end, such as reaching Customer. We can also record just part of one if we set a limit. The horizon is the maximum number of decisions allowed in a trial; it is set by Decisions. A route may end earlier than its horizon."
+        "A policy tells the agent which action to choose. The policy here is a function of the current observation, not a list of actions that ignores feedback. We use the real Gymnasium FrozenLake-v1 benchmark introduced in Chapter 0, with the standard 4×4 map and slippery movement switched off. The map uses S for start, F for frozen ground, H for hole and G for goal. Observations number the sixteen cells row by row, from 0 at the upper left to 15 at the lower right. Actions Left, Down, Right, Up correspond to 0,1,2,3.",
+        "On this deterministic map an action moves the agent in its stated direction unless blocked by the edge. Entering a hole ends the episode with reward 0; reaching the goal ends it with reward 1. Other transitions earn 0. An episode can end naturally without success. These rewards are the benchmark's objective, not measured delivery costs.",
+        "The route_policy uses a small Python dictionary mapping each observation on the known safe route to an action. The fallback is only an arbitrary choice outside that route, not a learned policy. Uniform random instead samples the environment's actual action space. Its seed makes the sample reproducible. Neither rule learns. A horizon or decision limit is an external bound; Gymnasium's TimeLimit can set truncated=True even if terminated=True on the same final step, so keep both flags rather than treating them as opposites."
       ],
       "workedExample": [
-        "Think of a library courier allowed at most three movements. If the courier reaches the destination on movement two, the third movement is unnecessary. If three movements pass without reaching it, the attempt has stopped without reaching the goal. The two situations should not be confused."
+        "A four-step limit may cut a route short even though no hole or goal was reached. If a hole or goal is reached sooner, the episode ends naturally; if it occurs on the last allowed decision, Gymnasium can report both flags."
       ],
-      "prediction": "A four-movement route reaches Customer on its final allowed move. Predict which stopping flag identifies this outcome. Does setting Decisions to four force every policy to take four movements?",
+      "prediction": "Trace the known map from 0 using Down, Down, Right, Down, Right, Right. What observation is reached after six decisions? Which stopping flags and reward should be reported with a limit of 20?",
       "instructions": [
-        "Use Seed 1, Decisions 4 and Manual mode. Press Reset. Step through Move toward customer, Move toward depot, Move toward customer, Move toward customer, selecting the appropriate Action before each Step.",
-        "Read the Decision timeline and final Total reward. Open Inspect the last transition and check Terminated and Truncated. Compare the final position with your prediction.",
-        "Select Fixed in Mode. Keep Seed and Decisions, then Reset and Run. Compare Decisions made, Total reward and the stopping flags with the manual route.",
-        "Set Decisions to 8 and Mode to Random. Reset and Run. Inspect the recorded actions, positions and stopping flags. You are now seeing one random-policy route; its particular path is not guaranteed for another seed."
+        "Select Starter. Find route_policy near the top; read the dictionary as 'if observation is 0, choose Down; if 4, choose Down', and so on. Run code. The loop runs the route rule and a uniform random baseline in separately reset real FrozenLake instances with the same map, seed and LIMIT=20.",
+        "Read the route rule's actual observations and stopping flags. Its state-based choices follow the six-decision path you predicted. Compare its total, final observation and flags with the random rule's actual own trajectory; does a natural end necessarily mean success?",
+        "Read the random action choice in the loop: env.action_space.sample(). Its choices are not fitted from experience. A known deterministic map permits a simple planned rule; one random trial does not establish a population-level performance comparison."
       ],
       "interpretation": [
-        "The fixed policy takes two moves and arrives, even when four are allowed. The manual detour uses more effort to reach the same goal. Their rewards are not just a score for arrival: they include each movement's cost. Reaching Customer on the last allowed move is a natural end; the model gives termination priority over truncation.",
-        "Random can move forward, backtrack or attempt a move that leaves the position unchanged. The sequence is repeatable for the same seed but is only one sample of the random policy. We will compare many such trials in Chapter 2."
+        "With the supplied route rule and limit20 the actual path reaches goal15 after six decisions, total1, terminated=True, truncated=False. With seed2, the uniform baseline reaches hole12 after five decisions, total0 and also terminated=True. The flags mark model completion, not necessarily a desirable outcome.",
+        "A fixed mapping can use observations without learning from reward. The sampled random action sequence is only one trial. If a different map or slippery transitions were used, the hand-built route might no longer be appropriate."
       ],
       "change": [
-        "Set Decisions to 1 and Mode to Fixed. Reset and Run. Open Inspect the last transition and check Position after, Terminated and Truncated. Did the courier reach Customer?",
-        "Set Decisions to 2, keeping the fixed policy and seed. Reset and Run to see what happens when the direct route fits the horizon."
+        "Change LIMIT from 20 to 3 and Run code. The route stops at observation9 with no goal reward, terminated=False, truncated=True. This is an incomplete route, not a natural failure.",
+        "Change LIMIT to 6 and Run code. The route arrives at the goal exactly at the cap: terminated=True and truncated=True. Restore LIMIT=20 and compare results. The wrapper can set both flags on one step."
       ],
-      "exercise": "Construct a rule for Manual mode that sends the courier directly to Customer from Depot. Set Decisions to 4, Reset and apply your rule with Step until the run stops. Write the rule in words and compare the recorded number of decisions and total reward with Fixed. Then imagine your rule were evaluated with Decisions 1; which flag and position would indicate an incomplete route?",
-      "feedback": "A suitable rule is: if the position is Depot or Junction, choose Move toward customer; stop at Customer. Its two rewards are −1 and +4, giving total 3. This matches Fixed. A horizon of 1 permits just the first move, so the position would be Junction and Truncated Yes, Terminated No. This known route needs neither exploration nor learning to find its direct path.",
-      "takeaway": "A policy defines choices, while stopping rules define how much of their consequences we observe. Next, see how an action changes the value of a later opportunity.",
-      "preset": {
-        "environment": "delivery-v1",
-        "seed": 1,
-        "horizon": 4,
-        "mode": "manual",
-        "source": "steps % 2",
-        "tools": []
+      "exercise": "Select Own exercise. Its dictionary chooses Right at observation 4. Predict the next cell from the map, then Run code and inspect the actual route. Repair the mapping at key 4 to DOWN and Run code again. Explain why the repaired mapping reaches the goal without learning and how a limit of 3 changes the recorded outcome.",
+      "feedback": "Observation4 is the second row, first column. Right reaches hole5, ending the episode with reward0, so the incorrect rule actually stops after two decisions. Choosing Down at 4 takes the safe route to goal15 after six decisions and receives reward1. At limit3 the repaired mapping reaches safe cell9 but is truncated before reaching the goal. Neither result proves the rule works for other maps or slippery movement.",
+      "takeaway": "A policy can be a small readable function from observation to action. Good choices depend on the future transitions they make possible, not merely the next reward.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-01/routes-and-policies/starter.py",
+        "exercise": "examples/chapter-01/routes-and-policies/exercise.py",
+        "reference": "examples/chapter-01/routes-and-policies/reference.py"
       }
     },
     {
       "id": "save-energy-for-later",
-      "title": "Save energy for a later choice",
-      "summary": "Use a tiny battery model to investigate why maximising the next reward can be a poor long-term strategy.",
+      "title": "Build momentum for a later choice",
+      "summary": "Run actual MountainCar-v0 policies and investigate why moving away now can help later.",
       "prerequisites": [
         "routes-and-policies"
       ],
-      "objective": "Use battery transition evidence to explain why a smaller immediate reward can produce a greater total reward.",
+      "objective": "Use MountainCar transition evidence to explain how an action that initially moves away from a goal can improve the later outcome and cumulative reward.",
       "intro": [
-        "Some choices leave fewer resources for later. Imagine a small sensor that can either charge its battery or request to send a message. Our synthetic model starts with 1 energy unit and can store at most 2. The units are abstract; this is not an electrical model or a controller for real hardware.",
-        "There are two opportunities, indexed 0 (first) and 1 (second). The state includes the stored energy and the opportunity index, so the next action's effect depends on both. During opportunity 0, Request send costs 1 energy unit and earns 2 reward points if the battery has enough energy. During opportunity 1, it costs 2 units and earns 5 points if there is enough energy. If there is not enough, the request earns 0 and consumes no energy. It is allowed to request a send, but the model will not let it spend energy it does not have.",
-        "Charge adds 1 energy unit up to the capacity of 2 and earns 0 points. One action consumes one opportunity. The model's natural episode ends after opportunity 1; if your Decisions limit stops it earlier, the trial is truncated. For this experiment the objective is to collect the most reward points over both opportunities, not necessarily on the next action."
+        "Sometimes moving directly toward a destination is ineffective because the available actions cannot immediately reach it. In the real Gymnasium MountainCar-v0 benchmark, an abstract underpowered car must build momentum to reach a goal uphill to the right. This is a fictional physics benchmark, not a measurement of a real vehicle or advice about driving.",
+        "The observation is two numbers: position and velocity. Position says where the car is on the track; velocity says how quickly and in which direction it moves (negative means left). The actions Left (0), Neutral (1) and Right (2) apply a small force; the car's next movement also depends on its previous velocity and gravity. The model's goal is position at least 0.5 with nonnegative velocity. The reward is −1 for every executed decision, including the successful last decision. Reaching the goal earlier therefore earns fewer negative points.",
+        "Always-right tries to move toward the goal immediately. The momentum rule chooses Left when velocity is zero or negative, and Right when velocity is positive. The car can first move left, farther from the goal, then use momentum to progress right. It does not learn or predict rewards; it is a hand-written heuristic for this model. The program compares both with equal seed and step cap, and prints a few actual early decisions plus the last one rather than hundreds of rows."
       ],
       "workedExample": [
-        "Suppose another model has a full battery of capacity 3. Charging by 1 cannot raise the stored energy above 3. That limit constrains what happens even though the charge action can be selected."
+        "If one route takes 10 steps at −1 each and another takes 15, their returns are −10 and −15. The shorter successful route is better by 5 points. This is a hand calculation; it is not yet a MountainCar observation."
       ],
-      "prediction": "At the first opportunity, would sending or charging give a larger immediate reward? Which first choice would you expect to allow a valuable send at the second opportunity? Make a prediction about the two whole action sequences.",
+      "prediction": "Both rules receive the same immediate reward on the first action. Could the rule that initially moves left still reach the goal in fewer decisions than always choosing Right? What observation carries information about earlier actions?",
       "instructions": [
-        "Use Manual mode and Decisions 2, then Reset. Select Request send in Action and press Step. Open Inspect the last transition. Read Previous energy, Energy after, Previous opportunity, Reward and Opportunity after.",
-        "Leave Request send selected and press Step again. Compare the reward, energy and Terminated flag with the first step. Record the final Total reward.",
-        "Reset. Select Charge and Step, then select Request send and Step. Inspect both steps in the Decision timeline. Compare the first reward, stored energy after the first action and final Total reward with the previous sequence."
+        "Select Starter. Read momentum_policy near the top, which unpacks observation into position and velocity. It returns LEFT if velocity is zero or negative, otherwise RIGHT. Run code.",
+        "Compare the actual initial positions and velocities; they match because the environments reset with the same seed. Inspect decision 1 for each rule: always-right moves slightly right, momentum moves slightly left. Both receive −1.",
+        "Read each actual final printed row and summary. The supplied seed2 and limit200 compare a goal-reaching run to an incomplete run; record actual decisions, total reward and both flags. The hand rule checks at the end verify the velocity-direction expression, not a universal guarantee of good performance."
       ],
       "interpretation": [
-        "The first successful send earns 2 but uses the only stored energy unit. That leaves insufficient energy to send at the second opportunity. Charging first earns nothing immediately, but creates an opportunity to use 2 units for 5 points later. Thus the choice changes not just the current reward but the state that the next decision starts from.",
-        "The reward measures successful simulated messages with different values. It is not a measure of the battery's health, nor a recommendation about a real sensor. A rule that always chooses the next highest reward can miss desirable delayed results."
+        "At seed2 the actual initial position is about −0.547678. The momentum rule first moves left to about −0.548497, farther from the right-hand goal; the immediate reward is still −1. Yet its later state includes velocity that helps it climb the other side. The actual run reaches position about 0.505911 after 156 decisions, total −156.",
+        "Always-right at the same reset stops at the external 200-decision limit without reaching the goal, total −200. That is a comparison of these two actual runs under the declared budget, not proof that the sign rule is optimal or will always succeed. The same immediate rewards hid different longer-term consequences."
       ],
       "change": [
-        "Keep the charge-then-send idea but change Decisions from 2 to 1. Reset and choose Charge, then Step. Open Inspect the last transition. Read the stopping flags, energy and opportunity. You see the zero immediate reward for charging, but not the subsequent send: the horizon cut the trial short.",
-        "Restore Decisions to 2. You can repeat the patient policy to see its second reward again."
+        "Change LIMIT from 200 to 80 and Run code. Compare stopping flags and totals. The shorter budget may conceal the later advantage; a capped incomplete run is not evidence that the model has no successful route.",
+        "Restore LIMIT=200 and change SEED to 7. Run code. Compare the early and final observations and actual decision counts. The reset position changes; the fixed rule is not being trained. Use the same declared seed and cap for both rules."
       ],
-      "exercise": "Set Decisions to 2 and Mode to Manual, then press Reset. Predict the final energy and total reward for a policy of charging on both opportunities. Select Charge and press Step twice, then check the timeline and inspector. Why does maximising stored energy not necessarily maximise the reward defined here? Describe one everyday decision in which delaying a small benefit enables a later choice, and identify what resource is carried forward.",
-      "feedback": "Two charges give rewards 0 and 0. The battery reaches 2 units on the first charge and remains capped at 2 on the second. Stored energy is not itself rewarded here. Charging twice misses the second send worth 5. The principle transfers, for example, to a simple fictional device keeping one limited time slot available for a later useful task: spending the resource now changes whether that later choice is possible. A good objective and a plausible model are both needed before applying a policy.",
-      "takeaway": "A later opportunity can depend on the earlier action. Chapter 2 will formalise the cumulative objective and examine the effect of weighting later rewards.",
-      "preset": {
-        "environment": "battery-v1",
-        "seed": 1,
-        "horizon": 2,
-        "mode": "manual",
-        "source": "steps % 2",
-        "tools": []
+      "exercise": "Select Own exercise. Its momentum_policy incorrectly returns RIGHT for every velocity. Run code and compare the two actual trajectories; the velocity-rule assertion fails. Replace the return expression with LEFT if velocity <= 0 else RIGHT, then Run code again. Explain why neither the direction of the first move nor its immediate reward alone tells you the eventual result. Describe a harmless everyday preparation decision where a small delay can make later progress easier, and identify what resource carries forward.",
+      "feedback": "The repaired expression chooses Left while velocity is nonpositive and Right while positive. Under the prepared seed and 200-step cap it moves initially away from the goal but reaches it after 156 decisions (−156); always-right is cut off at 200 (−200). The carried-forward quantity is momentum, represented by velocity, and the position also matters. A model with delayed consequences needs a cumulative objective and an appropriate state, not just a next-reward heuristic.",
+      "takeaway": "An action changes the state from which later choices begin. Chapter 2 formalises how reward over a sequence, rather than only the immediate reward, defines a cumulative objective.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-01/save-energy-for-later/starter.py",
+        "exercise": "examples/chapter-01/save-energy-for-later/exercise.py",
+        "reference": "examples/chapter-01/save-energy-for-later/reference.py"
       }
     }
   ]
