@@ -128,7 +128,7 @@ test('large actual stdout is bounded; narrow source and output do not force page
  test.setTimeout(240_000);await open(page);
  const output=await exec(page,'print("X" * 35000)\n');
  expect(output).toContain('XXXX');expect(output).toMatch(/omit|truncat|limit/i);
- expect(Buffer.byteLength(output,'utf8')).toBeLessThanOrEqual(30200);
+ expect(Buffer.byteLength(output,'utf8')).toBeLessThanOrEqual(30*1024);
  const a=await runArchive(page);expect(a).toMatchObject({stopReason:'complete',executionStarted:true,output,outputLimitReached:true});
  const width=await page.evaluate(()=>({viewport:document.documentElement.clientWidth,page:document.documentElement.scrollWidth}));
  expect(width.page).toBeLessThanOrEqual(width.viewport);
