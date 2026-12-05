@@ -1,6 +1,6 @@
 # Curriculum and prerequisite plan
 
-This is the authoring plan for epic #1, not the published lesson list. The only lesson prose drafted in this workstream is Chapter 0, in `content/chapters/0.json`. All later lesson names, identifiers and activity sketches below are plans subject to independent review. Never generate empty routes from this document.
+This is the authoring plan for epic #1, not the published lesson list. Chapters 0–2 have authored lesson records in `content/chapters/`. Chapters 1–2 are pending integration and independent review; later lesson names, identifiers and sketches below are plans. Never generate empty routes from this document.
 
 ## Design and provenance
 
@@ -37,7 +37,7 @@ The final lesson in a chapter is the default prerequisite for the first lesson i
 | --- | --- | --- |
 | 0 Orientation and decisions | `choose-observe-repeat`: two manual study choices, inspect one row, replay seed; `rules-predictions-learners`: fixed vs learning decisions from counts and means, optional executable expression edit. | Classify observation/action/reward from an independent language-activity example; distinguish prediction from fixed/learning device-choice policies and explain a fair comparison. |
 | 1 Agent–environment loop | `one-delivery-step`: agent/observation/state/action/transition in a tiny delivery route; `routes-and-policies`: observe manual, random and fixed policy paths, separate destination termination and time limit; `save-energy-for-later`: battery decision where consuming now prevents delivery later. | Annotate a complete transition, build a fixed policy, compare outcomes of immediate and delayed choices. |
-| 2 Returns and uncertainty | `add-up-feedback`: reward versus finite return from recorded path; `give-later-rewards-weight`: discount factors 0, 1 and between using actual timeline; `sample-an-uncertain-route`: chance as repeated frequencies and expected vs actual values; `compare-many-trips`: repeated seeded returns, means/variability. | Calculate a short discounted trace independently, compare raw repeated runs, explain why one run does not establish superiority. |
+| 2 Returns and uncertainty | `add-up-feedback`: reward versus finite return from recorded path; `give-later-rewards-weight`: discount factors 0, 1 and between using actual timeline; `sample-uncertain-feedback`: probability in the study model, expected vs sampled returns; `compare-many-trips`: repeated seeded returns, means/variability. | Calculate a short discounted trace independently, compare raw repeated runs, explain why one run does not establish superiority. |
 | 3 Bandits | `unknown-study-payoffs`: per-action counts and sample-average update; `try-or-use`: uniform, greedy, epsilon-greedy with exploration/exploitation labels; `optimism-and-uncertainty`: optimistic initialization and UCB (sample count drives exploration), regret against teaching oracle; `when-success-rates-change`: drift and why historical estimates can fail. | Hand-update one estimate, compare algorithms at equal decision budgets across seeds and identify drift. |
 | 4 Contextual choices | `choose-with-context`: distinguish context and possible rewards from effects on future state; `separate-context-estimates`: context buckets, cold start, counts and uncertainty; `feedback-is-not-counterfactual`: selection bias and missing feedback, random/fixed baselines; `my-study-experiment`: project A, opt-in custom local activity records and delayed feedback. | Explain when context is useful, when sequential RL is unnecessary, and the limits of one personal experiment. |
 | 5 Planning with MDPs | `small-energy-model`: transition probabilities/rewards, Markov assumption and tabular inspector; `value-of-a-starting-level`: expected policy return and action values from 2–3 battery states; `one-bellman-backup`: hand calculation; `iterate-values-and-policies`: value and policy iteration, residuals, convergence and rule comparison. | Calculate a known one-step backup; verify converged result and interpret policy vs a simple rule. |
@@ -61,7 +61,8 @@ Only synthetic models may contain known counterfactual reward distributions. Act
 
 ## Readiness
 
-- Chapter 0: **drafted**. Two canonical authored lessons, awaiting integration and observed UI tests. Not yet technically verified, learner-reviewed or published.
-- Chapters 1–16 and projects A–E: **planned** only. None of these plans represent execution, completed material or published routes.
+- Chapter 0: **technically verified and learner-reviewed**. Merged at 45dbaaa (PR #18); Pages verification tracked separately by integration.
+- Chapters 1–2: **drafted**. Three agent–environment lessons and four returns/uncertainty lessons; pending integrated executable workbench, independent review and deployment.
+- Chapters 3–16 and projects A–E: **planned** only. None of these plans represent execution, completed material or published routes.
 
 Update readiness from exact-head evidence, not lesson counts or author assurance. Do not publish a complete-chapter claim until all authored content and workbench activities in that chapter are independently reviewed and deployed.
