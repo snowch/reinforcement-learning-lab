@@ -387,7 +387,7 @@ test('follow both published chapter-0 lessons from their unmodified starting pre
   await assertTimeline(page, studyFixture(1, alternating.map(action => 1 - action)));
 });
 
-test('layout has no whole-page horizontal overflow; core controls and data have accessible semantics', async ({ page }, testInfo) => {
+test('layout has no whole-page horizontal overflow; core controls and data have accessible semantics', async ({ page, browserName }, testInfo) => {
   await openLab(page);
   await configure(page, { horizon: 2 });
   await completeRun(page, 2);
@@ -401,11 +401,17 @@ test('layout has no whole-page horizontal overflow; core controls and data have 
   expect(layout.body).toBeLessThanOrEqual(layout.viewport);
   await expect(page.locator('#timeline').getByRole('columnheader', { name: 'Reward', exact: true })).toBeVisible();
   await expect(page.getByRole('status')).not.toHaveCount(0);
-  const scan = await new AxeBuilder({ page })
+  // Firefox's runPartial path crashes this pinned browser in the local
+  // environment. The documented legacy mode runs the same accessibility
+  // rules; only cross-origin frame scanning differs. This lab has no frames.
+  await expect(page.locator('iframe,frame')).toHaveCount(0);
+  const builder = new AxeBuilder({ page });
+  if (browserName === 'firefox') builder.setLegacyMode();
+  const scan = await builder
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'])
     .analyze();
   await testInfo.attach('axe.json', {
-    body: JSON.stringify(scan.violations, null, 2),
+    body: JSON.stringify({ violations: scan.violations, incomplete: scan.incomplete, passes: scan.passes.map(p => p.id) }, null, 2),
     contentType: 'application/json',
   });
   expect(scan.violations.map(({ id, impact, nodes }) => ({ id, impact, elements: nodes.map(n => n.target) }))).toEqual([]);
