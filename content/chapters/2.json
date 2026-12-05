@@ -123,7 +123,7 @@
     },
     {
       "id": "compare-many-trips",
-      "title": "Compare many trips",
+      "title": "Compare navigation policies",
       "summary": "Compare a known FrozenLake state policy and random policy on matched trial seeds and decision limits.",
       "prerequisites": [
         "sample-uncertain-feedback"

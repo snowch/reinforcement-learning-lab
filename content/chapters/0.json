@@ -4,7 +4,7 @@
   "lessons": [
     {
       "id": "choose-observe-repeat",
-      "title": "Choose, observe, repeat",
+      "title": "Run FrozenLake",
       "summary": "Run real Gymnasium FrozenLake in Python. Change ACTIONS and inspect actual feedback.",
       "prerequisites": [],
       "objective": "Identify the information available before a decision, the action chosen and the feedback that arrived afterwards, using a recorded interaction.",
