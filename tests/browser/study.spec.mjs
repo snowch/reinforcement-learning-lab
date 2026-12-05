@@ -139,7 +139,14 @@ test('homepage lesson link and direct playground execute genuine deterministic W
   const wasm = wasmResponses[0];
   expect(wasm.ok()).toBe(true);
   expect(wasm.headers()['content-type']).toMatch(/^application\/wasm(?:;|$)/i);
-  const bytes = await wasm.body();
+  // The dedicated worker has already terminated at the horizon, so the
+  // browser's protocol may discard its response body. The fetch event above
+  // proves that the worker loaded this URL; independently retrieve the exact
+  // same static asset URL to check its binary header and response MIME.
+  const binaryResponse = await context.request.get(wasm.url());
+  expect(binaryResponse.ok()).toBe(true);
+  expect(binaryResponse.headers()['content-type']).toMatch(/^application\/wasm(?:;|$)/i);
+  const bytes = await binaryResponse.body();
   expect([...bytes.subarray(0, 4)]).toEqual([0, 97, 115, 109]); // WebAssembly binary magic.
 
   const archive = await exportRun(page);
