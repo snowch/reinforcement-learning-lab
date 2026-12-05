@@ -214,7 +214,7 @@ function workbench(id,preset,base) {
     <section id="room-outcomes" hidden aria-labelledby="room-outcome-heading"><h3 id="room-outcome-heading">Independent outcome measures</h3><p class="hint">These actual model outcomes are teaching evidence, not additional observations supplied to a coarse-observation policy. The target band is 1–2 abstract tokens.</p>
       <div class="metrics comparison-metrics" role="group" aria-label="Room outcome measures"><div><span>Steps in target band</span><strong id="room-band-steps">—</strong></div><div><span>Energy used</span><strong id="room-energy-used">—</strong></div><div><span>Low violations</span><strong id="room-low-violations">—</strong></div></div>
       <details id="room-breakdown-panel"><summary>Reward breakdown</summary><dl id="room-reward-breakdown"><dt>Latest reward</dt><dd>No decision yet.</dd></dl></details>
-      <details id="room-oracle-panel"><summary>Teaching oracle</summary><p>True moisture is separate from the coarse observation. The policy does not receive this teaching information.</p><dl id="room-oracle"><dt>Latest transition</dt><dd>No decision yet.</dd></dl></details>
+      <details id="room-oracle-panel"><summary>Room teaching oracle</summary><p>True moisture is separate from the coarse observation. The policy does not receive this teaching information.</p><dl id="room-oracle"><dt>Latest transition</dt><dd>No decision yet.</dd></dl></details>
     </section>
     <h3>Decision timeline</h3>
     <p class="hint table-hint" id="timeline-hint">Scroll the table sideways if columns are out of view.</p>

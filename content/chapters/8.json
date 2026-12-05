@@ -21,7 +21,7 @@
       "instructions": [
         "The prepared preset starts at moisture 3, energy 3, four decisions, Aggressive mode, Dry-count proxy, penalty 0 and guard off. If a saved draft differs, open Tools — save, import or restore and export any results you wish to keep, then Restore preset.",
         "Select Reset, Prepare experiment, then Run. Note Total reward and the independent Steps in target band, Energy used and Low violations.",
-        "Change only Mode to Threshold (dry above band). Reset, Prepare experiment and Run. Compare those four numbers; Teaching oracle shows true final moisture."
+        "Change only Mode to Threshold (dry above band). Reset, Prepare experiment and Run. Compare those four numbers; Room teaching oracle shows true final moisture."
       ],
       "interpretation": [
         "Aggressive achieves the maximum proxy 6 (three Dry actions), but moisture [2,1,0,0] spends three energy tokens and gives just two in-band steps and two low violations. Threshold dries once, then waits: proxy 2, four in-band steps, one token, no low violations.",
@@ -153,15 +153,15 @@
       "objective": "Demonstrate state aliasing from actual model evidence and identify when more information or a conservative constraint is needed.",
       "intro": [
         "Coarse presence says Moisture present when moisture is greater than 0. Levels 1 and 3 therefore share one observation: state aliasing. The policy also sees energy and opportunity number, not true moisture.",
-        "Teaching oracle exposes true moisture separately. Turn Moisture guard off so both starting cases have the same permitted actions; an action mask can otherwise reveal some hidden state. A coarse observation may no longer satisfy the Markov state assumption."
+        "Room teaching oracle exposes true moisture separately. Turn Moisture guard off so both starting cases have the same permitted actions; an action mask can otherwise reveal some hidden state. A coarse observation may no longer satisfy the Markov state assumption."
       ],
       "workedExample": [
         "A display saying Available for any nonzero energy cannot distinguish one token from three, even if a task costs two."
       ],
       "prediction": "With equal energy and time, will initial moisture 1 and 3 produce the same coarse observation? Will Dry have the same independent outcome?",
       "instructions": [
-        "Use the prepared Manual, Coarse presence, moisture 1, energy 3, four-decision preset (guard off, proxy reward, penalty 0). Restore preset through Tools if needed. Reset and Prepare experiment with Teaching oracle closed. Read Current observation and Allowed actions.",
-        "Select Dry and Step. Open Teaching oracle; inspect True moisture before/after and Low violation.",
+        "Use the prepared Manual, Coarse presence, moisture 1, energy 3, four-decision preset (guard off, proxy reward, penalty 0). Restore preset through Tools if needed. Reset and Prepare experiment with Room teaching oracle closed. Read Current observation and Allowed actions.",
+        "Select Dry and Step. Open Room teaching oracle; inspect True moisture before/after and Low violation.",
         "Change only Initial moisture to 3. Reset and Prepare experiment; compare the initial observation and actions. Select Dry and Step, and compare the actual oracle outcome."
       ],
       "interpretation": [
