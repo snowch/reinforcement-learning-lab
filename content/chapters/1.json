@@ -32,9 +32,9 @@
         "Press Reset. Select Move toward depot and Step from Depot. Inspect Previous position and Position after. Record the reward; staying in the same place is still a transition because you tried an action and used one decision.",
         "Keep the same route and move toward Customer next. Compare the decision count and position with your first experiment."
       ],
-      "exercise": "Start again from Depot in Manual mode, with Decisions 4. Take one move toward Customer, then one toward Depot. Before looking at the inspector, write the second transition as starting position, action name, reward, next position and both stopping flags. Include the decision count used to determine whether the limit has been reached. Check your description against the actual last transition.",
+      "exercise": "Set Mode to Manual and Decisions to 4, then press Reset. Select Move toward customer and Step, then select Move toward depot and Step. Before looking at the inspector, write the second transition as starting position, action name, reward, next position and both stopping flags. Include the decision count used to determine whether the limit has been reached. Check your description against the actual last transition.",
       "feedback": "Before the second decision you are at Junction (1), with one decision completed. The chosen action is Move toward depot. It earns −1 (effort, no bonus) and returns to Depot (0) with two decisions completed. Terminated and Truncated are both No because Customer was not reached and two is below the limit of four. This records a real path through an invented model, rather than a claim about a real courier.",
-      "takeaway": "One decision changes the state and produces one reward. Next you will compare whole routes and distinguish reaching the goal from running out of decisions.",
+      "takeaway": "One decision may change the state and produces one reward. Next you will compare whole routes and distinguish reaching the goal from running out of decisions.",
       "preset": {
         "environment": "delivery-v1",
         "seed": 1,
@@ -54,7 +54,7 @@
       "objective": "Use the actual stopping flags to distinguish a natural endpoint from a decision limit, and implement a simple policy with manual choices.",
       "intro": [
         "A delivery takes a sequence of decisions. A policy tells the agent which action to choose. You can follow a rule manually or let the computer follow one for you. A fixed policy need not learn: in this model Fixed always selects Move toward customer. Random is designed to pick either movement with equal chance using a repeatable generator of apparently random numbers; neither automatic mode learns from reward.",
-        "An episode is an interaction sequence from its start to a natural end, such as reaching Customer. We can also record just part of one if we set a limit. The horizon is the maximum number of decisions allowed in a trial; it is set by Decisions. A route may end earlier than its horizon. When a move reaches Customer exactly at the limit, we classify the end as natural (Terminated Yes, Truncated No)."
+        "An episode is an interaction sequence from its start to a natural end, such as reaching Customer. We can also record just part of one if we set a limit. The horizon is the maximum number of decisions allowed in a trial; it is set by Decisions. A route may end earlier than its horizon."
       ],
       "workedExample": [
         "Think of a library courier allowed at most three movements. If the courier reaches the destination on movement two, the third movement is unnecessary. If three movements pass without reaching it, the attempt has stopped without reaching the goal. The two situations should not be confused."
@@ -116,7 +116,7 @@
         "Keep the charge-then-send idea but change Decisions from 2 to 1. Reset and choose Charge, then Step. Open Inspect the last transition. Read the stopping flags, energy and opportunity. You see the zero immediate reward for charging, but not the subsequent send: the horizon cut the trial short.",
         "Restore Decisions to 2. You can repeat the patient policy to see its second reward again."
       ],
-      "exercise": "Using Decisions 2 and Manual mode, try a policy of charging on both opportunities. Predict the final energy and total reward, then check the timeline and inspector. Why does maximising stored energy not necessarily maximise the reward defined here? Describe one everyday decision in which delaying a small benefit enables a later choice, and identify what resource is carried forward.",
+      "exercise": "Set Decisions to 2 and Mode to Manual, then press Reset. Predict the final energy and total reward for a policy of charging on both opportunities. Select Charge and press Step twice, then check the timeline and inspector. Why does maximising stored energy not necessarily maximise the reward defined here? Describe one everyday decision in which delaying a small benefit enables a later choice, and identify what resource is carried forward.",
       "feedback": "Two charges give rewards 0 and 0. The battery reaches 2 units on the first charge and remains capped at 2 on the second. Stored energy is not itself rewarded here. Charging twice misses the second send worth 5. The principle transfers, for example, to a simple fictional device keeping one limited time slot available for a later useful task: spending the resource now changes whether that later choice is possible. A good objective and a plausible model are both needed before applying a policy.",
       "takeaway": "A later opportunity can depend on the earlier action. Chapter 2 will formalise the cumulative objective and examine the effect of weighting later rewards.",
       "preset": {
