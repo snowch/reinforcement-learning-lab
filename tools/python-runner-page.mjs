@@ -5,6 +5,7 @@ const profiles={
   gymnasium:'Python, NumPy and Gymnasium',
   rl:'Python, Gymnasium, PyTorch and Stable-Baselines3'
 };
+const approximateProfileMiB={numpy:16,gymnasium:17,rl:60};
 export const pythonRunnerAssets=['python-runner.mjs','python-runner.css'];
 export const SOURCE_LIMIT=65536;
 export function validatePythonActivity(code,id){
@@ -25,7 +26,8 @@ export function pythonRunnerBody(id,code,base){
 <script type="module" src="${h(base)}assets/python-runner.mjs"></script>
 <section class="python-runner" id="python-experiment" data-python-activity="${h(id)}" data-python-profile="${h(profile)}" aria-labelledby="python-heading">
   <h2 id="python-heading">Try the Python code</h2>
-  <p>Edit the code, then run it to see what it actually does. The first run loads ${h(profiles[profile])} on this device. No code is run automatically.</p>
+  <p>Edit the code, then run it to see what it actually does. The first run loads ${h(profiles[profile])} on this device (about ${approximateProfileMiB[profile]} MiB of local runtime files, less if cached). No code is run automatically.</p>
+  <p class="python-note">Leave the supplied setup and environment code as it is unless the lesson asks you to change it. Focus on the few lines named in the instructions.</p>
   <p class="python-note">Use only course code or code you trust. Python runs in a separate browser worker with an isolated origin. This is not a guarantee of safety for untrusted code. Do not enter personal or sensitive data.</p>
   <div class="python-draft-controls">
     <div><label for="python-draft">Source draft</label><select id="python-draft" disabled>

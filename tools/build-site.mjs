@@ -313,7 +313,7 @@ for (const [i,lesson] of lessons.entries()) {
   await page(`lessons/${lesson.id}`,chrome(lesson.title,base,`<article>
   <div class="reading"><p class="eyebrow">Chapter ${lesson.chapter} · Lesson ${i+1} of ${lessons.length}</p><h1>${h(lesson.title)}</h1><p class="lede">${h(lesson.summary)}</p>
   <p><strong>Before you start:</strong> ${prior.length?prior.map(p=>`<a href="${lessonLink(base,p)}">${h(p.title)}</a>`).join(', '):'Basic reading and arithmetic; no previous course lessons.'}</p>
-  <p><strong>Learning objective:</strong> ${h(lesson.objective)}</p>${paragraphs(lesson.intro)}
+  <p><strong>Learning objective:</strong> ${h(lesson.objective)}</p>${lesson.activity==='python'?`<p><a href="#python-experiment">Jump to Python source</a></p>`:''}${paragraphs(lesson.intro)}
   <h2>Worked example</h2>${paragraphs(lesson.workedExample)}
   <h2>Predict and try</h2><p class="callout">${h(lesson.prediction)}</p>${list(lesson.instructions)}</div>
   ${activity}${standalone?`<script type="module" src="${base}assets/lesson-note.mjs"></script>`:''}
