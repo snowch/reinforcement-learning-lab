@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { posix } from 'node:path';
@@ -34,6 +34,13 @@ for (const path of seen) {
     assert(seen.has(destination) || seen.has(posix.join(destination,'index.html')), `Broken local link in ${path}: ${target}`);
   }
 }
+async function listFiles(dir = 'dist') {
+  const entries = await readdir(dir, {withFileTypes:true});
+  return (await Promise.all(entries.map(entry => entry.isDirectory()
+    ? listFiles(dir+'/'+entry.name) : (dir+'/'+entry.name).slice(5)))).flat();
+}
+const actual = (await listFiles()).filter(path=>path!=='asset-manifest.json').sort();
+assert.deepEqual([...seen].sort(), actual, 'manifest must include every distributed file');
 assert(seen.has('index.html'));
 assert(wasm>0,'no real WASM module in site');
 assert(compressed <= 500_000, 'initial site runtime assets exceed 500 KB gzip');
