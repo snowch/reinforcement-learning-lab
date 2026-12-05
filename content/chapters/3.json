@@ -9,7 +9,7 @@
       "prerequisites": [
         "compare-many-trips"
       ],
-      "objective": "Calculate an incremental sample-mean update, identify which observation supports it and distinguish measured reward from expected regret.",
+      "objective": "Calculate an incremental sample-mean update, identify which observation supports it and distinguish observed simulated reward from expected regret.",
       "intro": [
         "A person studying a topic can choose Recall from cue (try answering from memory) or Explain example (explain one worked example). Our new synthetic model gives these activities different success chances from the study model in Chapter 0. Recall has probability 0.25 of simulated success; Explain has probability 0.75. A successful check earns reward 1; otherwise reward 0. These are model assumptions, not estimates from people.",
         "This is a multi-armed bandit: a problem with several possible actions, often called arms, and feedback for only the chosen action. Even though the agent chooses repeatedly, its action does not change the next opportunity's success chances or available actions. Here those chances are stationary, meaning they stay fixed. The agent does not know their values.",
@@ -27,7 +27,7 @@
         "Open Teaching oracle to inspect the true model success chances, Expected regret increment and Cumulative expected regret. These are calculations using model information unavailable to the agent, not measured alternative rewards."
       ],
       "interpretation": [
-        "The sample mean combines only the rewards received when that action was chosen; a count of zero means no such observations. Only the selected arm gets its count and mean updated.",
+        "The sample mean combines only the rewards received when that action was chosen; a count of zero means no such observations. Only the selected arm gets its count and mean updated. Sample spread (SD) describes variability among observed rewards; it is not an uncertainty interval for their estimated mean.",
         "Expected regret is an oracle-based calculation of the expected reward missed by choosing a lower-probability arm. Here the highest model chance is 0.75, so a Recall choice adds 0.75 − 0.25 = 0.5, and an Explain choice adds 0.75 − 0.75 = 0. A Recall choice can succeed and still add expected regret. The measure sums these differences; it is not a record of what an unchosen action would actually have earned.",
         "The model knows its probabilities because we wrote them into its rules. For a real unknown feedback process, an oracle may not exist. Do not invent expected regret from an unobserved outcome."
       ],
@@ -63,7 +63,7 @@
       "workedExample": [
         "Suppose action A has estimate 0.8 and B has estimate 0.3. With ε = 0.2, the greedy branch chooses A, and the random branch has equal chance of A or B. Under these rules, A has total choice probability 0.8 + 0.2 × 0.5 = 0.9; B has probability 0.1. You cannot tell which branch ran merely by seeing A chosen."
       ],
-      "prediction": "At Seed 16, Greedy will start with Recall from cue because of the tie rule. If it receives a positive reward, will it learn the other arm's mean without choosing it? If the first Epsilon-greedy choice uses the random branch, could it still be Recall from cue?",
+      "prediction": "Suppose Greedy starts by choosing Recall from cue and receives rewards 1 then 0 from its first two choices. Predict the selection estimate for each arm and which action Greedy would choose next. Does the untried arm have an observed mean?",
       "instructions": [
         "Set Seed 16, Decisions 8 and Mode Greedy. Reset and Run. Inspect Observed feedback by activity. Which arm has count zero? Open Inspect estimates and decision and compare selection estimates with observed means.",
         "Select Epsilon-greedy in Mode, set Epsilon to 0.2, and Reset. Step once. In the Decision timeline, read Action and Decision reason. Open Inspect estimates and decision to inspect that reason and the update.",
@@ -100,7 +100,7 @@
       "intro": [
         "Instead of randomly exploring, a policy can prefer an action with little data. Optimistic starts with selection estimate 1.1 for an unseen arm. Every actual reward is 0 or 1, so 1.1 is intentionally optimistic, not a real measurement or valid observed mean. On its first observation the estimate becomes the actual sample mean. Thereafter it uses greedy decisions; optimism alone does not guarantee continuing exploration.",
         "Upper Confidence Bound (UCB) is a different selection rule. First it visits each unseen arm once in order. Then it adds a bonus to the observed mean. For this UCB rule, the bonus is √(2 × ln(t) ÷ n), where t is the number of completed decisions and n is that arm's visit count. The square root √x is the nonnegative number which, when squared, gives x; ln(t) is the natural logarithm, a function that grows slowly as t grows. The engine calculates the bonus; you need only compare its size.",
-        "At the same t, a smaller count gives a larger bonus. UCB chooses the largest score (mean + bonus), breaking ties in favour of action 0. The bonus encourages visits to uncertain estimates; it is not observed reward or a guaranteed confidence interval or a measurement of real-world rates."
+        "At the same t, a smaller count gives a larger bonus. UCB chooses the largest score (mean + bonus), breaking ties in favour of action 0. The bonus encourages visits to uncertain estimates; it is not observed reward or a guaranteed confidence interval about the underlying success chance."
       ],
       "workedExample": [
         "Here is an illustrative score calculation. After t = 8 decisions, arm A has six visits and mean 2/3; arm B has two visits and mean 0.5. Use ln(8) ≈ 2.079. The bonuses are approximately √(4.158 ÷ 6) = 0.833 and √(4.158 ÷ 2) = 1.442. Scores are about 1.499 and 1.942, so UCB would select B despite B's lower estimate."
@@ -149,7 +149,7 @@
       "workedExample": [
         "Illustrative feedback for a choice: 15 successes in the first 20 opportunities and 5 in the next 20. The overall observed mean is (15 + 5) ÷ 40 = 0.5; the later sample mean is only 5 ÷ 20 = 0.25. The overall mean conceals a change. These are example numbers, not an executed trial."
       ],
-      "prediction": "If Compact is chosen every time across 40 decisions, what will the expected regret be before and after the probability switch? Is a falling actual reward total required for regret to increase?",
+      "prediction": "If Compact is chosen every time across 40 decisions, what will the expected regret be before and after the probability switch? Must the chosen action actually fail for expected regret to increase?",
       "instructions": [
         "Set Seed 16, Decisions 40, Mode Fixed and Reward schedule Stationary. Reset and Run. Fixed chooses Compact preview throughout. Read Total reward, Cumulative expected regret and the final Teaching oracle rates.",
         "Change Reward schedule to Drift after 20 decisions. Keep the same seed, budget and fixed policy. Reset and Run; open Teaching oracle and compare current model rates and cumulative regret with your stationary run. In the Decision timeline inspect Model period (oracle) and Regret increment (oracle) for decisions 20 and 21 (scroll the table sideways if needed).",
