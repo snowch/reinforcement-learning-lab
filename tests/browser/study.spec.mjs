@@ -88,9 +88,15 @@ function assertArchive(archive, fixture, expression) {
       terminated: expected.terminated,
       truncated: expected.truncated,
     });
-    expect(row.observation).toBeDefined();
-    expect(row.nextObservation).toBeDefined();
-    expect(row.actionSource).toBeTruthy();
+    const earlier = fixture.slice(0, i);
+    expect(row.observation).toMatchObject({
+      steps: i,
+      totalReward: earlier.reduce((sum, r) => sum + r.reward, 0),
+      counts: [0, 1].map(action => earlier.filter(r => r.action === action).length),
+    });
+    expect(row.nextObservation).toMatchObject({ steps: expected.step, totalReward: expected.total });
+    if (i > 0) expect(row.observation).toEqual(archive.transitions[i - 1].nextObservation);
+    expect(row.actionSource).toBe('code');
   }
   expect(archive.stopReason).toBeTruthy();
 }
@@ -273,6 +279,58 @@ test('draft reload never starts a run; imported config is previewed and requires
   // An imported transient draft must not overwrite the locally saved original.
   await expect(sourceField(page)).toHaveValue('steps % 2');
   await expect(rows(page)).toHaveCount(0);
+});
+
+test('follow both published chapter-0 lessons from their unmodified starting presets', async ({ page }) => {
+  await page.goto('lessons/choose-observe-repeat/');
+  await expect(page.getByLabel('Seed', { exact: true })).toHaveValue('1');
+  await expect(page.getByLabel('Mode', { exact: true })).toHaveValue('manual');
+  await expect(page.getByLabel('Decisions', { exact: true })).toHaveValue('8');
+  for (const action of ['0', '1']) {
+    await page.getByLabel('Action', { exact: true }).selectOption(action);
+    await button(page, 'Step').click();
+    await expect(status(page)).toContainText(/Ready for another decision/i);
+  }
+  const firstTwo = (await exportRun(page)).transitions;
+  expect(firstTwo.map(r => [r.action, r.reward])).toEqual([[0, 1], [1, 0]]);
+  await button(page, 'Reset').click();
+  for (const action of ['0', '1']) {
+    await page.getByLabel('Action', { exact: true }).selectOption(action);
+    await button(page, 'Step').click();
+    await expect(status(page)).toContainText(/Ready for another decision/i);
+  }
+  expect((await exportRun(page)).transitions).toEqual(firstTwo);
+
+  // The second lesson's fixed baseline should start ready without user edits.
+  await page.goto('lessons/rules-predictions-learners/');
+  await expect(page.getByLabel('Mode', { exact: true })).toHaveValue('fixed');
+  await completeRun(page);
+  await assertTimeline(page, studyFixture(1, allRecall));
+  await page.getByLabel('Mode', { exact: true }).selectOption('learner');
+  await button(page, 'Reset').click();
+  for (const _ of [0, 1]) {
+    await button(page, 'Step').click();
+    await expect(status(page)).toContainText(/Ready for another decision/i);
+  }
+  const partial = (await exportRun(page)).transitions;
+  expect(partial.map(r => [r.action, r.reward])).toEqual([[0, 1], [1, 0]]);
+  expect(partial[1].nextObservation).toMatchObject({ counts: [1, 1], means: [1, 0] });
+  await button(page, 'Step').click();
+  await expect(status(page)).toContainText(/Ready for another decision/i);
+  await expect(rows(page).nth(2).getByRole('cell').nth(1)).toHaveText(/Recall/i);
+  await completeRun(page);
+  await assertTimeline(page, studyFixture(1, [0, 1, 0, 0, 0, 0, 0, 0]));
+
+  // The lesson's optional implementation activity changes the actual policy.
+  await page.getByLabel('Mode', { exact: true }).selectOption('code');
+  await expect(sourceField(page)).toHaveValue('steps % 2');
+  await button(page, 'Reset').click();
+  await completeRun(page);
+  await assertTimeline(page, studyFixture(1, alternating));
+  await sourceField(page).fill('1 - (steps % 2)');
+  await button(page, 'Reset').click();
+  await completeRun(page);
+  await assertTimeline(page, studyFixture(1, alternating.map(action => 1 - action)));
 });
 
 test('layout has no whole-page horizontal overflow; core controls and data have accessible semantics', async ({ page }, testInfo) => {
