@@ -8,7 +8,7 @@ function mount(root){
   const $=name=>root.querySelector('#python-'+name);
   const source=$('source'),draft=$('draft'),output=$('output');
   const originals=Object.fromEntries(['starter','exercise','reference'].map(key=>[key,root.querySelector('[data-python-original="'+key+'"]').value]));
-  const encoder=new TextEncoder(),limit=65536,outputLimit=30000;
+  const encoder=new TextEncoder(),limit=65536,outputLimit=30*1024;
   const size=value=>encoder.encode(value).length;
   const valid=value=>typeof value==='string'&&size(value)<=limit&&!value.includes('\x00');
   const key='rl-lab:v1:python:'+root.dataset.pythonActivity;
@@ -44,7 +44,7 @@ function mount(root){
     source.disabled=blocked;source.readOnly=busy||selection==='reference';
     draft.disabled=busy||blocked;$('reveal').disabled=busy||blocked||revealed;
     $('run').disabled=busy||blocked;$('stop').disabled=!busy;
-    $('download').disabled=!valid(source.value);
+    $('download').disabled=!valid(source.value);$('download-run').disabled=busy||!shown;
     $('restore').disabled=busy||blocked||selection==='reference'||source.value===originals[selection];
   }
   function apply(name){
@@ -75,15 +75,25 @@ function mount(root){
     if(!window.confirm('Replace only this selected editable draft with the lesson original?'))return;
     drafts[selection]=originals[selection];apply(selection);save();source.focus();
   });
-  $('download').addEventListener('click',()=>{
-    if(!valid(source.value))return;
-    const url=URL.createObjectURL(new Blob([source.value],{type:'text/x-python;charset=utf-8'}));
-    const link=document.createElement('a');link.href=url;link.download=root.dataset.pythonActivity+'-'+selection+'.py';link.click();
+  function download(contents,type,filename){
+    const url=URL.createObjectURL(new Blob([contents],{type}));
+    const link=document.createElement('a');link.href=url;link.download=filename;link.click();
     setTimeout(()=>URL.revokeObjectURL(url),1000);
+  }
+  $('download').addEventListener('click',()=>{
+    if(valid(source.value))download(source.value,'text/x-python;charset=utf-8',root.dataset.pythonActivity+'-'+selection+'.py');
+  });
+  $('download-run').addEventListener('click',()=>{
+    if(active||!shown)return;
+    download(JSON.stringify({schemaVersion:1,kind:'python-run',activity:root.dataset.pythonActivity,profile:root.dataset.pythonProfile,
+      draft:shown.draft,source:shown.source,stopReason:shown.stopReason,executionStarted:shown.executionStarted,
+      output:output.textContent,outputLimitReached:overflow||buffer.includes('[Output limit reached; remaining output omitted.]'),
+      error:shown.error??null,runtime:shown.runtime??null,elapsedMs:shown.elapsedMs??null,wasmBytes:shown.wasmBytes??null},null,2)+'\n',
+      'application/json;charset=utf-8',root.dataset.pythonActivity+'-run.json');
   });
   const cancelTimeout=()=>{clearTimeout(timeout);timeout=null;};
   function setTimeoutFor(message,ms){
-    cancelTimeout();timeout=setTimeout(()=>finish(message,'Run stopped at the time limit. Output received so far is retained.'),ms);
+    cancelTimeout();timeout=setTimeout(()=>finish(message,'Run stopped at the time limit. Output received so far is retained.',null,'timeout'),ms);
   }
   function flush(){
     clearTimeout(flushTimer);flushTimer=null;
@@ -101,28 +111,36 @@ function mount(root){
     if(!flushTimer)flushTimer=setTimeout(flush,40);
   }
   function runtimeInfo(data){
-    const parts=[];
-    if(data?.runtime&&typeof data.runtime==='object'){
-      for(const name of ['python','pyodide','numpy','gymnasium','torch','sb3']){
-        const v=data.runtime[name];if(typeof v==='string'&&v.length<100)parts.push(name+' '+v);
+    if(!shown||!data)return;
+    if(data.runtime&&typeof data.runtime==='object'){
+      const runtime={};
+      for(const name of ['profile','python','pyodide','numpy','gymnasium','torch','sb3','device']){
+        const v=data.runtime[name];if(typeof v==='string'&&v.length<100)runtime[name]=v;
       }
+      shown.runtime=runtime;
     }
-    if(Number.isFinite(data?.elapsedMs)&&data.elapsedMs>=0)parts.push('actual worker execution time '+(data.elapsedMs/1000).toFixed(2)+' s');
-    if(Number.isSafeInteger(data?.wasmBytes)&&data.wasmBytes>=0)parts.push('WASM allocation '+(data.wasmBytes/1048576).toFixed(1)+' MiB');
+    if(Number.isFinite(data.elapsedMs)&&data.elapsedMs>=0)shown.elapsedMs=data.elapsedMs;
+    if(Number.isSafeInteger(data.wasmBytes)&&data.wasmBytes>=0)shown.wasmBytes=data.wasmBytes;
+    const parts=[];
+    for(const name of ['python','pyodide','numpy','gymnasium','torch','sb3']){
+      const v=shown.runtime?.[name];if(v)parts.push(name+' '+v);
+    }
+    if(shown.elapsedMs!==undefined)parts.push('total worker time (startup included) '+(shown.elapsedMs/1000).toFixed(2)+' s');
+    if(shown.wasmBytes!==undefined)parts.push('last reported WASM allocation '+(shown.wasmBytes/1048576).toFixed(1)+' MiB');
     put('runtime',parts.length?parts.join(' · '):'No runtime measurements reported.');
   }
-  function finish(message,note,data){
+  function finish(message,note,data=null,reason='error'){
     if(!active)return;
     cancelTimeout();worker?.terminate();worker=null;active=null;flush();
-    shown.note=note;markOutput();put('status',message);
-    if(data)runtimeInfo(data);sync();
+    shown.note=note;shown.stopReason=reason;markOutput();put('status',message);
+    runtimeInfo(data);sync();
   }
-  $('stop').addEventListener('click',()=>finish('Stopped.','Run stopped by you. Output received so far is retained.'));
+  $('stop').addEventListener('click',()=>finish('Stopped.','Run stopped by you. Output received so far is retained.',null,'stopped'));
   $('run').addEventListener('click',()=>{
     if(active||offlineBlocked)return;
     if(!valid(source.value)||!source.value.trim()){put('status','Enter nonempty Python source of at most 64 KiB.');return;}
     const text=source.value,runId=++serial;
-    shown={source:text,draft:selection,note:'Actual output from the running program.'};buffer='';outputBytes=0;overflow=false;flush();markOutput();
+    shown={source:text,draft:selection,note:'Actual output from the running program.',executionStarted:false};buffer='';outputBytes=0;overflow=false;flush();markOutput();
     put('runtime','This run has not completed.');put('status','Starting local Python runtime…');active={runId};
     sync();
     try{
@@ -137,14 +155,16 @@ function mount(root){
         if(worker!==instance||active?.runId!==runId||data?.runId!==runId)return;
         if(data.type==='status'){
           if(typeof data.message==='string')put('status',data.message.slice(0,500));
-          if(data.stage==='running'&&!active.executing){active.executing=true;setTimeoutFor('Python execution timed out. See source and try a smaller run.',120000);}
+          if(data.stage==='running'&&!active.executing){active.executing=true;shown.executionStarted=true;runtimeInfo(data);setTimeoutFor('Python execution timed out. See source and try a smaller run.',120000);}
         }else if(data.type==='output')append(data.text);
         else if(data.type==='done'){
-          finish('Run complete.','Actual output from the completed run.',data);
+          finish('Run complete.','Actual output from the completed run.',data,'complete');
           if(!buffer&&!overflow){shown.note='Run completed without printing output.';markOutput();}
         }else if(data.type==='error'){
-          append((buffer&&!buffer.endsWith('\n')?'\n':'')+String(data.message??'Unknown Python error').slice(0,outputLimit)+'\n');
-          finish('Run failed. Read the output and edit the code before trying again.','Actual output and error from the failed run.',data);
+          shown.error=String(data.message??'Unknown Python error').slice(0,outputLimit);
+          append((buffer&&!buffer.endsWith('\n')?'\n':'')+shown.error+'\n');
+          const diagnostic=shown.error.trim().split('\n').at(-1).slice(0,250);
+          finish('Run failed. '+diagnostic+' Read the output and edit the code before trying again.','Actual output and error from the failed run.',data);
         }else finish('Unexpected worker response.','Run failed. Output received so far is retained.');
       };
       setTimeoutFor('Python runtime startup timed out. Check the connection and retry.',120000);
@@ -154,12 +174,12 @@ function mount(root){
       finish('Python worker could not start.','Run failed. Output received so far is retained.');
     }
   });
-  addEventListener('pagehide',()=>finish('Stopped by navigation.','Run stopped by navigation. Output received so far is retained.'));
+  addEventListener('pagehide',()=>finish('Stopped by navigation.','Run stopped by navigation. Output received so far is retained.',null,'navigation'));
   // Offline installation uses a release guard on restored documents. Do not start a
   // new runtime from an old document while version coherence is being checked.
   function offlineState(blocked){
     offlineBlocked=blocked;
-    if(blocked&&active)finish('Stopped for an offline-version change.','Run stopped for an offline-version change. Output received so far is retained.');
+    if(blocked&&active)finish('Stopped for an offline-version change.','Run stopped for an offline-version change. Output received so far is retained.',null,'offline-version-change');
     sync();
   }
   addEventListener('pageshow',event=>{if(event.persisted&&document.documentElement.dataset.offlineRestoring==='true')offlineState(true);});

@@ -42,10 +42,10 @@ export function pythonRunnerBody(id,code,base){
   <noscript><p>Python execution requires JavaScript and WebAssembly. The sample source stays readable without them.</p></noscript>
   <h3 id="python-output-heading">Program output</h3>
   <p class="python-note" id="python-output-note">Output appears here only after an actual run.</p>
-  <pre id="python-output" tabindex="0" aria-labelledby="python-output-heading"></pre>
+  <pre id="python-output" role="region" tabindex="0" aria-labelledby="python-output-heading"></pre>
   <details class="python-source-tools"><summary>Source and run details</summary>
-    <div class="python-actions"><button id="python-download" type="button" disabled>Download source</button><button id="python-restore" type="button" disabled>Restore draft</button></div>
-    <p class="python-note">Download the selected source as a Python file. Restore replaces only the selected editable draft with this lesson's original. Output is not restored after a reload.</p>
+    <div class="python-actions"><button id="python-download" type="button" disabled>Download source</button><button id="python-download-run" type="button" disabled>Download run</button><button id="python-restore" type="button" disabled>Restore draft</button></div>
+    <p class="python-note">Download the selected source as a Python file, or download the last run's actual output, executed source and runtime metadata in JSON. Restore replaces only the selected editable draft with this lesson's original. Output is not restored after a reload.</p>
     <p id="python-runtime" class="python-note">No completed Python execution yet.</p>
   </details>
   <textarea hidden disabled data-python-original="starter">\n${h(code.starter)}</textarea>
