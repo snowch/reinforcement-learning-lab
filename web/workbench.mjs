@@ -393,7 +393,7 @@ function changed() {
   if (existed && !stale) { stale=true; stopReason=stopReason??'configuration changed'; }
   remember(); showMode(); render();
   if($('compare-run'))renderComparison();
-  status(existed?`Setup changed — previous results are stale. ${freshActionPrompt()}`:`${startPrompt()} Edited setup retained.`,'idle');
+  status(existed?`Setup changed — previous results are stale. ${env().context?'Prepare experiment starts a fresh experiment.':'Run or Step starts a fresh experiment.'}`:env().context?'Ready to prepare with the edited setup.':'Ready to start with the edited setup.','idle');
 }
 for (const id of ['seed','horizon','source','mode','schedule','epsilon']) $(id).addEventListener(['mode','schedule'].includes(id)?'change':'input',changed);
 $('action').addEventListener('change',remember);
@@ -403,7 +403,7 @@ if ($('environment')) $('environment').addEventListener('change',()=>{
   killWorker(); clearRun(); resetComparison();resetEvaluation();
   importedDraft=false; imported=null; importSerial++; $('return-draft').hidden=true; $('import-preview').textContent='';
   setEnvironment(next); applyConfig(loadDraft()); resetToolDefaults();
-  render(); status(`${startPrompt()} Selected environment.`,'idle');
+  render(); status(env().context?'Ready to prepare in the selected environment.':'Ready to start in the selected environment.','idle');
 });
 $('prepare').addEventListener('click',()=>start('prepare'));
 $('run').addEventListener('click',()=>start('run'));
@@ -418,7 +418,7 @@ $('resume').addEventListener('click',()=>{
 });
 $('cancel').addEventListener('click',()=>{
   killWorker(); stopReason='cancelled';
-  render();status(`Cancelled — received decisions are retained. ${freshActionPrompt()}`,'cancelled');
+  render();status(`Cancelled — received decisions are retained. ${env().context?'Prepare experiment starts a fresh experiment.':'Run or Step starts a fresh experiment.'}`,'cancelled');
 });
 $('reset').addEventListener('click',()=>{
   killWorker(); clearRun();
@@ -466,7 +466,7 @@ $('import-use').addEventListener('click',()=>{
   $('import-preview').textContent='Imported configuration is open in a separate draft. No code has run.';
   $('storage-status').textContent='Imported draft is tab-only. Original saved draft is preserved.';
   imported=null; $('import-use').disabled=true;
-  status(`${startPrompt()} Imported configuration retained.`,'idle');
+  status(env().context?'Ready to prepare with the imported configuration.':'Ready to start with the imported configuration.','idle');
 });
 $('return-draft').addEventListener('click',()=>{
   killWorker(); clearRun(); resetComparison();resetEvaluation(); importedDraft=false; setEnvironment(importedFromEnvironment); applyConfig(loadDraft()); resetToolDefaults(); render();
@@ -809,7 +809,7 @@ window.addEventListener('pagehide',()=>{
   if(evaluationBusy())stopEvaluation('Cancelled by navigation');
   if (wasActive) {
     stopReason='navigation';
-    renderContext(trace.at(-1)?.nextObservation,env());status(`Cancelled by navigation — received decisions are retained. ${freshActionPrompt()}`,'cancelled');
+    renderContext(trace.at(-1)?.nextObservation,env());status(`Cancelled by navigation — received decisions are retained. ${env().context?'Prepare experiment starts a fresh experiment.':'Run or Step starts a fresh experiment.'}`,'cancelled');
   }
 });
 window.addEventListener('pageshow',event=>{if(event.persisted)requestReturns();});
