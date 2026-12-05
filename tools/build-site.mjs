@@ -82,9 +82,10 @@ function workbench(id,preset,base) {
       </div>
       <p class="hint" id="mode-help"></p>
       <div id="code-field" hidden>
+        <details><summary>Expression syntax</summary><p class="hint">A small arithmetic language, executed in WebAssembly. Variables: <code>steps</code> (decisions completed), <code>lastReward</code> (−1 initially), <code>count0</code>, <code>count1</code>, <code>mean0</code>, <code>mean1</code> (0 before any choice). Operators: + − * / % and parentheses. Type a normal minus sign <code>-</code> for subtraction. % requires integers. Limits: 256 ASCII characters, 16 levels of parentheses, intermediate magnitude at most 1 billion. No loops or arbitrary code.</p></details>
         <label for="source">Policy expression</label>
+        <p class="hint" id="source-help">Returns 0 for Recall or 1 for Reread. This expression executes in WebAssembly.</p>
         <textarea id="source" rows="2" maxlength="256" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="source-help">${h(initial.source)}</textarea>
-        <p class="hint" id="source-help">A small arithmetic language, executed in WebAssembly. Return 0 for Recall or 1 for Reread. Variables: <code>steps</code> (decisions completed), <code>lastReward</code> (−1 initially), <code>count0</code>, <code>count1</code>, <code>mean0</code>, <code>mean1</code> (0 before any choice). Operators: + − * / % and parentheses. Type a normal minus sign <code>-</code> for subtraction. % requires integers. Limits: 256 ASCII characters, 16 levels of parentheses, intermediate magnitude at most 1 billion. No loops or arbitrary code.</p>
       </div>
     </fieldset>
     <div class="actions" aria-label="Experiment controls">
@@ -99,13 +100,13 @@ function workbench(id,preset,base) {
     <p class="hint" id="evidence-label">No executed results yet. Reward is 1 for synthetic success, 0 otherwise.</p>
     <h3>Decision timeline</h3>
     <div class="table-wrap" tabindex="0" role="region" aria-label="Scrollable decision timeline">
-      <table id="timeline"><caption>Executed decisions, in order.</caption>
+      <table id="timeline"><caption>Executed decisions, in order. Scroll sideways if columns are out of view.</caption>
       <thead><tr><th scope="col">Decision</th><th scope="col">Action</th><th scope="col">Reward</th><th scope="col">Total reward</th><th scope="col">Source</th></tr></thead>
       <tbody></tbody></table>
     </div>
     <details id="detail-inspection"><summary>Inspect the last transition</summary><p>Compare the observed values before and after one action. Terminated means an environment end; truncated means the selected decision limit was reached.</p><dl id="inspector"><dt>Last transition</dt><dd>No decision yet.</dd></dl></details>
     <details id="learning-inspection"><summary>Inspect counts and mean feedback</summary>
-      <p>Mean reward is total reward divided by times chosen. These are descriptive estimates from observed feedback, not the model's hidden probabilities.</p>
+      <p>Mean reward is the sum of rewards observed for that activity divided by how often that activity was chosen. These are descriptive estimates from observed feedback, not the model's hidden probabilities.</p>
       <table id="estimates"><caption>Observed feedback by activity</caption><thead><tr><th scope="col">Action</th><th scope="col">Times chosen</th><th scope="col">Mean reward</th></tr></thead><tbody><tr><th scope="row">Recall</th><td>—</td><td>Unknown</td></tr><tr><th scope="row">Reread</th><td>—</td><td>Unknown</td></tr></tbody></table>
     </details>
     <details><summary>Tools — save, import or restore</summary>
