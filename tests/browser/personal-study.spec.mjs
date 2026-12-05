@@ -223,17 +223,23 @@ test('personal imports reject malformed/oversized files and CSV neutralizes form
   await expect(field(page,'suggest')).toBeDisabled();
   await expect(field(page,'chosen')).toHaveValue('');
   await expect(field(page,'suggestion')).toContainText(/Settings changed/);
-  // Preview an actual local export without applying it, then delete the sole
-  // experiment. Its previous text and input values must not linger hidden.
+  // Preview an actual local export without applying it, then delete that
+  // selected experiment while a distinct experiment remains. Its preview and
+  // previous derived text/input values must not linger hidden.
+  await create(page,{title:'QA remaining independent project',origin:'practice'});
+  await field(page,'project-select').selectOption(original.project.id);
   await field(page,'import-file').setInputFiles({name:'old-private-fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(original))});
   await expect(field(page,'import-preview')).toContainText(/QA formula marker/);
   await expect(field(page,'import-confirm')).toBeEnabled();
   await openDelete(page);
   await field(page,'delete-check').check();await button(page,'Delete experiment').click();
-  await expect(field(page,'active')).toBeHidden();
+  await expect(field(page,'project-name')).toHaveText('QA remaining independent project');
   await expect(field(page,'import-confirm')).toBeDisabled();
   await expect(field(page,'import-file')).toHaveValue('');
   await noOldPersonalDOM(page,['=QA formula marker','+QA topic','@cue, "quoted"','Explain practice']);
+  await field(page,'delete-check').check();await button(page,'Delete experiment').click();
+  await expect(field(page,'active')).toBeHidden();
+  await noOldPersonalDOM(page,['QA remaining independent project']);
 });
 
 test('personal store denied save stays tab-only with clear warning and export; unrelated drafts remain',async({page})=>{
