@@ -1,0 +1,275 @@
+{
+  "chapter": 5,
+  "title": "Markov decision processes and planning",
+  "lessons": [
+    {
+      "id": "small-energy-model",
+      "title": "A small energy model",
+      "summary": "Inspect a stochastic transition contract and distinguish a natural terminal state from a run cutoff.",
+      "prerequisites": [
+        "my-study-experiment"
+      ],
+      "objective": "Enumerate a valid model transition row and explain the Markov assumption for the energy model.",
+      "intro": [
+        "Imagine an abstract service powered by a tiny battery. Serving produces useful output but consumes energy; waiting for energy can succeed or fail. Here an action changes the resources available to the next decision, unlike the contextual bandit. This is a new fictional model, not a real electrical system or advice about controlling a battery.",
+        "The model has three energy levels: 0 (depleted), 1 (available), 2 (full). At levels 1 and 2, Serve consumes one unit and earns reward 2. Harvest earns reward 0: with success probability p the energy increases by one up to capacity 2; with probability 1 − p the attempt uses one unit of energy instead. Level 0 is the natural terminal state, with no permitted actions. These are abstract energy units and reward points, not measurements.",
+        "A Markov decision process (MDP) specifies states, available actions, probabilities of next states and rewards. The Markov assumption is that the state contains the information needed to specify those probabilities and rewards. Here, when p is fixed, the level and action suffice. A real system might also need weather or other information. The runner counts decisions to enforce an external cutoff separately from the model's terminal state."
+      ],
+      "workedExample": [
+        "At level 2 with p = 0.25, Harvest stays at level 2 with probability 0.25 (already full) and goes to level 1 with probability 0.75. The probabilities add to 1 and the reward is 0 in both outcomes. This is a calculation from the model, not an observed trajectory."
+      ],
+      "prediction": "At level 1 and p = 0.5, predict all possible next levels of Harvest, their probabilities and rewards. Can it remain at level 1? Which outcome would terminate the episode?",
+      "instructions": [
+        "Set Starting energy 1, Harvest probability 0.5, Decisions 8 and Mode Manual. Reset. Open Planning, select Reset planning and Prepare planning (no solve sweep yet). Read the Transition model rows for level 1/Harvest, including next state, probability and reward.",
+        "Select Harvest in Action and Step. Compare the actual level and reward with your predicted distribution. Open Inspect the last transition and read Terminated and Truncated. One actual step follows just one of the possible branches.",
+        "Reset and select Serve. Step from level 1. Inspect the reward and stopping flags, and note that no further choice is permitted in the depleted state."
+      ],
+      "interpretation": [
+        "Harvest at level 1 can reach level 2 with probability 0.5 or level 0 with probability 0.5; there is no stay branch in that state. The transition inspector describes the model distribution. The trace records one sampled outcome, not the other outcome as well.",
+        "Serve from level 1 earns 2 and reaches the terminal level. A permitted Harvest that fails is still an action with an observed transition; an unavailable action at level 0 cannot produce another transition. The terminal transition's reward still counts."
+      ],
+      "change": [
+        "Change Harvest probability to 1, keeping Starting energy 1 and Manual. Reset and Step Harvest twice. Inspect the two transitions; the battery reaches level 2 and remains capped. Then select Serve and Step twice to reach 0.",
+        "Change only Decisions to 1. Reset and Step Harvest once. Open Inspect the last transition: compare Terminated and Truncated with the earlier depleted end."
+      ],
+      "exercise": "Consider level 2 with p = 0.75. Enumerate all Harvest outcomes, including probabilities and reward, and all Serve outcomes. Which actions remain available if a transition reaches level 0? Explain one extra observation that might be needed if actual harvesting depended on weather.",
+      "feedback": "From full, Harvest stays at 2 with probability 0.75 or falls to 1 with probability 0.25, both with reward 0. Serve reaches 1 with certainty and reward 2. Level 0 has no available actions: reaching it ends the model episode. In a real system, a forecast or current light reading could change harvest probabilities; just knowing energy would then not specify the transition distribution.",
+      "takeaway": "An MDP describes what can happen after each choice. Next, use that known model to calculate the expected discounted return of a policy.",
+      "preset": {
+        "environment": "energy-mdp-v1",
+        "seed": 9,
+        "horizon": 8,
+        "mode": "manual",
+        "startLevel": 1,
+        "tools": [
+          "planning"
+        ],
+        "harvestProbability": 0.5,
+        "planning": {
+          "algorithm": "value-iteration",
+          "gamma": 0.5,
+          "initialPolicy": [
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "id": "value-of-a-starting-level",
+      "title": "What is a starting level worth?",
+      "summary": "Compare a known policy's expected return with executed rewards from different energy levels.",
+      "prerequisites": [
+        "small-energy-model"
+      ],
+      "objective": "Distinguish the value of a state under a fixed policy from one observed trajectory and from the value of a particular first action.",
+      "intro": [
+        "We previously added and discounted the rewards from one recorded trajectory. Now ask what return a particular starting level is expected to produce if we always follow a specified policy. This is its state value, written V(s) for state s. For a fixed policy, we may also write Vπ(s), where π (pi) denotes that policy.",
+        "A fixed policy is an unchanged mapping from state to action; it need not always choose the same action. For example, Harvest at level 1 and Serve at level 2 is a fixed state-dependent rule. In this lesson the simple Serve rule takes Serve at either nonterminal level.",
+        "The planning tool calculates expected discounted future return from the supplied transition model. It includes the whole future until natural termination, or indefinitely if a policy can continue. The planning tool allows gamma from 0 to 0.95 to keep it below 1 so even a continuing sequence's later bounded rewards have diminishing weights. This differs from Chapter 2's finite trajectory sum, where gamma could equal 1. Planning is a model calculation, not Chapter 4's empirical test on sampled holdout cases."
+      ],
+      "workedExample": [
+        "With gamma = 0.5, suppose a policy gives rewards 3, then 1, then ends. Its discounted return is 3 + 0.5 × 1 = 3.5. If every trajectory from a particular state under that policy gives exactly these rewards, its expected return from that state is 3.5 too."
+      ],
+      "prediction": "Under the Serve-at-both-levels policy and gamma = 0.5, predict the return from starting level 1 and from level 2. Why does level 2's extra reward count at only half weight?",
+      "instructions": [
+        "Set Starting energy 1, Mode Fixed (always Serve), Decisions 8 and Harvest probability 0.5. Reset and Run. Read the actual rewards and terminal flag.",
+        "Change Starting energy to 2, Reset and Run. Compare the rewards with your hand calculation using gamma 0.5. The model is deterministic under Serve.",
+        "Open Planning. Select Discount (gamma) 0.5 and Policy iteration in Planning algorithm. Set Initial policy at level 1 and Initial policy at level 2 both to Serve. Select Reset planning, Prepare planning and Plan step.",
+        "Inspect Values and policy: Value after is the evaluated state value for the policy just evaluated. Compare those values with the deterministic returns from levels 1 and 2. Inspect level 0: it has no future actions. This is a known-model policy evaluation, not a sample mean from the trajectory."
+      ],
+      "interpretation": [
+        "Serve starting at 1 earns 2 and terminates, so Vπ(1) = 2. Starting at 2 earns 2 and then another 2 at half weight, giving Vπ(2) = 3. At terminal level 0, the future return is 0. Here these deterministic returns also equal their expected values.",
+        "An action value Qπ(s,a) instead asks for the expected return if the first action is a, then the policy π is followed thereafter. A state's value follows its policy immediately; a candidate first action might not be the action that policy would choose. Next we will calculate such candidates using transition probabilities."
+      ],
+      "change": [
+        "Keep Harvest probability 0.5, set Starting energy 1 and Mode Harvest-serve, then Reset and Run. Open Returns and calculate the sampled discounted return at Discount (gamma) 0.5.",
+        "Change only Seed, Reset and Run another trajectory. Does a trajectory's observed return have to equal a stochastic policy's expected return? The model calculation for this rule will be investigated later."
+      ],
+      "exercise": "Suppose a fixed rule always Serves from level 2 when gamma = 0.25. Calculate Vπ(2) and Vπ(1). Would Qπ(2,Harvest) describe the same action sequence? Explain why an observed return from a stochastic policy need not equal Vπ.",
+      "feedback": "Vπ(1) = 2; Vπ(2) = 2 + 0.25 × 2 = 2.5. Qπ(2,Harvest) instead chooses Harvest on the first step, then follows Serve; its possible paths differ. Under a stochastic policy's transitions, the actual sample return can differ from the expected return obtained by weighting all possible outcomes.",
+      "takeaway": "Value describes the expected future reward under a stated policy and discount. Next, compute a candidate first-action value from model probabilities.",
+      "preset": {
+        "environment": "energy-mdp-v1",
+        "seed": 9,
+        "horizon": 8,
+        "mode": "fixed",
+        "startLevel": 1,
+        "tools": [
+          "planning",
+          "returns"
+        ],
+        "harvestProbability": 0.5,
+        "planning": {
+          "algorithm": "policy-iteration",
+          "gamma": 0.5,
+          "initialPolicy": [
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "id": "one-bellman-backup",
+      "title": "One expected Bellman backup",
+      "summary": "Calculate a two-branch expected target and compare with the planning engine.",
+      "prerequisites": [
+        "value-of-a-starting-level"
+      ],
+      "objective": "Calculate an expected action-value backup from a known transition row and a specified continuation value table.",
+      "intro": [
+        "If we know the expected future value of each possible next state, we can evaluate one action without sampling it. For each possible transition, add its immediate reward to gamma times the continuation value of the next state. Multiply by that transition's probability, then add those weighted terms. This is a Bellman backup.",
+        "For a fixed policy, this is Qπ(s,a) = the expected value of r + gamma × Vπ(s′), where r is the immediate reward and s′ the next state. The continuation table must belong to the policy or estimate we are using. A terminal state's continuation is zero; its incoming reward can still be positive.",
+        "Use model probability p = 0.5, gamma = 0.5, and the evaluated Serve policy table Vπ(0)=0, Vπ(1)=2, Vπ(2)=3 from the previous lesson. Those values describe following Serve after the next state."
+      ],
+      "workedExample": [
+        "An illustrative action gives reward 1 and goes to a state worth 4 with probability 0.25, or a terminal state with probability 0.75. At gamma 0.5 the weighted terms are 0.25 × (1 + 0.5×4) = 0.75 and 0.75 × (1 + 0) = 0.75. The expected backup is 1.5."
+      ],
+      "prediction": "Using the Serve continuation table, compute the expected backup for Harvest at energy level 1 (reward 0, next level 2 or 0, each probability 0.5). Compare with Serve at level 1. Which candidate is larger?",
+      "instructions": [
+        "Set Harvest probability 0.5 and open Planning. Choose Policy iteration in Planning algorithm, Discount (gamma) 0.5, and set both Initial policy fields (levels 1 and 2) to Serve. Select Reset planning, Prepare planning and Plan step to evaluate that policy.",
+        "Open Bellman backups. Inspect the candidates for level 1. Compare the displayed next-state values, probabilities, weighted contributions and summed backup for Harvest with your calculation. Read the Serve candidate.",
+        "Compare the level 2 candidates in Values and policy. The continuation table represents following the evaluated Serve policy after whichever first action you are considering."
+      ],
+      "interpretation": [
+        "For Harvest from level 1, the successful branch contributes 0.5 × (0 + 0.5×3) = 0.75; the failed branch contributes zero. Serve earns 2 and has zero terminal continuation. Under the evaluated policy's table, 2 is larger than 0.75.",
+        "The calculation is an expectation over the supplied transition row, not the reward of a sampled Harvest. Different proposed continuation tables can give different candidate values. To find an optimal policy, planning must repeatedly update such values or evaluate and improve policies."
+      ],
+      "change": [
+        "Change only Harvest probability to 1, retaining Planning algorithm Policy iteration, gamma 0.5 and Serve in both Initial policy fields. Reset planning, Prepare planning and Plan step. The evaluated Serve table is unchanged because that policy never Harvests.",
+        "Inspect the new level 1 Harvest backup. Explain why it changes from 0.75 to 1.5 even though its immediate reward remains 0."
+      ],
+      "exercise": "From the original Serve continuation table [0,2,3], p = 0.5 and gamma = 0.5, calculate the expected backup for Harvest at level 2. Also calculate Serve at level 2. Which is larger? Explain why this is not an estimate from a single lucky harvest.",
+      "feedback": "Harvest at level 2 has equal probability of staying at 2 or dropping to 1. Its backup is 0.5×(0.5×3) + 0.5×(0.5×2) = 0.75+0.5 = 1.25. Serve gives 2 and next level 1, so 2+0.5×2 = 3. The transition probabilities and continuation table determine these expectations; neither is an observed one-step reward.",
+      "takeaway": "A Bellman backup combines immediate reward and continuation using model probabilities. Next, repeatedly choose the largest backup to find optimal values.",
+      "preset": {
+        "environment": "energy-mdp-v1",
+        "seed": 9,
+        "horizon": 8,
+        "mode": "manual",
+        "startLevel": 1,
+        "tools": [
+          "planning"
+        ],
+        "harvestProbability": 0.5,
+        "planning": {
+          "algorithm": "policy-iteration",
+          "gamma": 0.5,
+          "initialPolicy": [
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "id": "iterate-values-and-policies",
+      "title": "Iterate values",
+      "summary": "Watch synchronous value sweeps converge and see how a different discount changes the preferred policy.",
+      "prerequisites": [
+        "one-bellman-backup"
+      ],
+      "objective": "Explain a value-iteration sweep and residual, verify the default optimal policy and distinguish continuing discounted planning from finite sampled return.",
+      "intro": [
+        "The previous calculations used the future values of one known policy. If we seek the largest achievable expected discounted return, we instead want optimal values V*(s). Value iteration starts with a table of guesses (here zeros) and repeatedly computes every state's largest legal action backup using the old table. It then replaces all values together. This is a synchronous sweep.",
+        "A greedy policy from a value table chooses the largest candidate backup in each state. This does not mean the first guessed table is already optimal. The solver reports a residual (maximum change between sweeps) and stops at a tolerance of 0.00000001 (10⁻⁸) or a sweep cap. A tolerance is the numerical precision requested for stopping; a small sweep change is a stopping criterion, not an identical bound on absolute value error or proof that a real-world model is correct.",
+        "At level 0 there is no legal action and its value remains zero. For the fixed model and gamma less than 1, each backup's continuation is discounted. Repeated sweeps refine the values for the known objective."
+      ],
+      "workedExample": [
+        "Illustrative old table V=[0,0,0], p=0.5 and gamma=0.5. From either nonterminal level, Harvest's immediate reward and guessed continuation are zero; Serve earns 2. The first synchronous sweep gives V=[0,2,2]. Its largest change is 2. In the next sweep, Serve from level 2 can use the old value 2 at level 1."
+      ],
+      "prediction": "Starting with the first sweep's values [0,2,2], calculate the next Serve backup at level 2 with gamma 0.5. Which value changes on that second sweep? How could you tell when the table stops changing?",
+      "instructions": [
+        "Open Planning. Set Harvest probability 0.5, Discount (gamma) 0.5 and Planning algorithm Value iteration. Select Reset planning, then Prepare planning; confirm the starting values are zero.",
+        "Select Plan step for one synchronous sweep. Inspect Values and policy, Value before and Value after, and Residual. Select Plan step again and compare with your prediction. Select Plan step a third time and inspect the residual and candidate action choices.",
+        "Check whether the solver has reached its displayed tolerance. If not yet converged, select Run planning. At convergence, verify the largest legal backups indicate Serve at both levels. Compare this result with the simple always-Serve rule."
+      ],
+      "interpretation": [
+        "The three sweeps for this exact fixture give [0,2,2], [0,2,3], then unchanged [0,2,3]. The maximum changes are 2, 1 and 0. The best action in either nonterminal level is Serve, so a simple rule is optimal for this model and discount. It need not learn from trials because we supplied the transition model.",
+        "Value iteration applies the maximum over legal actions to every previous value vector. Bellman backups in a sweep use the old vector (Value before), not the values just produced by that sweep. It is different from calculating Vπ for one unchanged policy. If a sweep cap is reached before the residual meets tolerance, the displayed values remain estimates and the policy is a candidate."
+      ],
+      "change": [
+        "Change Harvest probability to 1, retain planning gamma 0.5, and select Reset planning, Prepare planning and Run planning. Does the preferred policy change?",
+        "Now keep Harvest probability 1 and change the Planning Discount (gamma) to 0.9. Reset planning, Prepare planning and Run planning. Compare the values and greedy choices with the previous setting. If the solver stops at its cap, inspect the residual rather than assuming convergence.",
+        "Run a sampled trajectory separately: Mode Harvest-serve, Starting energy 1, Harvest probability 1 and Decisions 4. Reset and Run. The route can cycle without depletion; its external cutoff does not make it a natural terminal episode. Open Returns and use Discount (gamma) 0.9 to inspect the finite prefix return."
+      ],
+      "exercise": "At p=1, gamma=0.9, a policy Harvests at level 1 and Serves at level 2. Starting level 1, write the first four rewards and their discounted sum (gamma powers 1,0.9,0.81,0.729). Why can the value table still be finite even if that policy continues, and why is the four-step sample sum not the same as the model's entire expected return?",
+      "feedback": "The first four rewards are [0,2,0,2], giving 0+1.8+0+1.458=3.258. The future sequence continues but the weights decrease geometrically because gamma is below 1. For this model the solved cycle values are approximately V1=9.474 and V2=10.526; they include all future discounted rewards, not just the first four. The artificial limit observes only a prefix.",
+      "takeaway": "Value iteration searches for optimal discounted values using known transition probabilities. Next, improve a supplied policy by evaluating it first.",
+      "preset": {
+        "environment": "energy-mdp-v1",
+        "seed": 9,
+        "horizon": 8,
+        "mode": "manual",
+        "startLevel": 1,
+        "tools": [
+          "planning",
+          "returns"
+        ],
+        "harvestProbability": 0.5,
+        "planning": {
+          "algorithm": "value-iteration",
+          "gamma": 0.5,
+          "initialPolicy": [
+            1,
+            1
+          ]
+        }
+      }
+    },
+    {
+      "id": "evaluate-and-improve-policy",
+      "title": "Evaluate, then improve a policy",
+      "summary": "Evaluate a state-dependent energy rule and inspect its greedy improvement.",
+      "prerequisites": [
+        "iterate-values-and-policies"
+      ],
+      "objective": "Distinguish policy evaluation from greedy policy improvement and explain the conditions for stable, converged policy iteration.",
+      "intro": [
+        "Another way to plan is to start with a proposed policy. First find its expected state values using the known model (policy evaluation). Then compare the legal action backups using those values and choose a best action at each state (policy improvement). Repeat evaluation and improvement until the policy no longer changes. This is policy iteration.",
+        "Use the fixed rule Harvest at level 1 and Serve at level 2, with p=0.5 and gamma=0.5. At level 1, Harvest may fail and end the episode or succeed and reach level 2. At level 2, Serve earns 2 then returns to level 1. The policy values account for the possibility of revisiting states.",
+        "The small solver calculates values for the current policy using its model equations. An evaluation residual checks how closely those values satisfy that policy's equations; an optimality residual checks the largest legal backups instead. A small evaluation residual alone does not establish that the policy is optimal. This is known-model planning, not the held-out empirical evaluation from Chapter 4. The solver declares convergence only when the policy is stable and both residuals meet its tolerance of 0.00000001."
+      ],
+      "workedExample": [
+        "For the stated Harvest/Serve rule, V1=0.5×0.5×V2 (only a successful Harvest has future value), and V2=2+0.5×V1. Solving the two equations gives V1=4/7≈0.571 and V2=16/7≈2.286. You do not need to solve simultaneous equations to use the tool. Check one equation: 0.25×(16/7)=4/7."
+      ],
+      "prediction": "With the evaluated value at level 1 around 0.571, consider changing its action to Serve (reward 2, then terminal). Which first action has the larger expected backup? Will the current fixed policy already be stable?",
+      "instructions": [
+        "Open Planning. Set Harvest probability 0.5, Discount (gamma) 0.5 and Planning algorithm Policy iteration. Choose Harvest for Initial policy at level 1 and Serve for Initial policy at level 2. Select Reset planning and Prepare planning.",
+        "Select Plan step. Inspect Values and policy: Value after is the value table for Policy before, which this step evaluated. Policy after is the improved mapping, not yet evaluated until another step. Compare the Harvest Q and Serve Q backups and Evaluation residual with Optimality residual. Did the level-1 action change?",
+        "Select Plan step again to evaluate the improved policy. Inspect the values, policy stability and residuals. Compare the final policy with the one obtained by value iteration."
+      ],
+      "interpretation": [
+        "Under Harvest at 1 and Serve at 2 the evaluated level-1 value is 4/7≈0.571, because successful Harvest has future value but failure ends the episode. Serve at level 1 instead earns 2 immediately. The improvement chooses Serve. At level 2, Serve's backup is about 2.286, larger than Harvest's about 0.714, so that action stays Serve.",
+        "The improved policy has values [0,2,3] and remains unchanged on the next improvement. Its evaluated equations and greedy backups agree. Value iteration and policy iteration reached the same optimal policy under the supplied model, but they proceeded differently: value sweeps improve guesses, while policy iteration evaluates a current policy then changes its choices."
+      ],
+      "change": [
+        "Change Planning algorithm to Value iteration, retaining Harvest probability 0.5 and Discount (gamma) 0.5. Reset planning, Prepare planning and Run planning, then compare the final values and choices with policy iteration.",
+        "Explain which intermediate calculations differ. Compare the actual stopping reason or residuals; a solver that has not reached tolerance is not evidence of a completed solution."
+      ],
+      "exercise": "Using the original evaluated Harvest/Serve table V1=4/7,V2=16/7, calculate the Serve and Harvest backups at level 2 with p=0.5,gamma=0.5. Which should policy improvement choose? Why is a simple rule reasonable here, and what assumption could make planning with this model misleading outside the simulation?",
+      "feedback": "Serve: 2+0.5×4/7 = 16/7≈2.286. Harvest: 0.5×(0.5×16/7)+0.5×(0.5×4/7)=5/7≈0.714. Thus Serve remains the improvement choice at level 2, and the default model's always-Serve rule is optimal at both levels. A real system whose harvest depends on weather, variable service value or other hidden state would need a different transition/reward model and evidence.",
+      "takeaway": "With a known model you can calculate values and improve policies without learning from samples. Chapter 6 hides that model from the learner and estimates values from actual experience.",
+      "preset": {
+        "environment": "energy-mdp-v1",
+        "seed": 9,
+        "horizon": 8,
+        "mode": "manual",
+        "startLevel": 1,
+        "tools": [
+          "planning"
+        ],
+        "harvestProbability": 0.5,
+        "planning": {
+          "algorithm": "policy-iteration",
+          "gamma": 0.5,
+          "initialPolicy": [
+            0,
+            1
+          ]
+        }
+      }
+    }
+  ]
+}

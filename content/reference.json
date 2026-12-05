@@ -209,6 +209,86 @@
     {
       "term": "Online comparison",
       "definition": "A comparison of behaviour within a decision budget in which a learning method may update using the rewards it receives. This differs from testing a frozen trained policy."
+    },
+    {
+      "term": "Markov decision process (MDP)",
+      "definition": "A model specifying states, legal actions, reward and next-state probabilities, where the state contains the information needed to specify those transition distributions."
+    },
+    {
+      "term": "Markov assumption",
+      "definition": "The state is sufficient to describe how the next state and reward distribution depend on the chosen action. If relevant hidden variables or history change those probabilities, the chosen state may not be sufficient."
+    },
+    {
+      "term": "Transition model",
+      "definition": "A specified distribution of outcomes (next states and rewards) for a current state and legal action."
+    },
+    {
+      "term": "State value (Vπ)",
+      "definition": "The expected discounted future reward from a state when following a specified policy π. It differs from one observed return."
+    },
+    {
+      "term": "Action value (Qπ)",
+      "definition": "The expected discounted future reward from a state if first taking a particular action and then following policy π."
+    },
+    {
+      "term": "Optimal state value (V*)",
+      "definition": "The largest achievable expected discounted return from a state for the model and objective, optimizing over policies rather than evaluating one supplied policy."
+    },
+    {
+      "term": "Bellman backup",
+      "definition": "Combining immediate reward and discounted next-state continuation, weighted by transition probabilities when the model is known. For optimality backups choose the largest legal action candidate."
+    },
+    {
+      "term": "Value iteration",
+      "definition": "Iteratively replace a value table using maximum legal expected backups. A synchronous sweep uses the previous full value table for every update."
+    },
+    {
+      "term": "Policy iteration",
+      "definition": "Evaluate a current fixed policy under the model, greedily improve its choices using those values, and repeat until the evaluation meets the numerical criterion and the policy is stable."
+    },
+    {
+      "term": "Residual",
+      "definition": "A numerical difference used to assess how close a calculation is to a fixed point, such as maximum change between value sweeps, or the difference between a value table and its specified Bellman backups."
+    },
+    {
+      "term": "Prediction (value learning)",
+      "definition": "Estimate the state or action values of a given policy from experience, without using the supplied model distribution in the learning update."
+    },
+    {
+      "term": "Control (value learning)",
+      "definition": "Learn a policy or improve action choices from experience, for example by estimating state/action values and selecting using those estimates."
+    },
+    {
+      "term": "Monte Carlo (MC) prediction",
+      "definition": "In the lab, estimate policy values by averaging eligible discounted returns-to-go from naturally complete sampled episodes."
+    },
+    {
+      "term": "First-visit / every-visit",
+      "definition": "First-visit uses the earliest appearance of a specified state or state/action pair in each completed episode; every-visit uses each appearance. Repeated returns within an episode need not be independent."
+    },
+    {
+      "term": "Return-to-go",
+      "definition": "The discounted sum of future rewards starting at a particular decision's reward (weight 1 on that reward), rather than from the first recorded decision only."
+    },
+    {
+      "term": "Temporal difference TD(0)",
+      "definition": "A value-learning update using a sampled reward plus the discounted current estimate of the next state's value, rather than waiting for the full sampled return."
+    },
+    {
+      "term": "Bootstrapping",
+      "definition": "Using a current value estimate as part of an update target for the remaining future reward; this is not observation of that future."
+    },
+    {
+      "term": "TD error",
+      "definition": "A TD update's target minus the current estimate for the chosen state or state/action cell."
+    },
+    {
+      "term": "Learning rate (alpha)",
+      "definition": "The fraction of update error used to change an estimate. At alpha 0 the estimate is unchanged; at alpha 1 it is replaced by the target."
+    },
+    {
+      "term": "Mean absolute error (MAE)",
+      "definition": "The mean of the absolute differences between estimates and stated reference values. In the tiny energy comparison, both nonterminal state estimates are included; zero-visit initialized estimates remain labelled unsupported."
     }
   ]
 }
