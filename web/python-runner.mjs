@@ -10,6 +10,7 @@ function mount(root){
   const originals=Object.fromEntries(['starter','exercise','reference'].map(key=>[key,root.querySelector('[data-python-original="'+key+'"]').value]));
   const encoder=new TextEncoder(),limit=65536,outputLimit=30*1024;
   const size=value=>encoder.encode(value).length;
+  const outputMarker='\n[Further output omitted: output limit reached.]',markerBytes=size(outputMarker);
   const valid=value=>typeof value==='string'&&size(value)<=limit&&!value.includes('\x00');
   const key='rl-lab:v1:python:'+root.dataset.pythonActivity;
   const drafts={starter:originals.starter,exercise:originals.exercise};
@@ -97,16 +98,19 @@ function mount(root){
   }
   function flush(){
     clearTimeout(flushTimer);flushTimer=null;
-    output.textContent=buffer+(overflow?'\n[Further output omitted: output limit reached.]':'');
+    output.textContent=buffer+(overflow?outputMarker:'');
   }
   function append(value){
     if(overflow||typeof value!=='string'||!value.length)return;
     // Worker also imposes an output bound; defend independently at the UI boundary.
     const clipped=value.slice(0,outputLimit+1),bytes=encoder.encode(clipped),remaining=outputLimit-outputBytes;
     if(bytes.length>remaining||value.length>clipped.length){
-      let stop=Math.min(bytes.length,remaining);
-      while(stop>0&&stop<bytes.length&&(bytes[stop]&0xc0)===0x80)stop--;
-      buffer+=new TextDecoder().decode(bytes.subarray(0,stop));outputBytes+=stop;overflow=true;
+      // Reserve space for the visible truncation marker, even when previous
+      // stdout already filled the byte budget before a later error arrived.
+      const combined=encoder.encode(buffer+clipped);
+      let stop=Math.min(combined.length,outputLimit-markerBytes);
+      while(stop>0&&stop<combined.length&&(combined[stop]&0xc0)===0x80)stop--;
+      buffer=new TextDecoder().decode(combined.subarray(0,stop));outputBytes=stop;overflow=true;
     }else{buffer+=clipped;outputBytes+=bytes.length;}
     if(!flushTimer)flushTimer=setTimeout(flush,40);
   }
