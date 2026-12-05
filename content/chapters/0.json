@@ -10,7 +10,7 @@
       "objective": "Identify the information available before a decision, the action chosen and the feedback that arrived afterwards, using a recorded interaction.",
       "intro": [
         "Imagine you have a few chances to practise a topic. You could attempt Recall (answer from memory), or Reread (read the explanation again). Which would you choose first? Here you will make the choices, but a small computer model will supply the feedback.",
-        "This model invents each opportunity: Recall has a 75% chance of simulated success (about three successes in four attempts on average), and Reread has a 25% chance (about one in four). These are invented teaching assumptions, not facts about which activity helps real people learn. Each choice is an action. The model reports numerical feedback called a reward: 1 for simulated success, or 0 for no simulated success.",
+        "This model invents each opportunity: Recall has a 75% chance of simulated success (about three successes in four attempts on average), and Reread has a 25% chance (about one in four). These are invented teaching assumptions, not facts about which activity helps real people learn. The information available before choosing, such as the number of activities already tried, is called an observation. Each choice is an action. The model reports numerical feedback called a reward: 1 for simulated success, or 0 for no simulated success.",
         "A seed is a starting number used by a repeatable computer procedure to generate apparently random numbers. You can use the seed to investigate what can and cannot be reproduced."
       ],
       "workedExample": [
@@ -57,7 +57,7 @@
       "workedExample": [
         "Suppose an illustrative record of three Recall choices contains rewards 1, 0, 1. Its mean reward is (1 + 0 + 1) divided by 3, or two thirds. That estimate can change after another observation. It is not necessarily the same as the probability defined by the model."
       ],
-      "prediction": "Which mode will try both study activities, Fixed or Learner? Predict how you could tell from the trace without looking at the total reward. Would one higher total prove that the corresponding policy is always better?",
+      "prediction": "Imagine that both actions have already been tried. Recall has a mean reward of 0 and Reread has a mean of 1. Predict which action Fixed and Learner would each choose next. Would one higher total in the real experiment prove that the corresponding policy is always better?",
       "instructions": [
         "Use Seed 1 and eight Decisions. Select Fixed in Mode, press Reset and then Run. Fixed always selects Recall. In the table, inspect Times chosen for both actions and note the final Total reward.",
         "Select Learner in Mode, keep Seed and Decisions unchanged, and press Reset. Press Step twice. In the trace, inspect Action and Reward. In the action table, read Mean reward for each action. Each mean now uses one observation.",
