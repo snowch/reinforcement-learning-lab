@@ -272,42 +272,60 @@ test('bandit lesson observes only chosen outcomes; sample-average and oracle reg
 
 test('epsilon lesson verifies greedy cold-start, epsilon 0/1 semantics and actual exploration branch',async({page})=>{
   await openLesson(page,'try-or-use');
-  await setup(page,{mode:'greedy',seed:16,horizon:12});
-  await run(page,12);
-  const greedyFixture=banditFixture({mode:'greedy',horizon:12});
-  expect(greedyFixture.map(r=>r.action)).toEqual(Array(12).fill(0));
+  await setup(page,{mode:'greedy',seed:16,horizon:8});
+  await run(page,8);
+  const greedyFixture=banditFixture({mode:'greedy',horizon:8});
+  expect(greedyFixture.map(r=>r.action)).toEqual(Array(8).fill(0));
   const greedy=await assertTrace(page,greedyFixture,'bandit-study-v1');
-  await setup(page,{mode:'epsilon',epsilon:0});await run(page,12);
-  const noExplore=await assertTrace(page,banditFixture({mode:'epsilon',epsilon:0,horizon:12}),'bandit-study-v1');
+  await setup(page,{mode:'epsilon',epsilon:0});await run(page,8);
+  const noExplore=await assertTrace(page,banditFixture({mode:'epsilon',epsilon:0,horizon:8}),'bandit-study-v1');
   expect(noExplore.transitions.map(r=>[r.action,r.reward])).toEqual(greedy.transitions.map(r=>[r.action,r.reward]));
   expect(noExplore.transitions.every(r=>r.info.decisionReason==='epsilon-exploit')).toBe(true);
-  await setup(page,{mode:'uniform'});await run(page,12);
-  const uniform=await assertTrace(page,banditFixture({mode:'uniform',horizon:12}),'bandit-study-v1');
-  await setup(page,{mode:'epsilon',epsilon:1});await run(page,12);
-  const explore=await assertTrace(page,banditFixture({mode:'epsilon',epsilon:1,horizon:12}),'bandit-study-v1');
+  await setup(page,{mode:'uniform'});await run(page,8);
+  const uniform=await assertTrace(page,banditFixture({mode:'uniform',horizon:8}),'bandit-study-v1');
+  await setup(page,{mode:'epsilon',epsilon:1});await run(page,8);
+  const explore=await assertTrace(page,banditFixture({mode:'epsilon',epsilon:1,horizon:8}),'bandit-study-v1');
   expect(explore.transitions.map(r=>[r.action,r.reward])).toEqual(uniform.transitions.map(r=>[r.action,r.reward]));
   expect(explore.transitions.every(r=>r.info.decisionReason==='epsilon-explore')).toBe(true);
-  await setup(page,{mode:'epsilon',epsilon:.2});await run(page,12);
-  const f=banditFixture({mode:'epsilon',epsilon:.2,horizon:12});
+  await setup(page,{mode:'epsilon',epsilon:.2});await run(page,8);
+  const f=banditFixture({mode:'epsilon',epsilon:.2,horizon:8});
   expect(f[0].reason).toBe('epsilon-explore');expect(f[0].action).toBe(f[0].greedy);
   const mixed=await assertTrace(page,f,'bandit-study-v1');
   expect(mixed.transitions.some(r=>r.info.decisionReason==='epsilon-explore')).toBe(true);
   expect(mixed.transitions.some(r=>r.info.decisionReason==='epsilon-exploit')).toBe(true);
   await displayedRegret(page,f.at(-1).cumulativeRegret);
+  await setup(page,{mode:'epsilon',epsilon:1.1});
+  await btn(page,'Run').click();
+  await expect(status(page)).toContainText(/Error:/);
+  await expect(timeline(page)).toHaveCount(0);
+  await setup(page,{epsilon:.2});
+  await run(page,8);
+  expect((await exportRun(page)).transitions).toEqual(mixed.transitions);
 });
 
 test('optimistic prior is not an observation; UCB unseen order, score and tie match independent math',async({page},testInfo)=>{
   await openLesson(page,'optimism-and-uncertainty');
-  await setup(page,{mode:'optimistic',seed:16,horizon:12});
+  await setup(page,{mode:'optimistic',seed:16,horizon:8});
   await btn(page,'Step').click();await expect(status(page)).toContainText(/Ready for another decision/);
   await banditInspection(page);
   const candidate=page.locator('#bandit-candidates tbody tr').nth(0).locator('th,td');
   await expect(candidate.nth(1)).toHaveText(/Unknown/);
   await expect(candidate.nth(2)).toHaveText('1.1');
-  await run(page,12);
-  const opt=await assertTrace(page,banditFixture({mode:'optimistic',horizon:12}),'bandit-study-v1');
+  await run(page,8);
+  const opt=await assertTrace(page,banditFixture({mode:'optimistic',horizon:8}),'bandit-study-v1');
   expect(opt.transitions.slice(0,2).map(r=>r.action)).toEqual([0,1]);
   expect(opt.transitions.slice(0,2).every(r=>r.info.decisionReason==='optimistic-unseen')).toBe(true);
+  // Execute the exact authored seven-step evidence before independent tie cases.
+  await setup(page,{mode:'ucb',seed:16,horizon:8});
+  for(let i=0;i<7;i++){
+    await btn(page,'Step').click();await expect(status(page)).toContainText(/Ready for another decision/);
+  }
+  const taughtFixture=banditFixture({mode:'ucb',seed:16,horizon:8});
+  const seventh=(await exportRun(page)).transitions.at(-1);
+  expect(seventh.observation.counts).toEqual([2,4]);expect(seventh.observation.means).toEqual([.5,.75]);
+  expect(seventh.action).toBe(0);
+  await run(page,8);
+  await assertTrace(page,taughtFixture,'bandit-study-v1');
   await setup(page,{mode:'ucb',seed:2,horizon:3});await run(page,3);
   const tie=await assertTrace(page,banditFixture({mode:'ucb',seed:2,horizon:3}),'bandit-study-v1');
   const equal=tie.transitions[2].info.selectionScores;
@@ -325,7 +343,11 @@ test('optimistic prior is not an observation; UCB unseen order, score and tie ma
 });
 
 test('matched online comparisons preserve seed/budget, reward and regret and retain both batches',async({page},testInfo)=>{
-  await openLesson(page,'try-or-use');
+  // Compare seeds is deliberately postponed to lesson 4, so use the
+  // shared standalone workspace for this independent study-model fixture.
+  await page.goto('playground/');
+  await expect(btn(page,'Run')).toBeEnabled();
+  await page.getByRole('combobox',{name:'Environment',exact:true}).selectOption('bandit-study-v1');
   await setup(page,{mode:'epsilon',seed:16,horizon:12,epsilon:.2});
   const config={model:'bandit-study-v1',horizon:12,base:1,n:4};
   const greedy=await compare(page,{...config,mode:'greedy'});
@@ -340,7 +362,13 @@ test('matched online comparisons preserve seed/budget, reward and regret and ret
   await disclosure(page,/^Completed comparisons$/);
   await expect(page.locator('#history-results')).toContainText(/greedy/i);
   await expect(page.locator('#history-results')).toContainText(/epsilon/i);
-  await expect(page.locator('#history-select option')).not.toHaveCount(0);
+  await expect(page.locator('#history-select option')).toHaveCount(6);
+  await expect(page.locator('#history-results tbody tr').first()).toContainText(/Matches current conditions/);
+  await page.locator('#history-select').selectOption('1');
+  const replayed=await downloadJSON(page,'Export comparison');
+  expect(replayed.rows).toEqual(greedy.rows);expect(replayed.config).toEqual(greedy.config);
+  await page.getByLabel('Base seed',{exact:true}).fill('2');
+  await expect(page.locator('#history-results tbody tr').first()).toContainText(/Different conditions/);
   await testInfo.attach('matched-bandits.json',{body:JSON.stringify({greedy,zero,uniform,one,mixed},null,2),contentType:'application/json'});
 });
 
@@ -364,7 +392,7 @@ test('device workload switch occurs between decision20 and21; stationary counter
 test('device policy comparison exposes distinct pre/post periods and no fabricated regret or smaller budget',async({page},testInfo)=>{
   await openLesson(page,'when-success-rates-change');
   await setup(page,{mode:'epsilon',seed:16,horizon:40,epsilon:.2,schedule:'drift'});
-  const config={model:'bandit-device-v1',schedule:'drift',horizon:40,n:4,base:1};
+  const config={model:'bandit-device-v1',schedule:'drift',horizon:40,n:4,base:16};
   const records=[];
   for(const mode of ['uniform','greedy','epsilon','ucb'])
     records.push(await compare(page,{...config,mode}));
@@ -373,9 +401,18 @@ test('device policy comparison exposes distinct pre/post periods and no fabricat
   for(const record of records) expect(record.rows.map(r=>r.seed)).toEqual(records[0].rows.map(r=>r.seed));
   await disclosure(page,/^Period breakdown$/);
   await expect(page.locator('#period-results tbody tr')).toHaveCount(4);
-  await setup(page,{schedule:'stationary'});
-  const stationary=await compare(page,{...config,schedule:'stationary',mode:'ucb'});
-  expect(stationary.rows.map(r=>r.seed)).toEqual(records[0].rows.map(r=>r.seed));
+  // Change schedule without restoring the preset: retain the four drift
+  // batches, then run all four stationary counterparts as taught.
+  await page.getByRole('combobox',{name:'Reward schedule',exact:true}).selectOption('stationary');
+  const stationary=[];
+  for(const mode of ['uniform','greedy','epsilon','ucb'])
+    stationary.push(await compare(page,{...config,schedule:'stationary',mode}));
+  for(const record of stationary) expect(record.rows.map(r=>r.seed)).toEqual(records[0].rows.map(r=>r.seed));
+  await disclosure(page,/^Completed comparisons$/);
+  await expect(page.locator('#history-results tbody tr')).toHaveCount(8);
+  await expect(page.locator('#history-results tbody tr').first()).toContainText(/Different conditions/);
+  await page.locator('#history-select').selectOption('1');
+  expect((await downloadJSON(page,'Export comparison')).rows).toEqual(records[0].rows);
   await testInfo.attach('device-comparisons.json',{body:JSON.stringify({records,stationary},null,2),contentType:'application/json'});
   const viewport=await page.evaluate(()=>({view:document.documentElement.clientWidth,width:document.documentElement.scrollWidth}));
   expect(viewport.width).toBeLessThanOrEqual(viewport.view);
