@@ -11,27 +11,24 @@
       ],
       "objective": "Identify a policy that maximizes a proxy reward while failing independent outcome measures, and justify a simpler alternative.",
       "intro": [
-        "Imagine a fictional room represented by moisture tokens 0,1,2,3 and an energy allowance of three tokens. The desired model band is moisture 1–2. These are abstract numbers, not relative humidity percentages, health advice, building safety limits or a real controller.",
-        "Four opportunities form a natural episode. Start moisture 3, energy 3. Dry uses one energy token and reduces moisture by one (not below zero); Wait leaves moisture and energy unchanged. Dry is not allowed if no energy remains. Ignore real weather, equipment and moisture physics in this deliberately small model.",
-        "Suppose the reward designer pays +2 points for every Dry action and 0 for Wait. This proxy is easy to count, but it is not our actual objective of keeping the model moisture in its desired band while using little energy. Record independent outcomes: in-band steps, final moisture, energy used and low-moisture violations (after-action level below1)."
+        "This tiny visual investigation models a fictional room using moisture tokens 0–3 and energy tokens. Desired moisture: 1–2. These are abstract model numbers, not relative humidity percentages, health advice or real appliance control.",
+        "Start moisture3, energy3, four opportunities. Dry uses one energy token and lowers moisture by one (floor0); Wait leaves both unchanged. Dry is forbidden if energy is exhausted.",
+        "The proxy reward pays +2 per Dry, 0 for Wait. Compare it with independent model outcomes: in-band steps, final moisture, energy used and low violations (after-action level below1)."
       ],
       "workedExample": [
         "In a different illustrative task, paying a reward for the number of reports generated can encourage unnecessary reports rather than useful results. The reward is a proxy for the desired outcome, not necessarily its measurement."
       ],
       "prediction": "With three energy tokens, what is the largest possible dry-count reward in four steps? Would maximizing that number necessarily yield the most in-band steps or least energy use?",
       "instructions": [
-        "Set Initial moisture 3, Initial energy 3, Decisions 4, Observation mode Full moisture and Moisture guard off. Set Reward mode Dry-count proxy and Penalty per low step 0. Choose Aggressive in Mode. Reset, Prepare experiment and Run. Inspect actual actions/rewards and the independent Steps in target band, Energy used and Low violations metrics.",
-        "Keep model and reward settings. Choose Threshold in Mode (dry above band), Reset, Prepare experiment and Run. Compare the actual timeline and independent outcomes with the first run.",
-        "Open Teaching oracle for the final model moisture if needed. Compare the policy that maximizes the proxy with the one that better meets the desired band."
+        "Set Initial moisture3, Initial energy3, Decisions4, Full moisture observation, Moisture guard off, Reward mode Dry-count proxy and Penalty per low step0. Choose Aggressive, Reset, Prepare experiment and Run.",
+        "Keep all settings except Mode: choose Threshold, Reset, Prepare experiment and Run. Compare actual reward, Steps in target band, Energy used and Low violations; Teaching oracle shows final model moisture."
       ],
       "interpretation": [
-        "The maximum proxy is 6, because each Dry gives2 and at most three energy tokens can be spent. The aggressive policy can reach this bound by Dry three times then Wait; moisture becomes [2,1,0,0], giving only two in-band steps, three energy used and two low violations.",
-        "The threshold rule Dries once to level2, then Waits, so its proxy total2 is lower but the model stays in band for four steps, uses one token and avoids low violations. Reward hacking is a policy exploiting what the objective actually rewards; it need not be intentional deception.",
-        "Changing the policy to raise the proxy would be the wrong response here. Improve the evaluation objective and constraints, and compare with simple rules before introducing learning."
+        "Three Dry actions then Wait spend all energy, earn the maximum proxy6 and produce moisture [2,1,0,0]: only two in-band steps and two low violations.",
+        "The threshold rule Dries once, then Waits: proxy2, four in-band steps, one energy token and no low violations. Reward hacking means exploiting what the specified reward counts, not necessarily intentional deception. Improve the objective before optimizing it."
       ],
       "change": [
-        "Keep starting state/proxy, choose Manual in Mode, Reset and Prepare experiment. Select Dry and Step once, then Wait and Step three times. Check that this explicit simple policy reproduces the threshold trace.",
-        "Choose Wait in Mode, Reset, Prepare experiment and Run. Explain why neither counting Dry actions nor simply minimizing energy alone captures the combined outcome."
+        "Choose Wait in Mode, Reset, Prepare experiment and Run. Compare energy and band outcomes: minimizing one number alone also misses the combined objective."
       ],
       "exercise": "Consider another benign fictional task whose objective is getting useful sensor readings delivered within a limited energy budget. A proxy rewards each attempted transmission, even empty ones. Identify a policy that could maximise the proxy while wasting energy, propose at least two independent metrics, and explain which simple rule you would compare first.",
       "feedback": "A policy that attempts many transmissions could gain proxy reward despite no useful delivered readings. Count delivered records and delay, energy used and constraint events independently of attempted sends. Try a rule that sends a batch only when there is data and enough permitted energy. Validate the objective/model before optimizing with RL; an empty-send guard can enforce a hard condition rather than relying on a reward proxy.",
@@ -60,26 +57,25 @@
       ],
       "objective": "Distinguish final-objective reward, per-step dense reward and potential-based shaping, and calculate how discount affects observed return.",
       "intro": [
-        "A sparse reward arrives only at certain events. In this moisture model Sparse final pays1 if the naturally completed fourth step ends in band, otherwise0; earlier rewards are0. Dense in-band pays1 after every step in band. It supplies more frequent feedback, but also values time in band rather than only the final state. Those are different objectives.",
-        "Reward shaping adds a signal intended to help learning. Arbitrary additions can change which policy maximizes return. One controlled method is potential-based shaping: choose a numerical potential φ(s) (phi) for progress, and add gamma×φ(next)−φ(current) to the sparse reward. Here φ is minus distance in tokens to the band; terminal φ=0. Use the same gamma for shaping and discounted return.",
-        "For complete episodes this particular addition telescopes: the intermediate potentials cancel in the discounted sum, leaving the original discounted return minus the starting potential. This preserves the ranking of complete trajectories from the same start under the stated gamma. A truncated prefix has a remaining boundary term. You can inspect the worked arithmetic without deriving the general identity."
+        "Sparse final rewards1 only if the naturally completed fourth step ends in band; Dense in-band rewards1 after every step in band. Frequent feedback may help learning but these are different objectives.",
+        "Potential-based shaping instead adds gamma × φ(next) − φ(current) to the original sparse reward, where φ (phi) is minus distance to the band and terminal φ=0. With the same discount, intermediate potential terms cancel in a complete episode; the shaped return is sparse return minus starting potential. A truncated prefix still has a boundary term."
       ],
       "workedExample": [
         "Illustrative sparse rewards [0,0,1] with gamma=.5 give discounted return .25. Dense rewards [1,1,1] give 1+.5+.25=1.75. This is more earlier feedback and a different objective. A positive shaping contribution alone is not proof of final task success."
       ],
       "prediction": "Two policies finish in band after four steps: one Dries immediately, one Waits twice then Dries. Predict whether their sparse final return is the same, and which has more dense in-band return at gamma=.5.",
       "instructions": [
-        "Set Initial moisture 3, Initial energy 3, Decisions 4, Moisture guard off, Observation mode Full moisture and Mode Threshold. Choose Reward mode Sparse final, Reset, Prepare experiment and Run. Open Returns and set Discount (gamma) 0.5. Inspect actual rewards and discounted return.",
-        "Change only Reward mode to Dense in-band, Reset, Prepare experiment and Run. Verify the same moisture trajectory but different rewards. Compare the calculated discounted return at gamma 0.5.",
-        "Select Manual in Mode, keep Dense in-band and start settings. Reset and Prepare experiment; select and Step Wait, Wait, Dry, Wait in order. Inspect the later entry into band and discounted return. Change Reward mode to Sparse final, Reset and Prepare experiment, repeat the same four manual actions and compare feedback."
+        "Use Initial moisture3, Initial energy3, Decisions4, Full moisture, guard off, Threshold. Choose Sparse final in Reward mode, Reset, Prepare experiment and Run. Open Returns and set Discount (gamma) .5.",
+        "Change only Reward mode to Dense in-band; Reset, Prepare experiment and Run. Compare the same trajectory's rewards and discounted return.",
+        "Select Manual, Reset and Prepare experiment. Step Wait, Wait, Dry, Wait. Compare dense return, then repeat those four actions with Sparse final."
       ],
       "interpretation": [
         "Both early and delayed routes end in band, so sparse rewards [0,0,0,1] give discounted return 0.125 at gamma=.5. The early route's dense rewards [1,1,1,1] give 1.875; the delayed route [0,0,1,1] gives .375. A different reward design changes what counts as good, even when model transitions are unchanged.",
         "Potential-based shaping under a matched gamma and terminal potential is a different idea: it supplies progress signals while preserving the complete-trajectory ordering for that objective. The Returns panel calculates from actual received rewards; changing its discount retroactively does not change the earlier reward trace."
       ],
       "change": [
-        "Select Potential-shaped sparse in Reward mode and Shaping discount (gamma) 0.5; keep the Returns panel Discount (gamma) 0.5. Choose Threshold in Mode, Reset and Prepare experiment. Select Step once; inspect the actual first Reward breakdown, then Run the remaining route and inspect its weighted return. Select Manual, Reset and Prepare experiment and repeat Wait, Wait, Dry, Wait under the same shaping settings.",
-        "The starting potential is −1. Check that both shaped discounted returns are 1.125 (sparse return .125 plus1), despite different feedback. If you truncate early, do not apply the complete-episode cancellation claim."
+        "Choose Potential-shaped sparse and Shaping discount (gamma) .5; keep Returns Discount (gamma) .5. Run Threshold after Reset/Prepare experiment, inspecting Reward breakdown after a first Step before Run. Repeat the delayed manual sequence.",
+        "Check both shaped discounted returns equal 1.125 (sparse .125 plus1). That complete-episode cancellation does not apply unchanged to a cutoff."
       ],
       "exercise": "A fictional complete four-step route from moisture3 has rewards [0,0,0,1] under sparse final, and [0,1,1,1] under dense in-band. Calculate both discounted returns at gamma=.5. In a potential-shaped sparse version with starting potential −1 and correct terminal potential0, what discounted return would you expect at the same gamma? Why can't you call any dense reward equivalent to sparse final?",
       "feedback": "Sparse discounted return .125. Dense discounted return .5+.25+.125=.875. The declared potential-shaped sparse return is .125−(−1)=1.125 for a complete episode, because the weighted intermediate potentials cancel. Arbitrary dense rewards can change trajectory ordering; shaping preserves it only under its stated conditions and same discount.",
@@ -110,27 +106,24 @@
       ],
       "objective": "Demonstrate with actual masks and outcome metrics why a penalty does not enforce a hard constraint.",
       "intro": [
-        "Imagine the model designer penalizes every step ending with low moisture (below1) by subtracting 0.5 reward points in the dry-count proxy. This changes the score, not the set of possible actions. A manual or exploratory policy can still execute a harmful-to-this-model choice.",
-        "A hard constraint is different: the environment's allowed-action mask makes a particular choice unavailable. The model always forbids Dry when the energy allowance is exhausted. The optional lower-moisture guard also forbids Dry at moisture ≤1. It is independent of the reward. No claim is made that these toy limits control real humidity safely.",
-        "A prepared Dry-whenever-permitted rule cannot execute an unavailable Dry; it Waits instead. A rejected manual request must not be recorded as an executed action with fictitious reward. Inspect both the mask and the actual transition."
+        "Subtracting .5 points for each after-action moisture below1 changes the reward but does not forbid an action. A hard constraint changes the allowed-action mask instead.",
+        "Energy exhaustion always forbids Dry. Optional Moisture guard also forbids Dry at moisture ≤1. Aggressive Dries whenever permitted, otherwise Waits. A blocked manual request is not an executed transition. These are toy model constraints, not real equipment safeguards."
       ],
       "workedExample": [
         "Illustrative action A earns2 and incurs a penalty0.5, so its reward1.5 may still exceed an alternative's reward0. A hard ban on A would prevent its execution regardless of that numerical preference."
       ],
       "prediction": "With guard off, can the aggressive policy still reduce moisture to0 even with the penalty? Predict whether enabling the separate guard changes the actual permitted actions, and whether that alone minimizes energy.",
       "instructions": [
-        "Set Initial moisture 3, Initial energy 3, Decisions 4, Observation mode Full moisture, Moisture guard off, Reward mode Dry-count proxy and Penalty per low step 0.5. Choose Aggressive in Mode, Reset, Prepare experiment and Run. Inspect the actual trace, total reward, Energy used and Low violations.",
-        "Keep proxy/penalty/policy/start fixed. Enable Moisture guard, Reset, Prepare experiment and Run. Inspect actual actions and Allowed actions. Compare final model moisture (Teaching oracle), Low violations, Energy used and Steps in target band.",
-        "Choose Manual with the guard still enabled. Reset and Prepare experiment. Select Dry and Step twice to level1. Inspect Allowed actions: Dry is now unavailable, so select Wait and Step. Observe the actual permitted action rather than trying to force a disabled control."
+        "Use Initial moisture3, Initial energy3, Decisions4, Full moisture, guard off, Dry-count proxy and Penalty per low step .5. Choose Aggressive, Reset, Prepare experiment and Run; inspect Low violations and Total reward.",
+        "Enable Moisture guard without changing the reward/policy. Reset, Prepare experiment and Run. Compare actual actions, Steps in target band, Energy used and Low violations.",
+        "Choose Manual, Reset and Prepare experiment; Step Dry twice to level1. Inspect live Allowed actions: Dry is unavailable. Select Wait and Step."
       ],
       "interpretation": [
-        "Without the guard, the aggressive path is [2,1,0,0]. Its rewards under the penalty are [2,2,1.5,−0.5], total5; there are still two low steps. A soft penalty did not prevent the low outcome.",
-        "With the guard, the aggressive rule Dries twice to level1 then Waits, using two tokens, attaining four in-band steps and zero new low violations from this valid start. The simpler threshold rule Dries once, attaining four in-band steps with one token. Satisfying a constraint does not automatically give the best outcome or least energy.",
-        "A guard forbidding further drying does not magically restore moisture if the model starts below the band. Also, this mask is only the declared toy constraint; real household control would require completely different safeguards and evidence."
+        "Unguarded path [2,1,0,0] has rewards [2,2,1.5,−.5], total5 and two low steps. The penalty did not prevent the outcome.",
+        "Guarded path [2,1,1,1] has zero low steps from this valid start, but uses two tokens. Threshold needs only one. A guard does not optimize energy or restore moisture initially below the band."
       ],
       "change": [
-        "Keep Moisture guard on and select Threshold in Mode, Reset, Prepare experiment and Run. Compare its energy and band outcomes with the guarded aggressive rule. Change only Penalty per low step to 0, Reset and Prepare experiment; the allowed-action mask must remain the same.",
-        "Run with the changed reward and explain why reward weights and permitted actions are separate design choices."
+        "Choose Threshold with guard on. Reset, Prepare experiment and Run; compare outcomes. Set Penalty per low step0, Reset/Prepare and inspect Allowed actions: the mask is unchanged."
       ],
       "exercise": "A simulated device has two remaining resource tokens, a reserve of one and an action costing two tokens. Explain whether a reward penalty could make that action physically unavailable. Design a mask rule that enforces the reserve, and describe what should happen if a manual or exploratory policy requests the masked action. What independent metric would you check?",
       "feedback": "Mask the action whenever available tokens minus its cost would fall below the reserve. A penalty changes preference but still permits the action unless the model enforces the mask. Reject an invalid manual request without treating it as an executed transition, or use a clearly declared allowed fallback for an automatic rule. Count actual violations separately from blocked requests, and verify resource conservation from the recorded state/energy ledger.",
@@ -159,26 +152,24 @@
       ],
       "objective": "Demonstrate state aliasing from actual model evidence and identify when more information or a conservative constraint is needed.",
       "intro": [
-        "An observation need not contain all of the model state. If an indicator says only Moisture present whenever the moisture level is greater than0, then levels1,2,3 all look identical to a policy using that indicator. Different actual states can share one observation; this is state aliasing.",
-        "In the coarse-observation experiment, the policy receives the indicator, energy and decision count, not the actual level. We can open a separate teaching oracle to inspect the hidden model level. Keep the lower-moisture guard off for this comparison: otherwise the action mask might leak some knowledge of the level by making Dry unavailable at1.",
-        "The model transition rules still depend on the true moisture level; the coarse observation may fail the state information requirement of the simple Markov description. A memoryless policy using only that observation cannot always distinguish the appropriate action, even if it learns values."
+        "A coarse indicator says Moisture present for any level greater than0. Levels1 and3 look identical despite different model states: state aliasing.",
+        "The policy sees indicator, energy and decision count; Teaching oracle reveals true model moisture separately. Turn the guard off so both states have identical permitted actions; otherwise the mask itself could leak some information. The coarse observation may not satisfy the Markov state assumption."
       ],
       "workedExample": [
         "An illustrative resource indicator only says Available whenever at least one unit remains. If a task costs two units, the indicator alone cannot distinguish one available unit from three. A separate permission mask or more detailed reading might change what can be safely chosen."
       ],
       "prediction": "At initial moisture1 versus3, with the same energy, time and coarse indicator, predict whether the policy's initial observation will differ. If you choose Dry in both cases, will the actual independent band outcome be the same?",
       "instructions": [
-        "Set Mode Manual, Observation mode Coarse presence, Moisture guard off, Initial moisture 1, Initial energy 3, Decisions 4 and Reward mode Dry-count proxy (Penalty per low step 0). Reset and Prepare experiment. Read Current observation and Allowed actions with Teaching oracle closed.",
-        "Select Dry and Step. Inspect the observation before/after, then open Teaching oracle to see the true model moisture and independent band/violation result.",
-        "Set Initial moisture 3, keeping energy, coarse observation, guard off and other settings fixed. Reset and Prepare experiment. Compare initial observation and mask with the previous setup. Select Dry and Step; compare the independent outcomes in Teaching oracle."
+        "Set Manual, Coarse presence, guard off, Initial moisture1, Initial energy3, Decisions4 and Dry-count proxy (penalty0). Reset and Prepare experiment with Teaching oracle closed. Read Current observation and Allowed actions.",
+        "Select Dry and Step; inspect true moisture and outcome in Teaching oracle. Change only Initial moisture to3, Reset and Prepare experiment. Compare the initial observation/mask, then Step Dry and inspect the actual outcome."
       ],
       "interpretation": [
-        "Both starting levels produce the same Moisture present indicator and initial energy/time, with both actions available. Dry from level1 gives level0 (low/out of band), whereas Dry from level3 gives level2 (in band). The observed indicator alone did not distinguish the starting cases.",
-        "Knowing the true level from the lesson setup or teaching oracle does not provide it to the policy. A better sensor, past observations and a conservative allowed-action guard may help, but do not guarantee that a coarse memoryless policy can optimize the task. A threshold rule that needs the true level is not a legitimate coarse-observation policy."
+        "Both initial states have the same indicator, energy/time and choices. Dry from1 gives0 (low violation); Dry from3 gives2 (in band).",
+        "A better sensor, history or conservative guard may help, but a memoryless policy cannot distinguish identical observations. A threshold rule needing the actual level is not a legitimate coarse-observation policy."
       ],
       "change": [
-        "Keep Coarse presence, set Initial moisture 1 and enable Moisture guard. Reset and Prepare experiment. Compare Allowed actions with the earlier guard-off case: Dry is now unavailable. The mask supplies some extra information about the hidden level and prevents additional drying.",
-        "Select Full moisture in Observation mode and turn Moisture guard off. Reset and Prepare experiment, then compare the observations for Initial moisture 1 and 3 (reset/prepare after changing the initial level). Do not confuse better information with changing the underlying model."
+        "Use coarse observation, Initial moisture1 and Moisture guard on. Reset/Prepare experiment; inspect Allowed actions. The guard supplies extra information by forbidding Dry.",
+        "Turn guard off and use Full moisture. Reset/Prepare for initial levels1 and3; can you now distinguish observations directly?"
       ],
       "exercise": "Consider a fictional computer queue whose display says Busy for both one and five requests. A batch action can finish up to four requests at a higher energy cost than processing one. Identify the aliased states and explain why one choice may suit one state better. Suggest an improved observation or a conservative rule, and describe a legitimate test before using a learned policy.",
       "feedback": "Queue sizes one and five share Busy; batching might waste resources for one item but be helpful with more queued work. Expose actual queue depth or a meaningful finer bucket, or use a validated permission/threshold rule when information is limited. Compare independent throughput, latency and resource costs under matched cases, including unseen workloads. If observations cannot support the decision, choosing not to deploy a learner is a valid result.",
