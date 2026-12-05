@@ -75,10 +75,10 @@ function workbench(id,preset,base) {
     <p>Choose a study activity and see simulated feedback from the local engine. This is an invented model, not a test of your own memory.</p></div>
     <fieldset class="config"><legend>Experiment setup</legend>
       <div class="field-grid">
-        <label>Seed <input id="seed" type="number" inputmode="numeric" min="0" max="4294967295" step="1" value="${initial.seed}"></label>
-        <label>Decisions <input id="horizon" type="number" inputmode="numeric" min="1" max="100" step="1" value="${initial.horizon}"></label>
-        <label>Mode <select id="mode">${option('manual','Manual — choose each action')}${option('fixed','Fixed — always Recall')}${option('random','Random')}${option('learner','Learner')}${option('code','Code — expression')}</select></label>
-        <label id="action-field">Action <select id="action">${option('0','Recall')}${option('1','Reread')}</select></label>
+        <div class="field"><label for="seed">Seed</label><input id="seed" type="number" inputmode="numeric" min="0" max="4294967295" step="1" value="${initial.seed}"></div>
+        <div class="field"><label for="horizon">Decisions</label><input id="horizon" type="number" inputmode="numeric" min="1" max="100" step="1" value="${initial.horizon}"></div>
+        <div class="field"><label for="mode">Mode</label><select id="mode">${option('manual','Manual — choose each action')}${option('fixed','Fixed — always Recall')}${option('random','Random')}${option('learner','Learner')}${option('code','Code — expression')}</select></div>
+        <div class="field" id="action-field"><label for="action">Action</label><select id="action">${option('0','Recall')}${option('1','Reread')}</select></div>
       </div>
       <p class="hint" id="mode-help"></p>
       <div id="code-field" hidden>
@@ -112,7 +112,7 @@ function workbench(id,preset,base) {
       <p>Experiment setup is kept on this device, if storage is available. Results are never regenerated on reload. No personal study records are collected by this simulator.</p>
       <p id="storage-status" class="hint"></p>
       <div class="actions"><button id="restore">Restore preset</button><button id="export" disabled>Export run</button></div>
-      <p><a href="${base}source/study.c" download>Download model source (C)</a> · <a href="${base}source/study.h" download>Model declarations</a> · <a href="${base}source/README.md" download>Build and model instructions</a>.</p>
+      <p><a href="${base}source/">Inspect and download the complete model and native replay source</a>.</p>
       <p>Export includes source, seed, actual trace and stop reason. Import previews a saved configuration in a separate tab-only draft. It does not run the code.</p>
       <label for="import-run">Import run</label><input type="file" id="import-run" accept=".json,application/json">
       <p id="import-preview" role="status"></p><button id="import-use" disabled>Use imported configuration</button>
@@ -150,7 +150,9 @@ await page('using-the-workbench',chrome('Using the workbench','../',`<div class=
 for(const name of ['styles.css','workbench.mjs','worker.mjs','favicon.svg']) await copyFile(path.join(root,'web',name),path.join(out,'assets',name));
 await copyFile(path.join(root,'engine/engine.wasm'),path.join(out,'assets/engine.wasm'));
 await mkdir(path.join(out,'source'),{recursive:true});
-for (const name of ['study.c','study.h','README.md','build.mjs','package.json','package-lock.json']) await copyFile(path.join(root,'engine',name),path.join(out,'source',name));
+const sourceFiles=['study.c','study.h','native.c','README.md','build.mjs','test.mjs','package.json','package-lock.json'];
+for (const name of sourceFiles) await copyFile(path.join(root,'engine',name),path.join(out,'source',name));
+await page('source',chrome('Model source','../',`<div class="reading"><h1>Model and replay source</h1><p>The editable expression is the complete policy decision program. For independent native replay, download all of the engine files below into a directory named <code>engine</code> and follow the instructions in README.md. Run exports record the learner expression, seed, decision limit, action choices, and actual feedback. These inputs and the supplied source reproduce the study model independently of the website.</p><ul>${sourceFiles.map(name=>`<li><a href="./${name}" download>${name}</a></li>`).join('')}<li><a href="../assets/worker.mjs" download>Browser worker source</a></li><li><a href="../assets/engine.wasm" download>Compiled WebAssembly</a></li></ul></div>`));
 await writeFile(path.join(out,'course.json'),JSON.stringify({schemaVersion:1,chapters},null,2)+'\n');
 await writeFile(path.join(out,'.nojekyll'),'');
 console.log(`Built ${lessons.length} lessons, playground and reference. WASM: ${(await stat(path.join(out,'assets','engine.wasm'))).size} bytes.`);

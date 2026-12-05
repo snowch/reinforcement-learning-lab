@@ -18,12 +18,13 @@ const MAX_IMPORT = 256 * 1024;
 let worker = null, timeout = null, timer = null, serial = 0;
 let waiting = false, ready = false, phase = 'idle', intent = null;
 let trace = [], resultConfig = null, engineVersion = null, backend = null, stopReason = null, stale = false;
-let imported = null, importedDraft = false;
+let imported = null, importedDraft = false, importSerial = 0;
 
-function validConfig(c) {
+function validConfig(c, requireAscii = false) {
   return c && Number.isInteger(c.seed) && c.seed >= 0 && c.seed <= 4294967295 &&
     Number.isInteger(c.horizon) && c.horizon >= 1 && c.horizon <= 100 && MODE_SET.includes(c.mode) &&
-    typeof c.source === 'string' && c.source.length <= 256;
+    typeof c.source === 'string' && c.source.length <= 256 &&
+    (!requireAscii || !/[^\x09\x0a\x0d\x20-\x7e]/u.test(c.source));
 }
 function config() {
   return {seed:$('seed').value === '' ? NaN : Number($('seed').value), horizon:$('horizon').value === '' ? NaN : Number($('horizon').value), mode:$('mode').value, source:$('source').value};
@@ -251,18 +252,21 @@ $('export').addEventListener('click',()=>{
   download(`rl-lab-${labId}-seed-${resultConfig.seed}.json`,JSON.stringify(value,null,2)+'\n');
 });
 $('import-run').addEventListener('change',async()=>{
+  const requestId=++importSerial;
   const file=$('import-run').files[0]; imported=null; $('import-use').disabled=true;
   if (!file) { $('import-preview').textContent='No file chosen.'; return; }
   if (file.size>MAX_IMPORT) { $('import-preview').textContent='File is too large (maximum 256 KB).'; return; }
   try {
-    const value=JSON.parse(await file.text());
+    const text=await file.text();
+    if (requestId!==importSerial) return;
+    const value=JSON.parse(text);
     // Copy only recognized primitive configuration fields. Imported transitions
     // are never rendered as live evidence or executed. No arbitrary source eval.
-    if (value?.schemaVersion!==1 || value.kind!=='rl-lab-run' || value.engineVersion!=='study-v1' || value.backend!=='WebAssembly' || !validConfig(value.config)) throw Error('Not a compatible study-v1 experiment.');
+    if (value?.schemaVersion!==1 || value.kind!=='rl-lab-run' || value.engineVersion!=='study-v1' || value.backend!=='WebAssembly' || !validConfig(value.config,true)) throw Error('Not a compatible study-v1 experiment.');
     imported={seed:value.config.seed,horizon:value.config.horizon,mode:value.config.mode,source:value.config.source};
     $('import-preview').textContent=`Seed ${imported.seed} · ${imported.horizon} decisions · ${imported.mode} mode. Applying opens a tab-only draft; it will not run automatically.`;
     $('import-use').disabled=false;
-  } catch (e) { $('import-preview').textContent=`Import rejected: ${e.message}`; }
+  } catch (e) { if (requestId===importSerial) $('import-preview').textContent=`Import rejected: ${e.message}`; }
 });
 $('import-use').addEventListener('click',()=>{
   if (!imported) return;
@@ -279,5 +283,12 @@ $('return-draft').addEventListener('click',()=>{
   $('import-preview').textContent='Returned to the saved local draft.';
   status('Ready to start. Saved setup restored.','idle');
 });
-window.addEventListener('pagehide',killWorker);
+window.addEventListener('pagehide',()=>{
+  const wasActive=Boolean(worker);
+  killWorker();
+  if (wasActive) {
+    stopReason='navigation';
+    status('Cancelled by navigation — received decisions are retained. Run or Step starts a fresh experiment.','cancelled');
+  }
+});
 render();status('Ready to start.','idle');
