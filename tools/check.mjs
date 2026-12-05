@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
+import { posix } from 'node:path';
 const manifest = JSON.parse(await readFile('dist/asset-manifest.json','utf8'));
 const seen = new Set();
 let compressed = 0;
@@ -18,6 +19,19 @@ for (const file of manifest.files) {
     const html=bytes.toString('utf8');
     assert(/<html[^>]+lang=/.test(html), 'missing html lang '+file.path);
     assert(!/<(?:script|link)[^>]+(?:src|href)=["']https?:/i.test(html), 'external script/style '+file.path);
+  }
+}
+for (const path of seen) {
+  if (!path.endsWith('.html')) continue;
+  const html = await readFile('dist/'+path, 'utf8');
+  for (const [,target] of html.matchAll(/(?:href|src)="([^"#?]+)(?:[?#][^"]*)?"/g)) {
+    if (/^(?:https?:|mailto:|data:)/i.test(target)) continue;
+    const local = target.startsWith('/reinforcement-learning-lab/')
+      ? target.slice('/reinforcement-learning-lab/'.length)
+      : posix.normalize(posix.join(posix.dirname(path), target));
+    const destination = local.endsWith('/') || local === '.' || local === ''
+      ? posix.join(local, 'index.html') : local;
+    assert(seen.has(destination) || seen.has(posix.join(destination,'index.html')), `Broken local link in ${path}: ${target}`);
   }
 }
 assert(seen.has('index.html'));
