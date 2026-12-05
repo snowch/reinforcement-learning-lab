@@ -21,7 +21,7 @@ export function sequentialToolsBody(preset,playground){
     <p>Given the exact transition model and a discount less than one, compute expected values rather than sample a path. Harvest probability is taken from the setup above; starting energy does not restrict the value table.</p>
     <div class="field-grid">
       ${select('plan-algorithm','Planning algorithm',planModes,plan.algorithm)}
-      ${numeric('plan-gamma','Discount (gamma)',plan.gamma,0,.95,'any')}
+      ${numeric('plan-gamma','Planning discount (gamma)',plan.gamma,0,.95,'any')}
       <div id="plan-policy1-field" hidden>${select('plan-policy1','Initial policy at level 1',actions,plan.initialPolicy[0])}</div>
       <div id="plan-policy2-field" hidden>${select('plan-policy2','Initial policy at level 2',actions,plan.initialPolicy[1])}</div>
     </div>
@@ -42,7 +42,7 @@ export function sequentialToolsBody(preset,playground){
     <p>Sample actual transitions, with the same starting energy and harvest probability as the setup above. Prediction uses the fixed Harvest-at-1, Serve-at-2 policy. Control chooses from its own state/action estimates. The learner does not receive the exact model or oracle values.</p>
     <div class="field-grid">
       ${select('learn-algorithm','Learning algorithm',learnModes,learn.algorithm)}
-      ${numeric('learn-seed','Training seed',learn.seed,0,4294967295)}
+      ${numeric('learn-seed','Learning seed',learn.seed,0,4294967295)}
       ${numeric('learn-episodes','Episodes',learn.episodes,1,100)}
       ${numeric('learn-horizon','Decisions per episode',learn.horizon,1,100)}
       ${numeric('learn-gamma','Learning discount (gamma)',learn.gamma,0,.95,'any')}
@@ -77,13 +77,13 @@ export function sequentialToolsBody(preset,playground){
   ${has('control-evaluation')?`<details id="control-eval-panel" hidden><summary>Frozen control evaluation</summary>
     <p>Train a separate Monte Carlo control policy once, freeze its greedy action map, then evaluate using distinct generated holdout seeds without changing the Q table. Fixed baselines require no training. Training starts at the energy level and harvest probability set above; the discount applies to both training and evaluation.</p>
     <div class="field-grid">
-      ${select('control-eval-policy','Policy to evaluate',[['learned','Learned MC control'],['serve','Serve whenever possible'],['harvest-serve','Harvest at 1, Serve at 2']],'learned')}
-      ${numeric('control-train-seed','Training seed',9,0,4294967295)}
+      ${select('control-eval-policy','Control policy to evaluate',[['learned','Learned MC control'],['serve','Serve whenever possible'],['harvest-serve','Harvest at 1, Serve at 2']],'learned')}
+      ${numeric('control-train-seed','Control training seed',9,0,4294967295)}
       ${numeric('control-train-episodes','Training episodes',20,1,100)}
       ${numeric('control-train-horizon','Training decisions per episode',20,1,100)}
-      ${numeric('control-train-epsilon','Training epsilon',.2,0,1,'any')}
+      ${numeric('control-train-epsilon','Control training epsilon',.2,0,1,'any')}
       ${numeric('control-gamma','Control discount (gamma)',.5,0,.95,'any')}
-      ${numeric('control-eval-seed','Holdout base seed',71,0,4294967295)}
+      ${numeric('control-eval-seed','Control holdout base seed',71,0,4294967295)}
       ${numeric('control-eval-episodes','Holdout episodes',4,2,100)}
       ${numeric('control-eval-horizon','Holdout decisions per episode',20,1,100)}
       ${select('control-eval-start','Holdout starting energy',levels,1)}
