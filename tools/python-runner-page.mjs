@@ -17,18 +17,18 @@ export function validatePythonActivity(code,id){
       throw Error(`${id}: invalid Python ${key} (source must be nonempty UTF-8, at most 64 KiB)`);
   }
 }
-export function pythonRunnerBody(id,code,base){
+export function pythonRunnerBody(id,code,base,{compact=false}={}){
   validatePythonActivity(code,id);
   if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(id))throw Error('Invalid Python activity id');
   const h=escapeHTML,profile=code.profile??'numpy';
   // The extra newline after the opening textarea tag is intentionally consumed by HTML parsing.
   return `<link rel="stylesheet" href="${h(base)}assets/python-runner.css">
 <script type="module" src="${h(base)}assets/python-runner.mjs"></script>
-<section class="python-runner" id="python-experiment" data-python-activity="${h(id)}" data-python-profile="${h(profile)}" aria-labelledby="python-heading">
+<section class="python-runner${compact?' python-runner-compact':''}" id="python-experiment" data-python-activity="${h(id)}" data-python-profile="${h(profile)}" aria-labelledby="python-heading">
   <h2 id="python-heading">Try the Python code</h2>
-  <p>Edit the code, then run it to see what it actually does. The first run loads ${h(profiles[profile])} on this device (about ${approximateProfileMiB[profile]} MiB of local runtime files, less if cached). No code is run automatically.</p>
+  ${compact?`<p class="python-note">Run Starter unchanged, then edit a line and run again. First Run loads ${h(profiles[profile])} locally (about ${approximateProfileMiB[profile]} MiB, less if cached). Nothing runs automatically.</p><p class="python-note">Run only code you trust. The isolated worker is not a security guarantee. Do not enter sensitive data.</p>`:`<p>Edit the code, then run it to see what it actually does. The first run loads ${h(profiles[profile])} on this device (about ${approximateProfileMiB[profile]} MiB of local runtime files, less if cached). No code is run automatically.</p>
   <p class="python-note">Leave the supplied setup and environment code as it is unless the lesson asks you to change it. Focus on the few lines named in the instructions.</p>
-  <p class="python-note">Use only course code or code you trust. Python runs in a separate browser worker with an isolated origin. This is not a guarantee of safety for untrusted code. Do not enter personal or sensitive data.</p>
+  <p class="python-note">Use only course code or code you trust. Python runs in a separate browser worker with an isolated origin. This is not a guarantee of safety for untrusted code. Do not enter personal or sensitive data.</p>`}
   <div class="python-draft-controls">
     <div><label for="python-draft">Source draft</label><select id="python-draft" disabled>
       <option value="starter">Starter</option><option value="exercise">Own exercise</option><option value="reference" hidden disabled>Reference</option>
@@ -37,7 +37,7 @@ export function pythonRunnerBody(id,code,base){
   </div>
   <p class="python-note" id="python-draft-status" role="status">Loading source editor…</p>
   <label for="python-source">Python source</label>
-  <textarea id="python-source" rows="14" maxlength="${SOURCE_LIMIT}" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-describedby="python-source-help" disabled>\n${h(code.starter)}</textarea>
+  <textarea id="python-source" rows="${compact?Math.min(16,Math.max(8,code.starter.split('\n').length)):14}" maxlength="${SOURCE_LIMIT}" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" aria-describedby="python-source-help" disabled>\n${h(code.starter)}</textarea>
   <p id="python-source-help" class="python-note">Starter and Own exercise are independent editable drafts. Reference is read-only.</p>
   <div class="python-actions" role="group" aria-label="Python execution controls"><button id="python-run" class="primary" type="button" disabled>Run code</button><button id="python-stop" type="button" disabled>Stop</button></div>
   <p id="python-status" class="status" role="status">Loading code runner…</p>

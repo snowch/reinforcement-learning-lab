@@ -26,3 +26,15 @@ test('rejects unknown package profile and invalid source limits at build time',(
   assert.doesNotThrow(()=>validatePythonActivity({...code,exercise:'é'.repeat(32768),profile:'rl'},'x'));
   assert.throws(()=>pythonRunnerBody('../invalid',code,'./'),/activity id/);
 });
+test('opening compact presentation retains actual editor, safety, independent draft and explicit execution controls',()=>{
+  const html=pythonRunnerBody('opening', {...code,profile:'gymnasium'},'../../',{compact:true});
+  assert.match(html,/class="python-runner python-runner-compact"/);
+  assert.match(html,/First Run loads Python, NumPy and Gymnasium locally/);
+  assert.match(html,/Nothing runs automatically/);
+  assert.match(html,/Do not enter sensitive data/);
+  assert.match(html,/<textarea id="python-source" rows="8"[^>]* disabled>/);
+  assert.match(html,/<button id="python-run"[^>]* disabled>Run code<\/button>/);
+  assert.match(html,/value="reference" hidden disabled/);
+  assert.ok(html.indexOf('id="python-source"')<html.indexOf('id="python-run"'));
+  assert.ok(html.indexOf('id="python-run"')<html.indexOf('id="python-output"'));
+});

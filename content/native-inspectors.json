@@ -2,6 +2,82 @@
   "schemaVersion": 1,
   "sourceCommit": "fb76ba38d1de7f04045aac7f193f9cf80a9a2ed7",
   "presets": {
+    "choose-observe-repeat": {
+      "seed": 1,
+      "horizon": 8,
+      "mode": "manual",
+      "source": "steps % 2"
+    },
+    "rules-predictions-learners": {
+      "seed": 1,
+      "horizon": 8,
+      "mode": "fixed",
+      "source": "steps % 2"
+    },
+    "one-delivery-step": {
+      "environment": "delivery-v1",
+      "seed": 1,
+      "horizon": 4,
+      "mode": "manual",
+      "source": "steps % 2",
+      "tools": []
+    },
+    "routes-and-policies": {
+      "environment": "delivery-v1",
+      "seed": 1,
+      "horizon": 4,
+      "mode": "manual",
+      "source": "steps % 2",
+      "tools": []
+    },
+    "save-energy-for-later": {
+      "environment": "battery-v1",
+      "seed": 1,
+      "horizon": 2,
+      "mode": "manual",
+      "source": "steps % 2",
+      "tools": []
+    },
+    "add-up-feedback": {
+      "environment": "delivery-v1",
+      "seed": 1,
+      "horizon": 4,
+      "mode": "manual",
+      "source": "steps % 2",
+      "tools": [
+        "returns"
+      ]
+    },
+    "give-later-rewards-weight": {
+      "environment": "delivery-v1",
+      "seed": 1,
+      "horizon": 4,
+      "mode": "fixed",
+      "source": "steps % 2",
+      "tools": [
+        "returns"
+      ]
+    },
+    "sample-uncertain-feedback": {
+      "environment": "study-v1",
+      "seed": 1,
+      "horizon": 4,
+      "mode": "fixed",
+      "source": "steps % 2",
+      "tools": [
+        "comparison"
+      ]
+    },
+    "compare-many-trips": {
+      "environment": "delivery-v1",
+      "seed": 1,
+      "horizon": 4,
+      "mode": "random",
+      "source": "steps % 2",
+      "tools": [
+        "comparison"
+      ]
+    },
     "unknown-study-payoffs": {
       "environment": "bandit-study-v1",
       "seed": 16,
