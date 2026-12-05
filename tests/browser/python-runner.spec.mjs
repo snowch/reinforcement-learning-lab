@@ -22,6 +22,11 @@ async function exec(p,source,{failed=false}={}){
  return field(p,'output').textContent();
 }
 async function tools(p){const summary=p.getByText('Source and run details',{exact:true});if(!await summary.evaluate(el=>el.parentElement.open))await summary.click();}
+async function runArchive(p){
+ await tools(p);const promise=p.waitForEvent('download');await button(p,'Download run').click();
+ const d=await promise;expect(d.suggestedFilename()).toMatch(/-run\.json$/);
+ return JSON.parse(await readFile(await d.path(),'utf8'));
+}
 const code=(factor=2)=>`import numpy as np
 def value(x):
     result = []
@@ -53,6 +58,12 @@ test('actual multiline Python and NumPy edit changes output; runtime and downloa
  const downloadPromise=page.waitForEvent('download');await button(page,'Download source').click();
  const file=await downloadPromise;expect(file.suggestedFilename()).toMatch(/\.py$/);
  expect(await readFile(await file.path(),'utf8')).toBe(code(3));
+ await field(page,'source').fill('print("not executed yet")\n');
+ await expect(field(page,'output-note')).toContainText(/Earlier output/);
+ const actual=await runArchive(page);
+ expect(actual).toMatchObject({schemaVersion:1,kind:'python-run',draft:'starter',source:code(3),stopReason:'complete',executionStarted:true,output:modified,outputLimitReached:false,error:null});
+ expect(actual.runtime.python).toMatch(/^3\./);expect(actual.runtime.pyodide).toBeTruthy();expect(actual.runtime.numpy).toBeTruthy();
+ expect(actual.elapsedMs).toBeGreaterThan(0);expect(actual.wasmBytes).toBeGreaterThan(0);
  expect(errors).toEqual([]);expect(wasm.some(r=>r.status===200&&r.mime?.includes('application/wasm'))).toBe(true);
  const origin=new URL(page.url()).origin;
  expect(requests.filter(url=>/^https?:/.test(url)&&new URL(url).origin!==origin)).toEqual([]);
@@ -74,7 +85,7 @@ test('own exercise, starter, reference and restore remain independent; reload ne
  expect(await exec(page,exercise)).toContain('OWN-EXERCISE-DRAFT-45');
  await page.reload();await expect(button(page,'Run code')).toBeEnabled();
  await expect(field(page,'source')).toHaveValue(exercise);await expect(field(page,'output')).toHaveText('');
- await expect(field(page,'status')).toContainText(/Ready/);await tools(page);
+ await expect(field(page,'status')).toContainText(/Ready/);await tools(page);await expect(button(page,'Download run')).toBeDisabled();
  page.once('dialog',d=>d.accept());await button(page,'Restore draft').click();
  await expect(field(page,'source')).toHaveValue(originalExercise);
  await field(page,'draft').selectOption('starter');await expect(field(page,'source')).toHaveValue(starter);
@@ -86,6 +97,8 @@ test('real Python error reports traceback, fresh interpreter avoids prior global
  const a=await exec(page,'hidden_value = 37\nprint(hidden_value)\n');expect(a).toContain('37');
  const b=await exec(page,'print("before error")\nprint(hidden_value)\n',{failed:true});
  expect(b).toContain('before error');expect(b).toMatch(/NameError|not defined/i);
+ const failed=await runArchive(page);expect(failed).toMatchObject({stopReason:'error',executionStarted:true,source:'print("before error")\nprint(hidden_value)\n',output:b});
+ expect(failed.error).toMatch(/NameError|not defined/i);
  const c=await exec(page,'def broken(:\n    pass\n',{failed:true});expect(c).toMatch(/SyntaxError|invalid syntax/i);
  const d=await exec(page,'print(sum(i*i for i in range(6)))\n');expect(d.trim()).toBe('55');
 });
@@ -105,6 +118,9 @@ test('Stop terminates a real nonterminating Python loop and a fresh worker recov
  await expect(frame).toHaveCount(0);await expect(field(page,'status')).toHaveText('Stopped.');
  await expect(field(page,'output')).toContainText('loop started');
  await expect(button(page,'Stop')).toBeDisabled();
+ const stopped=await runArchive(page);
+ expect(stopped).toMatchObject({stopReason:'stopped',executionStarted:true,source:'print("loop started", flush=True)\nwhile True:\n    pass\n'});
+ expect(stopped.output).toContain('loop started');
  const fresh=await exec(page,'print("fresh", 6 * 7)\n');expect(fresh.trim()).toBe('fresh 42');
 });
 
@@ -113,7 +129,20 @@ test('large actual stdout is bounded; narrow source and output do not force page
  const output=await exec(page,'print("X" * 35000)\n');
  expect(output).toContain('XXXX');expect(output).toMatch(/omit|truncat|limit/i);
  expect(Buffer.byteLength(output,'utf8')).toBeLessThanOrEqual(30200);
+ const a=await runArchive(page);expect(a).toMatchObject({stopReason:'complete',executionStarted:true,output,outputLimitReached:true});
  const width=await page.evaluate(()=>({viewport:document.documentElement.clientWidth,page:document.documentElement.scrollWidth}));
  expect(width.page).toBeLessThanOrEqual(width.viewport);
  await testInfo.attach('actual-python-output.png',{body:await page.screenshot({fullPage:true,caret:'initial'}),contentType:'image/png'});
+});
+
+
+test('Stop during startup exports a truthful nonexecuted attempt and removes the isolated frame',async({page})=>{
+ test.setTimeout(180_000);await open(page);
+ const source='print("startup probe")\n';
+ await field(page,'source').fill(source);
+ await button(page,'Run code').click();await button(page,'Stop').click();
+ await expect(field(page,'status')).toHaveText('Stopped.');
+ await expect(page.locator('iframe[title="Isolated Python runner"]')).toHaveCount(0);
+ const attempted=await runArchive(page);
+ expect(attempted).toMatchObject({schemaVersion:1,kind:'python-run',stopReason:'stopped',executionStarted:false,source,output:'',runtime:null});
 });
