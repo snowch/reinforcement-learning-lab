@@ -1,0 +1,37 @@
+P, GAMMA = 0.5, 0.5
+TOLERANCE, MAX_SWEEPS = 1e-8, 1000
+
+
+def sweep(old_values, p, gamma):
+    q = candidates(old_values, p, gamma)
+    # Use ONLY the old table for every next-state backup.
+    best = SWEEP_EXPRESSION
+    return np.r_[0., best]
+
+# RUN_EXPERIMENT
+settings(P, GAMMA, 1)
+assert 1 <= MAX_SWEEPS <= 1000 and 0 < TOLERANCE <= 1e-8
+fixture = sweep(np.zeros(3), .5, .5)
+print("Hand first sweep", fixture.tolist())
+assert np.allclose(fixture, [0, 2, 2]), "Choose the largest legal backup."
+
+values = np.zeros(3)
+for iteration in range(1, MAX_SWEEPS + 1):
+    old = values
+    values = sweep(old, P, GAMMA)
+    residual = float(np.max(np.abs(values - old)))
+    if iteration <= 3 or residual <= TOLERANCE or iteration == MAX_SWEEPS:
+        print(f"Sweep {iteration}: old={np.round(old, 6).tolist()}, new={np.round(values, 6).tolist()}, change={residual:.10g}")
+    if residual <= TOLERANCE:
+        break
+print("Converged:", residual <= TOLERANCE, "sweeps", iteration)
+q = candidates(values, P, GAMMA)
+policy = np.argmax(q, axis=1)
+print("Candidate greedy policy", policy_name(policy))
+print("Values (planning, not sampled):", np.round(values, 6).tolist())
+if P == 1:
+    rows = list(experience(1, P, 2, 4, fixed_harvest_serve))
+    rewards = [row[2] for row in rows]
+    print("Actual four-decision prefix of Harvest/Serve", rewards,
+          "discounted return", sum(GAMMA ** t * r for t, r in enumerate(rewards)),
+          "terminal", rows[-1][4], "cutoff", rows[-1][5])

@@ -13,47 +13,35 @@
       "intro": [
         "In planning we supplied the probabilities of all possible transitions. Now hide that model from the learning calculation. It receives only the states, chosen actions, rewards and stopping flags of actual simulated experience. Prediction means estimate the value of a given policy; control means learn how to choose. Start with prediction of the fixed Harvest-at-1, Serve-at-2 rule.",
         "Monte Carlo (MC) prediction waits for a naturally completed episode. It computes a return-to-go at each decision: the discounted sum from that decision's reward onward. If a state appears more than once, First-visit MC uses its earliest appearance in that episode; Every-visit MC uses each appearance. Both average the selected returns, not the immediate rewards alone.",
-        "Use p=0.5, gamma=0.5 and a sufficiently long external decision limit. If a trial is truncated before depletion, the unknown remainder of its natural return is missing. This implementation excludes the incomplete episode from MC updates and reports that exclusion. It is not an observed zero return. Discarding episodes can bias the sample, especially if many are cut short."
+        "Use p=0.5, gamma=0.5 and a sufficiently long external decision limit. If a trial is truncated before depletion, the unknown remainder of its natural return is missing. This implementation excludes the incomplete episode from MC updates and reports that exclusion. It is not an observed zero return. Discarding episodes can bias the sample, especially if many are cut short.",
+        "The model is simulated by the supplied experience generator; selected_returns sees only an observed episode. This Python experiment uses NumPy seeds BASE_SEED plus episode index, rather than the optional C/WASM inspector’s generator. Both methods replay identical seeded experience for a fixed policy."
       ],
       "workedExample": [
         "Illustrative naturally complete trajectory: level 2 Serve earns 2 and reaches 1; level 1 Harvest fails, earns 0 and reaches 0. The return-to-go from the first decision is 2+0.5×0=2; from the last decision it is 0. Both MC methods use one return per visited state because no state repeats."
       ],
-      "prediction": "Prepare one first-visit MC episode with base seed 9. If level 1 is visited twice before natural depletion, will First-visit and Every-visit count the same number of returns for that state? When can MC know the complete return-to-go?",
+      "prediction": "Predict one first-visit MC episode with NumPy base seed 2. If level 1 is visited twice before natural depletion, will First-visit and Every-visit count the same number of returns for that state? When can MC know the complete return-to-go?",
       "instructions": [
-        "Set main Starting energy 1 and Harvest probability 0.5. Open Learning from experience (use these learning controls, not the ordinary Run/Step buttons). Select Learning algorithm Monte Carlo first visit, Learning seed 9, Episodes 1, Decisions per episode 100 and Learning discount (gamma) 0.5. Select Reset learning, then Prepare learning.",
-        "Select Learning step to advance one transition. Inspect Episode trajectory and Learning updates. Before natural completion, check that MC has not yet incorporated complete episode returns. Step until the episode reaches depletion. Read the completed return-to-go values and visit eligibility.",
-        "The first episode revisits level 1. Compare the updated counts and estimates in Values and policy. Switch Learning algorithm to Monte Carlo every visit, keep settings, Reset learning, Prepare learning and Run learning. Compare the same actual rewards and the new counts and means."
+        "Select Starter. Inspect selected_returns and the supplied return_to_go function, which works backwards through observed rewards. BASE_SEED=2, EPISODES=1, LIMIT=100 and gamma 0.5 are prepared. Run code.",
+        "Check the hand return-to-go fixture. Read the actual first-visit episode: Harvest succeeds, Serve, Harvest fails. Predict which returns enter the two level estimates before reading updates.",
+        "Read the Every visit replay of the same seed and compare actual counts and values. It uses the repeated level-1 return as well. Counts are supporting visits, not independent episodes."
       ],
       "interpretation": [
-        "For base seed 9 the first episode is Harvest succeeds (0), Serve (2), Harvest fails (0), ending naturally. Its return-to-go values are [1,2,0] at gamma 0.5. Level 1 appears on the first and third decisions. First-visit uses only return 1 for level 1; Every-visit uses both 1 and 0, giving mean 0.5. Both use return 2 at level 2.",
+        "For NumPy base seed 2 the first episode is Harvest succeeds (0), Serve (2), Harvest fails (0), ending naturally. Its return-to-go values are [1,2,0] at gamma 0.5. Level 1 appears on the first and third decisions. First-visit uses only return 1 for level 1; Every-visit uses both 1 and 0, giving mean 0.5. Both use return 2 at level 2.",
         "Returns from repeated visits in one episode are related, not independent observations. The learning table is an estimate based on sampled experience, not the supplied model's exact values. An unseen estimate may start internally at zero, but a count of zero means no observed return has supported it."
       ],
       "change": [
-        "Keep Learning seed 9 and Episodes 1, choose Monte Carlo first visit and set Decisions per episode to 1. Reset learning, Prepare learning and Run learning. Inspect the Truncated flag and number of excluded incomplete episodes; no eligible return is added.",
-        "Restore Decisions per episode to 100 and repeat a complete episode. Compare count updates and recall that an excluded trajectory was missing future rewards, not a zero sample."
+        "Set LIMIT to 2, retaining BASE_SEED=2 and EPISODES=1, then Run code. Both methods execute the same prefix ending at nonterminal level 1; no MC update is added because the unknown tail is missing.",
+        "Restore LIMIT=100 and Run code. Compare counts. Try P=1 and LIMIT=4 separately: the fixed policy could continue forever, so all observed episodes end at the artificial cutoff and neither method can estimate a complete natural return from them."
       ],
-      "exercise": "Consider the illustrative naturally complete trajectory with rewards [0,2,0,2,0] and states before actions [1,2,1,2,1] (two successful Harvest/Serve cycles then a failed Harvest). With gamma 0.5, compute return-to-go from the last decision backwards. Which returns does first-visit use for levels 1 and 2, and which does every-visit use?",
-      "feedback": "From the end, the returns are [1.25,2.5,1,2,0]. First-visit uses 1.25 for level 1 and 2.5 for level 2 because those are their earliest appearances. Every-visit uses level-1 returns [1.25,1,0] and level-2 returns [2.5,2]. Each estimate averages its eligible samples; a truncated prefix would not reveal these complete returns.",
+      "exercise": "Select Own exercise and Run code. Its skip variable is False, so a first-visit calculation incorrectly includes later visits. Repair skip to test whether this is first_visit and state is already in seen. Run code again. On paper, compute returns for rewards [0,2,0,2,0], before-action levels [1,2,1,2,1] with gamma 0.5; identify both methods’ eligible returns.",
+      "feedback": "From the end, the returns are [1.25,2.5,1,2,0]. First-visit uses 1.25 for level 1 and 2.5 for level 2 because those are their earliest appearances. Every-visit uses level-1 returns [1.25,1,0] and level-2 returns [2.5,2]. Each estimate averages its eligible samples; a truncated prefix would not reveal these complete returns. The repaired skip expression is first_visit and state in seen.",
       "takeaway": "MC learns values from complete recorded experience. Next, use state/action return estimates to change a policy, then evaluate that policy separately.",
-      "preset": {
-        "environment": "energy-mdp-v1",
-        "seed": 9,
-        "horizon": 8,
-        "mode": "harvest-serve",
-        "startLevel": 1,
-        "tools": [
-          "learning"
-        ],
-        "harvestProbability": 0.5,
-        "learning": {
-          "algorithm": "mc-first",
-          "seed": 9,
-          "episodes": 1,
-          "horizon": 100,
-          "gamma": 0.5,
-          "alpha": 0.5,
-          "epsilon": 0.2
-        }
+      "activity": "python",
+      "python": {
+        "profile": "numpy",
+        "starter": "examples/chapter-06/returns-from-experience/starter.py",
+        "exercise": "examples/chapter-06/returns-from-experience/exercise.py",
+        "reference": "examples/chapter-06/returns-from-experience/reference.py"
       }
     },
     {
@@ -74,44 +62,29 @@
       ],
       "prediction": "Will a state/action pair that the behavior policy never chooses have an observed return estimate? If a frozen policy starts serving from level 1 and immediately terminates, what can an evaluation from only level 1 tell you about its action choice at level 2?",
       "instructions": [
-        "Set main Starting energy 1 and Harvest probability 0.5. Open Learning from experience. Choose Learning algorithm Monte Carlo control, Learning seed 9, Episodes 40, Decisions per episode 100, Learning discount (gamma) 0.5 and Learning epsilon 0.2. Reset learning and Prepare learning.",
-        "Use Learning step until the first natural episode completes. Inspect Episode trajectory, Learning updates and Values and policy. Which chosen state/action pairs have new return observations, and which remain unseen?",
-        "Select Run learning to finish the remaining episodes. Inspect the fitted action-value table and extracted greedy policy, including any unvisited pairs.",
-        "Open Frozen control evaluation. Select Learned MC control in Control policy to evaluate. Set Control training seed 9, Training episodes 40, Training decisions per episode 100, Control training epsilon 0.2 and Control discount (gamma) 0.5. Set Control holdout base seed 73, Holdout episodes 4, Holdout decisions per episode 100 and Holdout starting energy 1. Main Starting energy remains 1 for training. Select Run control evaluation and inspect the actual training snapshot, policy map, holdout total rewards and discounted returns.",
-        "Evaluate Serve whenever possible and Harvest at 1, Serve at 2 using Control policy to evaluate and Run control evaluation with identical holdout settings; no training for these rules. Keep each raw result with Export control evaluation."
+        "Select Starter. Inspect mc_control_update, which receives sampled completed rows, Q and counts; the supplied training loop chooses exploratory actions and uses a separate random stream for the model. BASE_SEED=2, 40 episodes, epsilon 0.2, limit 100 and gamma 0.5 are prepared. Run code.",
+        "Check the hand state/action fixture. Read the actual first training episode and the selected state/action return updates. Both Q and counts change only after a natural episode end.",
+        "Read the final Q/count table and frozen greedy map (Serve/Serve in this declared run). Compare the raw actual holdout returns and stopping reasons for Learned, always-Serve and fixed Harvest/Serve, matched on seeds 1001–1008 from starting levels 1 and 2. Did learning have to beat the simpler Serve rule?",
+        "Inspect the assertion that training Q/counts are unchanged by holdout. If you later use the displayed evaluation to change training, reserve new holdout seeds before claiming a new assessment."
       ],
       "interpretation": [
-        "Only observed, eligible first visits to state/action pairs can update MC control's return estimates. After a natural terminal, the computed returns update the eligible cells. The unvisited pair's numerical initial estimate 0 is not an observed mean.",
-        "Frozen evaluation measures actual executed behavior under the declared start state and seeds. In the prescribed training run the fitted policy selects Serve from level 1, ending immediately just like the Serve baseline. Even a tie says nothing about the different action choice at level 2, which is not visited during those holdout runs. The training count reveals which level-2 pair remains unseen.",
-        "Because the training behavior explores and changes its estimates, its sampled rewards and the frozen greedy evaluation rewards answer different questions. In this known small model a simple policy can be preferable; do not require the learned policy to win."
+        "Only observed eligible first visits to state/action pairs update MC control's estimates. The actual first training episode can revisit levels and actions; its eligible return updates are printed. A pair with numerical Q=0 and count=0 is unseen, not an observed zero mean.",
+        "At the declared 40-episode setting, the learned map chooses Serve at both levels and has counts for all four nonterminal pairs. The learned and always-Serve policies yield the same held-out returns (2 from level 1, 3 from level 2); training visits and holdout behavior answer different questions.",
+        "Changing epsilon to zero separately exposes unvisited action cells: initial tied values favour Harvest, so the model-free learner need not discover Serve. This is a coverage illustration, not a guarantee that a particular exploration rate is always best."
       ],
       "change": [
-        "Keep the declared training settings and holdout seed list, change only Holdout starting energy to 2. Run control evaluation with Learned MC control, then the two fixed baselines, comparing frozen choices and raw discounted returns from level 2.",
-        "This sensitivity test checks a distinct initial condition. Did training provide evidence for the action now chosen at level 2? If you use these evaluation results to change training, set aside a fresh evaluation seed list before claiming a new comparison."
+        "Change EPSILON to 0, keeping training seed, budget, model and holdout list fixed for this sensitivity demonstration. Run code and inspect the Q/count table and frozen map; are unseen Serve cells supported by data?",
+        "Compare the learned map and fixed baselines from both starting levels. A policy evaluated only from level 1 may never visit level 2. These declared sensitivity runs are not an independent final assessment after choosing a preferred setting."
       ],
-      "exercise": "Independently take a naturally complete episode starting level 2: Serve reward 2→1, Serve reward 2→0, gamma 0.5. Trace first-visit state/action return updates. Given a learned policy with an unvisited level-2/Harvest pair initialized to zero, explain why a greedy frozen evaluation from level 1 alone cannot establish its behavior from level 2. Describe a fair held-out comparison including the fixed Serve rule.",
-      "feedback": "The return from (2,Serve) is 2+0.5×2=3 and from (1,Serve) is 2. Both pairs receive one return; no Harvest pair receives an observation. A frozen policy may never visit level 2 from level 1 if it Serves immediately. Set aside another initial level and separate seeds, keep horizon and model fixed for compared policies, report actual rewards and stopping reasons, and never update training estimates using the evaluation runs.",
+      "exercise": "Select Own exercise. Its key tracks only state, not action. Run code and inspect the hand fixture failure. Repair key to (state, action) and Run code again. Calculate the return for a separate naturally complete episode starting level 2: Serve reward 2→1, then Serve reward 2→0, gamma 0.5. Which cells update? Why can a greedy holdout from level 1 alone miss unsupported choices at level 2?",
+      "feedback": "The return from (2,Serve) is 2+0.5×2=3 and from (1,Serve) is 2. Both pairs receive one return; no Harvest pair receives an observation. A frozen policy may never visit level 2 from level 1 if it Serves immediately. Set aside another initial level and separate seeds, keep horizon and model fixed for compared policies, report actual rewards and stopping reasons, and never update training estimates using the evaluation runs. Key must be the tuple (state, action), so different actions at the same state are not mistaken for repeat visits.",
       "takeaway": "Control changes choices using experience; evaluation checks the frozen result. Next, learn a state value from a single transition rather than waiting for a complete episode.",
-      "preset": {
-        "environment": "energy-mdp-v1",
-        "seed": 9,
-        "horizon": 8,
-        "mode": "harvest-serve",
-        "startLevel": 1,
-        "tools": [
-          "learning",
-          "control-evaluation"
-        ],
-        "harvestProbability": 0.5,
-        "learning": {
-          "algorithm": "mc-control",
-          "seed": 9,
-          "episodes": 40,
-          "horizon": 100,
-          "gamma": 0.5,
-          "alpha": 0.5,
-          "epsilon": 0.2
-        }
+      "activity": "python",
+      "python": {
+        "profile": "numpy",
+        "starter": "examples/chapter-06/improve-from-sampled-episodes/starter.py",
+        "exercise": "examples/chapter-06/improve-from-sampled-episodes/exercise.py",
+        "reference": "examples/chapter-06/improve-from-sampled-episodes/reference.py"
       }
     },
     {
@@ -132,9 +105,9 @@
       ],
       "prediction": "If the first episode begins with all values zero, Harvest earns 0 and moves from level 1 to 2, what update can TD make immediately? After a later Serve reward updates the level-2 estimate, how could a subsequent Harvest from level 1 change its value even though its immediate reward is still 0?",
       "instructions": [
-        "Set main Starting energy 1 and Harvest probability 0.5. Open Learning from experience; choose Learning algorithm TD(0), Learning seed 9, Episodes 2, Decisions per episode 100, Learning discount (gamma) 0.5 and Learning rate (alpha) 0.5. Select Reset learning and Prepare learning.",
-        "Select Learning step for the first Harvest transition. Read Reward in Latest sampled transition; in Learning updates inspect the old value, next-state estimate, target, TD error and new value. Select Learning step for the Serve transition and inspect the level-2 update; then Learning step for the failed Harvest that naturally terminates the first episode.",
-        "Select Learning step for the first transition of episode two. Compare the next-state value with what was learned during the previous episode. Work out the new level-1 value using the actual target and alpha."
+        "Select Starter. Inspect update at the top: the target uses the next estimate unless terminated is true. The supplied experience generator yields one sampled transition, so the loop updates before requesting the next one. BASE_SEED=2, EPISODES=2, LIMIT=100, GAMMA=0.5 and ALPHA=0.5 are prepared.",
+        "Run code. Inspect the independent hand cutoff target and updated V. Then read the first actual sampled Harvest, Serve and failed Harvest updates: compare old, next, target, error and new estimates.",
+        "Inspect the first Harvest of episode two. Use the estimate learned at level 2 to calculate the new level-1 value yourself; compare the actual output."
       ],
       "interpretation": [
         "In the first episode Harvest succeeds with reward 0, then Serve gives 2 and returns to level 1, then Harvest fails and reaches 0. Starting from zero, the first target is 0. The Serve target is 2+0.5×0=2, and level 2's new value is 1; the final terminal Harvest target is 0.",
@@ -142,31 +115,18 @@
         "TD targets can be affected by inaccurate current estimates; MC targets include sampled future rewards and can vary between episodes. These are reasons the methods may behave differently, not a theorem that one has lower error in all cases."
       ],
       "change": [
-        "Change Learning rate (alpha) to 1, retain Learning seed 9 and all other settings, Reset learning, Prepare learning and repeat the first four Learning steps. Compare the reward sequence and value updates. The fixed prediction policy does not change its actions just because the update rate changed.",
-        "Restore alpha 0.5 and set Decisions per episode to 2. Reset learning, Prepare learning and step three transitions. Predict the target on the second episode's final Serve; then select Learning step. Inspect Truncated, the actual next value and target. The correct target includes 0.5×0.25, giving 2.125; the updated level-2 value is 1.5625, not the 1.5 that treating the cutoff as termination would give."
+        "Change ALPHA to 1 and Run code, retaining all other settings. Compare the same rewards but different updates. Restore ALPHA=0.5.",
+        "Change LIMIT to 2 and Run code. In episode two’s final Serve the next state is level 1 and the external cutoff is true. Its valid target is 2+0.5×0.25=2.125, new level-2 value 1.5625. A truncation is not depletion."
       ],
-      "exercise": "Trace a new TD update: old V(2)=1, Serve earns 2 and reaches level 1 whose current estimate is 0.4; gamma=0.5 and alpha=0.5. Compute target, error and new V(2). If this transition is externally truncated, does its target change? Compare a truly terminal Serve from level 1.",
-      "feedback": "The target is 2+0.5×0.4=2.2; error 2.2−1=1.2; new V(2)=1+0.5×1.2=1.6. An external cutoff reaching level 1 still uses its valid estimate. At true natural termination there is no future decision and the target is just the observed reward 2. Confusing these flags would change the learned values.",
+      "exercise": "Select Own exercise. Its next_value incorrectly treats truncated as terminated. Run code to see the failed cutoff fixture (new V=1.5). Repair next_value so only true termination zeroes the continuation, then Run code. Check the hand target 2.2, error 1.2, new V(2)=1.6. Contrast terminal Serve from level 1.",
+      "feedback": "The target is 2+0.5×0.4=2.2; error 2.2−1=1.2; new V(2)=1+0.5×1.2=1.6. An external cutoff reaching level 1 still uses its valid estimate. At true natural termination there is no future decision and the target is just the observed reward 2. Confusing these flags would change the learned values. The correct expression is 0.0 if terminated else values[next_state].",
       "takeaway": "TD learns one step at a time by combining a real reward with a bootstrapped estimate. Next, compare sampled prediction errors using a known teaching oracle and matched seeds.",
-      "preset": {
-        "environment": "energy-mdp-v1",
-        "seed": 9,
-        "horizon": 8,
-        "mode": "harvest-serve",
-        "startLevel": 1,
-        "tools": [
-          "learning"
-        ],
-        "harvestProbability": 0.5,
-        "learning": {
-          "algorithm": "td0",
-          "seed": 9,
-          "episodes": 2,
-          "horizon": 100,
-          "gamma": 0.5,
-          "alpha": 0.5,
-          "epsilon": 0.2
-        }
+      "activity": "python",
+      "python": {
+        "profile": "numpy",
+        "starter": "examples/chapter-06/update-before-episode-end/starter.py",
+        "exercise": "examples/chapter-06/update-before-episode-end/exercise.py",
+        "reference": "examples/chapter-06/update-before-episode-end/reference.py"
       }
     },
     {
@@ -180,50 +140,35 @@
       "intro": [
         "For this small model we can compute exact expected state values for the fixed Harvest-at-1, Serve-at-2 rule: at p=0.5 and gamma=0.5, V1=4/7≈0.571 and V2=16/7≈2.286. The learner's MC and TD updates do not receive these probabilities or exact values. The teaching oracle reports them only to help us investigate prediction accuracy.",
         "Compare estimated values with that fixed-policy target. Absolute error is the distance between an estimate and its exact value without a sign; mean absolute error (MAE) averages the two nonterminal states' absolute errors. If a state has no supporting visits, its internal initialized estimate 0 is still included in this error calculation. A count of zero labels why that estimate has no observed support.",
-        "To compare prediction methods, use the same fixed policy, model, gamma, start state, episode limits and base seeds. Here actual trajectories match because the policy is fixed and the prediction updates do not influence choices. Compare attempted, completed, truncated episodes, transitions and update counts: first/every-visit MC can have different eligible updates even on identical experience."
+        "To compare prediction methods, use the same fixed policy, model, gamma, initial level, episode limits and episode seeds. Python replays each method from the same base+i episode seeds. Different base groups have disjoint explicitly reported episode ranges; that avoids duplicate episodes between groups but does not establish statistical independence. Compare attempted, completed, truncated episodes, decisions and update counts."
       ],
       "workedExample": [
         "Illustrative estimates V1=0.5,V2=2.0 against exact values about 0.571,2.286 give absolute errors about 0.071 and 0.286; their MAE is about (0.071+0.286)÷2=0.179. A small average error can conceal which state was visited less or estimated less accurately."
       ],
       "prediction": "Predict whether First-visit and Every-visit must produce the same state-1 value if a state can recur within an episode. Will Every-visit always have a smaller MAE just because it uses more return samples?",
       "instructions": [
-        "Set main Starting energy 1 and Harvest probability 0.5. Open Learning from experience. Select Learning algorithm Monte Carlo first visit, Episodes 4, Decisions per episode 100 and Learning discount (gamma) 0.5. Select Reset learning and Prepare learning (no transition yet), and open Teaching oracle to inspect the exact fixed-policy target.",
-        "Open Compare prediction seeds and enter 9,16,42 in Seed list. Select Run prediction comparison for Monte Carlo first visit. Inspect the raw state estimates, update counts, episode/decision counts and MAE. Use Export prediction comparison to retain this batch.",
-        "Change Learning algorithm to Monte Carlo every visit, keep the same seed list, episode settings and model, and Run prediction comparison. Then select TD(0), set the now-visible Learning rate (alpha) to 0.5, and Run prediction comparison again. Use Export prediction comparison for each batch you wish to retain.",
-        "Open Completed prediction comparisons to compare labelled summaries and use View prediction comparison for raw rows. Compare the errors for base seeds 9 and 42 and the mean and observed range of errors across the three seed bases. Do methods always appear in the same error order? The lowest error from one run is not a complete comparison."
+        "Select Starter. Inspect the separate mean_absolute_error calculation; the fitted learning loops receive sampled trajectories, not the known-model oracle. SEEDS=[2,102,202], EPISODES=4, LIMIT=100, gamma 0.5 and TD alpha 0.5 are prepared. Run code.",
+        "Read the exact oracle and each method’s raw rows with estimates, counts, completed, cutoff, decisions and MAE. Confirm the matched decision counts for each base seed. Compare the observed ranges across all three groups.",
+        "Compare seed 2’s first-visit and every-visit errors. More supporting visits do not imply the lowest error. Preserve actual source and result JSON with Download run in Source and run details."
       ],
       "interpretation": [
-        "With four episodes and base seed 9, level 1 recurs in some episodes: First-visit estimate 0.75 uses four returns, Every-visit estimate 3/7 uses seven. At base seed 42, Every-visit MAE is about 0.329 compared with First-visit about 0.304 despite more eligible visits. Repeated visits within one episode are related, so counting more updates is not proof of better accuracy.",
+        "At four episodes and base seed 2, first-visit V1=0.5 uses four returns while every-visit V1=1/3 uses six. Their MAEs are roughly 0.179 and 0.262, respectively. Repeated visits within an episode are related; counting more updates is not proof of better accuracy. These are actual results for a particular small sample, not an overall ranking.",
         "TD uses estimates of future value and updates with a fixed learning rate here; MC averages complete sampled returns. Their finite-sample results vary with seed, episode budget, visit coverage and learning rate. A different result is a valuable observation rather than a failed experiment.",
         "The oracle is available because this is a known synthetic teaching model. Real prediction problems may not have exact values for comparison. If the model is actually known and small, planning may be more direct than learning values by sampling."
       ],
       "change": [
-        "Keep Seed list 9,16,42 and model/settings, increase Episodes from 4 to 40, and repeat Run prediction comparison for each of the three Learning algorithms as above (TD learning rate 0.5). Compare raw estimates, counts and error ranges with the small-budget results.",
-        "Try a smaller Decisions per episode limit separately if you want to see incomplete episodes. MC excludes those incomplete episodes because their future tails are unknown, which can bias observed samples; TD may update from their valid transitions. Do not silently compare different eligible data as if identical."
+        "Keep SEEDS=[2,102,202] and settings, increase EPISODES from 4 to 40, and Run code. Compare raw estimates, counts and error ranges with the small-budget result. Does the same ordering persist?",
+        "Set LIMIT=2 separately to investigate incomplete episodes. MC excludes incomplete episodes due to unknown tails; TD can update valid transitions. Do not silently compare different eligible data as if identical."
       ],
-      "exercise": "Choose another set of two to ten distinct base seeds before viewing results, and reproduce an equal-budget comparison by selecting each Learning algorithm in turn. Record per-state estimates, supporting counts, MAE, attempted/completed/truncated episodes and the model assumptions. Explain whether your evidence supports a claim that either method is more accurate for these settings, and identify what additional comparison would be needed before a stronger claim.",
+      "exercise": "Select Own exercise. Its EPISODES is 4; predict the effect of trying 40, then edit EPISODES=40 and Run code. Choose another distinct list of two to ten base seeds before viewing results, keeping the entire base+i ranges disjoint (the program checks overlap). Record comparable raw errors, visits, stopping counts and assumptions. Explain the limitations of any evidence favoring one method.",
       "feedback": "A good report compares equal episode budgets and fixed model/policy, preserves raw seed-dependent errors and counts, and notes unsupported initial estimates or discarded trajectories. More observations can improve estimates but need not make every sample closer. A stronger claim would require more seeds, budgets, parameter settings or other tasks, with conditions stated before interpreting the results. The teaching oracle does not imply known exact values for a real system.",
       "takeaway": "Experience-based value learning uses actual sampled transitions without the known model. Next, use one-step updates of action values to learn policies with SARSA and Q-learning.",
-      "preset": {
-        "environment": "energy-mdp-v1",
-        "seed": 9,
-        "horizon": 8,
-        "mode": "harvest-serve",
-        "startLevel": 1,
-        "tools": [
-          "learning",
-          "prediction-comparison"
-        ],
-        "harvestProbability": 0.5,
-        "learning": {
-          "algorithm": "mc-first",
-          "seed": 9,
-          "episodes": 4,
-          "horizon": 100,
-          "gamma": 0.5,
-          "alpha": 0.5,
-          "epsilon": 0.2
-        }
+      "activity": "python",
+      "python": {
+        "profile": "numpy",
+        "starter": "examples/chapter-06/exact-vs-sampled-values/starter.py",
+        "exercise": "examples/chapter-06/exact-vs-sampled-values/exercise.py",
+        "reference": "examples/chapter-06/exact-vs-sampled-values/reference.py"
       }
     }
   ]

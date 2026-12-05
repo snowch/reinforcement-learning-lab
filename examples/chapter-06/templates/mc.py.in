@@ -1,0 +1,45 @@
+P, GAMMA, BASE_SEED = .5, .5, 2
+EPISODES, LIMIT = 1, 100
+
+
+def selected_returns(rows, gamma, first_visit):
+    """Choose which observed returns enter the estimate."""
+    seen = set()
+    selected = []
+    for row, observed in zip(rows, return_to_go(rows, gamma)):
+        state = row[0]
+        skip = FIRST_VISIT_CONDITION
+        if skip:
+            continue
+        seen.add(state)
+        selected.append((state, observed))
+    return selected
+
+# RUN_EXPERIMENT
+fixture = [(1, HARVEST, 0, 2, False, False), (2, SERVE, 2, 1, False, False),
+           (1, HARVEST, 0, 0, True, False)]
+print("Hand return-to-go", return_to_go(fixture, .5).tolist())
+assert np.allclose(return_to_go(fixture, .5), [1, 2, 0])
+assert selected_returns(fixture, .5, True) == [(1, 1), (2, 2)], "First visit uses earliest appearance only."
+
+settings(P, GAMMA, LIMIT)
+assert 1 <= EPISODES <= 20
+for first in (True, False):
+    values, counts = np.zeros(3), np.zeros(3, dtype=int)
+    name = "First visit" if first else "Every visit"
+    skipped = 0
+    for episode in range(EPISODES):
+        rows = list(experience(1, P, BASE_SEED + episode, LIMIT, fixed_harvest_serve))
+        print(name, "actual episode", episode + 1, "seed", BASE_SEED + episode)
+        display_trace(rows)
+        if not rows[-1][4]:
+            skipped += 1
+            print("Incomplete episode: no MC updates, unknown tail.")
+            continue
+        print("Return-to-go", np.round(return_to_go(rows, GAMMA), 6).tolist())
+        for state, observed in selected_returns(rows, GAMMA, first):
+            old = values[state]
+            counts[state] += 1
+            values[state] += (observed - old) / counts[state]
+            print(f"  update level {state}, return={observed:.6g}, old={old:.6g}, new={values[state]:.6g}")
+    print(name, "values", np.round(values, 6).tolist(), "counts", counts.tolist(), "incomplete excluded", skipped)

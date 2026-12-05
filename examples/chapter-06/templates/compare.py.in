@@ -1,0 +1,29 @@
+P, GAMMA, ALPHA = .5, .5, .5
+SEEDS = [2, 102, 202]
+EPISODES = EPISODE_VALUE
+LIMIT = 100
+
+
+def mean_absolute_error(values, exact):
+    return np.mean(np.abs(values[1:] - exact[1:]))
+
+# RUN_EXPERIMENT
+settings(P, GAMMA, LIMIT)
+assert 1 <= EPISODES <= 100 and 2 <= len(SEEDS) <= 10 and len(SEEDS) == len(set(SEEDS))
+assert 0 <= ALPHA <= 1
+episode_seeds = [base + episode for base in SEEDS for episode in range(EPISODES)]
+assert len(episode_seeds) == len(set(episode_seeds)), "Choose base seeds with disjoint episode ranges."
+# Oracle is calculated separately from the learner's sampled fits.
+exact = evaluate_policy([HARVEST, SERVE], P, GAMMA)
+print("Known-model fixed-policy oracle", np.round(exact, 6).tolist())
+print("MAE includes internal initialized zeros for unseen states; counts identify them.")
+print("Base seeds", SEEDS, "attempts each", EPISODES, "limit", LIMIT, "start 1",
+       "disjoint episode ranges", [(base, base + EPISODES - 1) for base in SEEDS])
+for method in ("first", "every", "td"):
+    errors = []
+    for seed in SEEDS:
+        values, counts, complete, cutoff, decisions = fit_prediction(method, 1, P, seed, EPISODES, LIMIT, GAMMA, ALPHA)
+        mae = mean_absolute_error(values, exact)
+        errors.append(mae)
+        print(f"{method} seed={seed} V={np.round(values, 6).tolist()} counts={counts.tolist()} completed={complete} cutoff={cutoff} decisions={decisions} MAE={mae:.6f}")
+    print(f"{method} mean/min/max MAE", np.round([np.mean(errors), min(errors), max(errors)], 6).tolist())
