@@ -549,6 +549,12 @@ test('imported energy trajectory setup and nested sequential tools stay tab-only
  await page.goto('playground/');
  await expect(button(page,'Reset')).toBeEnabled();
  await panel(page,'environment').selectOption('energy-mdp-v1');
+ // The retrospective calculator, planner, learning algorithm and control
+ // evaluator have distinct independent discounts, each discoverable by name.
+ for(const [name,id] of [['Discount (gamma)','gamma'],['Planning discount (gamma)','plan-gamma'],['Learning discount (gamma)','learn-gamma'],['Control discount (gamma)','control-gamma']]) {
+  const input=page.getByLabel(name,{exact:true});
+  await expect(input).toHaveCount(1);await expect(input).toHaveAttribute('id',id);
+ }
  await mainSettings(page,{seed:9,policy:'fixed',start:1});
  await button(page,'Run').click();
  await expect(panel(page,'run-status')).toContainText(/Complete/);
