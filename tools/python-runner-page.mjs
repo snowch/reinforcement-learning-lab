@@ -26,7 +26,7 @@ export function pythonRunnerBody(id,code,base){
 <section class="python-runner" id="python-experiment" data-python-activity="${h(id)}" data-python-profile="${h(profile)}" aria-labelledby="python-heading">
   <h2 id="python-heading">Try the Python code</h2>
   <p>Edit the code, then run it to see what it actually does. The first run loads ${h(profiles[profile])} on this device. No code is run automatically.</p>
-  <p class="python-note">Use only course code or code you trust. Python runs in a same-origin browser worker, not a security sandbox for untrusted code. Do not enter personal or sensitive data.</p>
+  <p class="python-note">Use only course code or code you trust. Python runs in a separate browser worker with an isolated origin. This is not a guarantee of safety for untrusted code. Do not enter personal or sensitive data.</p>
   <div class="python-draft-controls">
     <div><label for="python-draft">Source draft</label><select id="python-draft" disabled>
       <option value="starter">Starter</option><option value="exercise">Own exercise</option><option value="reference" hidden disabled>Reference</option>

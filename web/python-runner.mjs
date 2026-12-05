@@ -1,5 +1,6 @@
 // Original local code-first runner. A disposable worker per explicit run ensures Stop
 // also works during startup or synchronous Python loops. No learner text in URLs.
+import {createPythonWorker} from './python-worker-adapter.mjs';
 const root=document.querySelector('[data-python-activity]');
 if(root)mount(root);
 
@@ -125,7 +126,7 @@ function mount(root){
     put('runtime','This run has not completed.');put('status','Starting local Python runtime…');active={runId};
     sync();
     try{
-      const instance=new Worker(new URL('./python-worker.mjs',import.meta.url),{type:'module'});worker=instance;
+      const instance=createPythonWorker();worker=instance;
       instance.onerror=event=>{
         if(worker!==instance||active?.runId!==runId)return;
         event.preventDefault();append((event.message||'Python worker could not start')+'\n');
