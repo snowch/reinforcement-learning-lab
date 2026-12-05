@@ -1,6 +1,6 @@
 {
   "title": "Decision-making reference",
-  "intro": "Return here when you meet a term in the experiments. Examples refer to synthetic study, delivery and energy models, not measurements of real people, devices or journeys.",
+  "intro": "Return here when you meet a term in the experiments. Examples refer to synthetic study, delivery, energy and device-choice models, not measurements of real people, devices or journeys.",
   "terms": [
     {
       "term": "Observation",
@@ -125,6 +125,58 @@
     {
       "term": "Held-out test cases",
       "definition": "Scenarios or trials set aside before choosing or changing the policy, used to evaluate behaviour on cases not already used to design or train it."
+    },
+    {
+      "term": "Bandit",
+      "definition": "A decision problem with several actions (arms), in which one action is chosen and only its feedback observed. In a stationary bandit the action does not alter subsequent reward distributions or available choices."
+    },
+    {
+      "term": "Arm",
+      "definition": "One available action in a bandit, such as Recall from cue or Explain example in the study-choice model."
+    },
+    {
+      "term": "Stationary",
+      "definition": "The relevant model distributions stay fixed over time; in the stationary synthetic bandit each arm's success probability remains the same."
+    },
+    {
+      "term": "Drift / non-stationarity",
+      "definition": "The underlying distribution of outcomes changes with time or circumstances, so past observations may no longer describe current opportunities."
+    },
+    {
+      "term": "Sample-average estimate",
+      "definition": "The sum of previously observed rewards for an action divided by its number of observations; no observations means the observed mean is unknown."
+    },
+    {
+      "term": "Exploitation",
+      "definition": "Selecting an action using its current estimated desirability, for example taking the largest estimated reward."
+    },
+    {
+      "term": "Exploration",
+      "definition": "Making choices to obtain information about alternatives. In epsilon-greedy, a uniformly random exploration branch may still choose the current greedy action."
+    },
+    {
+      "term": "Greedy",
+      "definition": "Selecting an action with the largest current selection estimate. Its choices depend on initial estimates and the rule for resolving ties."
+    },
+    {
+      "term": "Epsilon-greedy",
+      "definition": "A policy which uses uniform random selection with probability ε, and greedy selection otherwise. At ε = 0 it is greedy; at ε = 1 it uses the uniform random branch."
+    },
+    {
+      "term": "Optimistic initial estimate",
+      "definition": "A deliberately high selection estimate for an unobserved arm, which can encourage its first visit. It is not a measured sample mean."
+    },
+    {
+      "term": "Upper Confidence Bound (UCB)",
+      "definition": "A bandit selection rule that adds an exploration bonus to observed means. The lab first visits unseen arms, then uses mean + √(2 ln(t)/n) where t is completed decisions and n is that arm's visits; the bonus is not an observed reward."
+    },
+    {
+      "term": "Teaching oracle",
+      "definition": "Information intentionally available for inspection by the learner about the known synthetic model, while a learning policy does not receive it (e.g. true reward probabilities). Real unknown environments need not have such an oracle."
+    },
+    {
+      "term": "Expected regret",
+      "definition": "In the synthetic bandit with known model probabilities, the sum across actual choices of the best available expected reward minus the chosen action's expected reward. Also called pseudo-regret; not an observed counterfactual reward."
     }
   ]
 }

@@ -1,0 +1,184 @@
+{
+  "chapter": 3,
+  "title": "Multi-armed bandits",
+  "lessons": [
+    {
+      "id": "unknown-study-payoffs",
+      "title": "Learn from chosen feedback",
+      "summary": "Update a separate estimate for each study activity, using only the feedback you actually observe.",
+      "prerequisites": [
+        "compare-many-trips"
+      ],
+      "objective": "Calculate an incremental sample-mean update, identify which observation supports it and distinguish measured reward from expected regret.",
+      "intro": [
+        "A person studying a topic can choose Recall from cue (try answering from memory) or Explain example (explain one worked example). Our new synthetic model gives these activities different success chances from the study model in Chapter 0. Recall has probability 0.25 of simulated success; Explain has probability 0.75. A successful check earns reward 1; otherwise reward 0. These are model assumptions, not estimates from people.",
+        "This is a multi-armed bandit: a problem with several possible actions, often called arms, and feedback for only the chosen action. Even though the agent chooses repeatedly, its action does not change the next opportunity's success chances or available actions. Here those chances are stationary, meaning they stay fixed. The agent does not know their values.",
+        "Keep a count and sample mean for each arm. If the observed mean after n visits is m and the new reward is r, the new mean is m + (r − m) ÷ (n + 1). The difference r − m is how far the new observation is from the old mean. Divide it by the new count to give it the right weight. With no observations the mean is unknown; the first observed reward becomes the mean.",
+        "The teaching oracle shows the success probabilities that were supplied to the synthetic environment, but not to the learning policy. It can calculate expected regret: the best available expected reward minus that of the chosen action, summed over choices. This is a model calculation, not an observed reward from an alternative action."
+      ],
+      "workedExample": [
+        "Imagine two previous rewards 0 and 1, giving a mean of 0.5. If a third reward is 0, the new mean is 0.5 + (0 − 0.5) ÷ 3 = about 0.333. This is the same as (0 + 1 + 0) ÷ 3; only the estimate for the chosen arm changes."
+      ],
+      "prediction": "Suppose an arm has two observations and a mean of 0.5. What would its next mean be if its new reward were 1? What would happen to the other arm's mean?",
+      "instructions": [
+        "Set Seed to 16, Decisions to 5 and Mode to Manual, then Reset. Select Recall from cue in Action and press Step twice. Read the two actual Reward entries in the Decision timeline and the count and mean in Observed feedback by activity.",
+        "Select Explain example and press Step twice. Compare the estimates and counts for both activities. Do you know the reward Recall would have given on either of these two opportunities?",
+        "Select Recall from cue and Step once more. Open Inspect estimates and decision. Read Count before, Observed mean before, Reward, Count after and Observed mean after. Check your predicted update against the actual data.",
+        "Open Teaching oracle to inspect the true model success chances, Expected regret increment and Cumulative expected regret. These are calculations using model information unavailable to the agent, not measured alternative rewards."
+      ],
+      "interpretation": [
+        "The sample mean combines only the rewards received when that action was chosen; a count of zero means no such observations. Only the selected arm gets its count and mean updated.",
+        "Expected regret is an oracle-based calculation of the expected reward missed by choosing a lower-probability arm. Here the highest model chance is 0.75, so a Recall choice adds 0.75 − 0.25 = 0.5, and an Explain choice adds 0.75 − 0.75 = 0. A Recall choice can succeed and still add expected regret. The measure sums these differences; it is not a record of what an unchosen action would actually have earned.",
+        "The model knows its probabilities because we wrote them into its rules. For a real unknown feedback process, an oracle may not exist. Do not invent expected regret from an unobserved outcome."
+      ],
+      "change": [
+        "Reset with Seed 16 and the same Decisions. Repeat the first four choices in order (Recall from cue twice, Explain example twice). Before the fifth choice, select Explain example rather than Recall from cue and press Step.",
+        "Inspect the count/mean changes and Cumulative expected regret. Only this last chosen arm differs. The same-seed alternative is another model run, not a measurement of an unchosen activity in the first run."
+      ],
+      "exercise": "An illustrative log contains three rewards for one arm: 0, 1, 1. A fourth chosen reward is 0. Calculate the new count and mean using either the update formula or a direct sum. If the chosen arm has model probability 0.4 while the best model arm has probability 0.7, calculate the expected regret increment. What if we do not know either probability?",
+      "feedback": "The old mean is 2/3, and the new count is four. The new mean is 2/3 + (0 − 2/3) ÷ 4 = 0.5, also (0 + 1 + 1 + 0) ÷ 4. The oracle regret increment is 0.7 − 0.4 = 0.3 even if the chosen reward happens to be 1. Without the model probabilities we cannot calculate that oracle-based quantity; the unchosen outcome was not observed.",
+      "takeaway": "Bandit estimates are summaries of tried actions, not knowledge of every action. Next, compare deciding from current estimates with collecting information about alternatives.",
+      "preset": {
+        "environment": "bandit-study-v1",
+        "seed": 16,
+        "horizon": 5,
+        "mode": "manual",
+        "epsilon": 0.2,
+        "tools": []
+      }
+    },
+    {
+      "id": "try-or-use",
+      "title": "Try alternatives or use what you know",
+      "summary": "Inspect the difference between a greedy decision and one that explores at random.",
+      "prerequisites": [
+        "unknown-study-payoffs"
+      ],
+      "objective": "Distinguish exploitation from exploration, verify epsilon's endpoints and explain a cold-start limitation of greedy choices.",
+      "intro": [
+        "Chapter 0's Learner deliberately tried each action once. Here Greedy uses a different prepared rule: it selects the action with the highest current selection estimate. An untried arm starts with a selection estimate of 0 but its observed mean is still unknown. This is a cold start: no feedback has been collected yet. Ties favour Recall from cue (action 0). Exploitation means choosing what currently looks best. Exploration means trying alternatives to gain experience.",
+        "Uniform picks either arm with equal model chance, regardless of feedback. Epsilon-greedy combines random choices with greedy choices. Epsilon (ε) is a number between 0 and 1: with probability ε, take the random exploration branch and choose uniformly; otherwise take the greedy exploitation branch. For ε = 0.2, the model uses the random branch with 20% probability on each decision, not necessarily exactly two times in ten.",
+        "The exploration branch can pick the same arm that greedy would have picked. The decision reason tells you how the choice was selected, separately from the chosen action itself."
+      ],
+      "workedExample": [
+        "Suppose action A has estimate 0.8 and B has estimate 0.3. With ε = 0.2, the greedy branch chooses A, and the random branch has equal chance of A or B. Under these rules, A has total choice probability 0.8 + 0.2 × 0.5 = 0.9; B has probability 0.1. You cannot tell which branch ran merely by seeing A chosen."
+      ],
+      "prediction": "At Seed 16, Greedy will start with Recall from cue because of the tie rule. If it receives a positive reward, will it learn the other arm's mean without choosing it? If the first Epsilon-greedy choice uses the random branch, could it still be Recall from cue?",
+      "instructions": [
+        "Set Seed 16, Decisions 8 and Mode Greedy. Reset and Run. Inspect Observed feedback by activity. Which arm has count zero? Open Inspect estimates and decision and compare selection estimates with observed means.",
+        "Select Epsilon-greedy in Mode, set Epsilon to 0.2, and Reset. Step once. In the Decision timeline, read Action and Decision reason. Open Inspect estimates and decision to inspect that reason and the update.",
+        "Press Run to finish the remaining decisions. Compare the Decision reason in the timeline and the counts/means with the Greedy run. Look for a random branch that chose the same action as Greedy."
+      ],
+      "interpretation": [
+        "In this particular binary model, Greedy starts with estimate 0 for each arm, chooses action 0 on a tie, and reward is always nonnegative. Its selected estimate never goes below the unseen arm's selection estimate 0. Consequently it can never switch to action 1 under these exact rules; the unseen mean remains unknown. That is a consequence of the initialization, rewards and tie rule, not a theorem that greedy methods always fail.",
+        "Epsilon-greedy can obtain information about an arm it did not initially prefer. Its random branch can still choose that preferred arm; an exploratory choice is not necessarily a different action. More exploration may cost reward now and may help estimates later. One short run is not enough to establish a preferred epsilon."
+      ],
+      "change": [
+        "Keep the seed and eight decisions. Set Epsilon to 0 and Reset and Run. Compare the actions and reasons with Greedy. Then set Epsilon to 1, Reset and Run. Compare the decision reasons with ε = 0.",
+        "Select Uniform in Mode and Reset and Run under the same seed. Here the engine uses the same random action stream for Uniform and Epsilon-greedy at ε = 1, so their chosen action sequence should agree even though the reason labels differ."
+      ],
+      "exercise": "Keep Decisions 8 and Epsilon-greedy in Mode. Try a different seed with Epsilon 0.2; after running, identify one random exploration or exploitation row. Does the action alone identify its branch? Using the actual trace, explain why epsilon 0 and 1 correspond to the two limiting policies. What would you hold constant to compare two epsilon settings across many seeds?",
+      "feedback": "An action can arise from either branch, so the decision reason is required to classify it. Epsilon 0 uses only the greedy branch; epsilon 1 uses only the uniform random branch. A different seed may produce no random choices in eight steps. Compare the same model, horizon and seed set for each epsilon; use actual rewards, regret and counts rather than expecting one seed to prove superiority. A policy needs no exploration if its relevant probabilities and best action are already reliably known.",
+      "takeaway": "Exploration is a decision mechanism, not evidence that an alternative will be better. Next, examine two other ways to encourage visits to less-known actions.",
+      "preset": {
+        "environment": "bandit-study-v1",
+        "seed": 16,
+        "horizon": 8,
+        "mode": "epsilon",
+        "epsilon": 0.2,
+        "tools": []
+      }
+    },
+    {
+      "id": "optimism-and-uncertainty",
+      "title": "Optimism and uncertainty",
+      "summary": "Inspect how an optimistic estimate and an uncertainty bonus affect which action is selected.",
+      "prerequisites": [
+        "try-or-use"
+      ],
+      "objective": "Explain an optimistic initial selection and calculate which candidate UCB score is larger using the actual before-action counts and means.",
+      "intro": [
+        "Instead of randomly exploring, a policy can prefer an action with little data. Optimistic starts with selection estimate 1.1 for an unseen arm. Every actual reward is 0 or 1, so 1.1 is intentionally optimistic, not a real measurement or valid observed mean. On its first observation the estimate becomes the actual sample mean. Thereafter it uses greedy decisions; optimism alone does not guarantee continuing exploration.",
+        "Upper Confidence Bound (UCB) is a different selection rule. First it visits each unseen arm once in order. Then it adds a bonus to the observed mean. For this UCB rule, the bonus is √(2 × ln(t) ÷ n), where t is the number of completed decisions and n is that arm's visit count. The square root √x is the nonnegative number which, when squared, gives x; ln(t) is the natural logarithm, a function that grows slowly as t grows. The engine calculates the bonus; you need only compare its size.",
+        "At the same t, a smaller count gives a larger bonus. UCB chooses the largest score (mean + bonus), breaking ties in favour of action 0. The bonus encourages visits to uncertain estimates; it is not observed reward or a guaranteed confidence interval or a measurement of real-world rates."
+      ],
+      "workedExample": [
+        "Here is an illustrative score calculation. After t = 8 decisions, arm A has six visits and mean 2/3; arm B has two visits and mean 0.5. Use ln(8) ≈ 2.079. The bonuses are approximately √(4.158 ÷ 6) = 0.833 and √(4.158 ÷ 2) = 1.442. Scores are about 1.499 and 1.942, so UCB would select B despite B's lower estimate."
+      ],
+      "prediction": "After six UCB decisions in the experiment below, use the actual counts and means to predict which score will be larger for the seventh action. Will the larger score belong to the arm with the larger observed mean?",
+      "instructions": [
+        "Use Seed 16 and Decisions 8. Select Optimistic in Mode, Reset and Step once. Open Inspect estimates and decision. Observe the candidate selection estimates before this first choice and the actual updated mean. Step once more. What happens to the arm whose observed mean was still unknown after the first step?",
+        "Switch Mode to UCB, keep Seed and Decisions, and Reset. Step twice. The first two choices visit the unseen arms; inspect their actual counts and the decision reason.",
+        "Step four more times (six decisions completed). In Observed feedback by activity, note each count and mean. Use t = 6 and ln(6) ≈ 1.792 to estimate each bonus. Predict which score is higher.",
+        "Press Step for the seventh decision. Open Inspect estimates and decision and compare the Observed mean before, Bonus and Score columns with your calculation. Which action is selected? Press Run to finish the last decision."
+      ],
+      "interpretation": [
+        "Optimistic's high initial estimates cause visits to unseen arms without inventing feedback. Once both arms have observations, its selection estimates become sample means, so further visits are greedy.",
+        "In the UCB run, at six completed decisions the two observed means are 0.5 and 0.75, based on two and four observations respectively. The bonuses for the seventh decision are about 1.339 and 0.947. Adding gives scores about 1.839 and 1.697, so the lower-mean arm is chosen. Your inspector shows the scores used before the action; the observed mean may change afterwards.",
+        "The bonus is not a prediction of the reward on the next step. Its count term encourages gathering more evidence. These rules can behave differently under sparse, variable or changing feedback."
+      ],
+      "change": [
+        "Keep the same eight decisions and seed. Run Optimistic from Reset and record the final counts. Reset and Run UCB, then compare counts and actual rewards. Explain how the UCB bonus can encourage another visit after both arms are known.",
+        "Change only Seed to another value and repeat UCB. Do not expect the same observed means or the same first opportunity where a lower-mean arm is selected."
+      ],
+      "exercise": "Independently consider a decision with t = 4, two visits to each of two arms, and observed means 0 and 0.5. With ln(4) ≈ 1.386, both bonuses are √(2 × 1.386 ÷ 2) ≈ 1.177. Which score does UCB prefer? What would be the outcome if both means also tied? Explain why an optimistic estimate for an untried arm should not be written as an observed sample mean.",
+      "feedback": "UCB scores are about 1.177 and 1.677, so it chooses the second arm. Equal counts and equal means give equal scores; the lower-index tie rule selects action 0 here. An optimistic initial estimate is deliberately supplied as a decision aid before observing an outcome. It is not a sample mean because there are no samples for that arm.",
+      "takeaway": "UCB and optimism turn incomplete knowledge into different action-selection rules. Next, test learning when the model's rates do not stay fixed.",
+      "preset": {
+        "environment": "bandit-study-v1",
+        "seed": 16,
+        "horizon": 8,
+        "mode": "ucb",
+        "epsilon": 0.2,
+        "tools": []
+      }
+    },
+    {
+      "id": "when-success-rates-change",
+      "title": "When success rates change",
+      "summary": "Compare learning methods over matched seeds and investigate a synthetic change in feedback probabilities.",
+      "prerequisites": [
+        "optimism-and-uncertainty"
+      ],
+      "objective": "Identify a non-stationary reward schedule, compare four methods fairly and interpret old estimates and expected regret under drift.",
+      "intro": [
+        "Imagine a fictional device that can generate a Compact preview or a Full preview. Each trial's binary feedback is whether the preview meets a defined time-and-content check. It is a simulation, not a measurement of your computer. The choice does not change the next trial's workload.",
+        "In Stationary mode the probabilities are 0.75 for Compact and 0.25 for Full throughout. In Drift after 20 decisions, those are still the initial rates, but starting with decision 21 they change to 0.25 and 0.75 respectively. Non-stationary means these probabilities change over the course of the trial. The switch is determined by the decision number, not by what the agent chose. The agent sees its feedback but is not told the future rates.",
+        "An estimate averaging all past observations can mix results from before and after the change. Expected regret is computed against the best model probability at the time of each choice, rather than a single best action for the entire sequence."
+      ],
+      "workedExample": [
+        "Illustrative feedback for a choice: 15 successes in the first 20 opportunities and 5 in the next 20. The overall observed mean is (15 + 5) ÷ 40 = 0.5; the later sample mean is only 5 ÷ 20 = 0.25. The overall mean conceals a change. These are example numbers, not an executed trial."
+      ],
+      "prediction": "If Compact is chosen every time across 40 decisions, what will the expected regret be before and after the probability switch? Is a falling actual reward total required for regret to increase?",
+      "instructions": [
+        "Set Seed 16, Decisions 40, Mode Fixed and Reward schedule Stationary. Reset and Run. Fixed chooses Compact preview throughout. Read Total reward, Cumulative expected regret and the final Teaching oracle rates.",
+        "Change Reward schedule to Drift after 20 decisions. Keep the same seed, budget and fixed policy. Reset and Run; open Teaching oracle and compare current model rates and cumulative regret with your stationary run. In the Decision timeline inspect Model period (oracle) and Regret increment (oracle) for decisions 20 and 21 (scroll the table sideways if needed).",
+        "Open Compare seeds. Set Base seed 16, Trials 4, Comparison policy Uniform, keeping the drift schedule and 40 decisions. Select Run comparison. Inspect the raw seed/reward/regret rows, Mean total reward and Mean expected regret.",
+        "Use the same settings for Greedy, Epsilon-greedy (Comparison epsilon 0.2), and UCB in turn. Select Run comparison for each. Open Completed comparisons to compare the labelled summaries; use View comparison batch to inspect the raw rows for each policy. Open Period breakdown and compare First 20 counts and Later counts. Use the same generated seeds, not whichever run looked best."
+      ],
+      "interpretation": [
+        "The fixed Compact rule has zero oracle regret in Stationary mode. Under this drift schedule, it still adds zero per decision for the first 20, but 0.75 − 0.25 = 0.5 for each of the next 20, giving cumulative expected regret 10. Actual binary feedback still varies by seed; regret does not require a particular realized reward.",
+        "The comparisons include learning during the decision budget. They are online comparisons of the selected methods, not evaluation of already trained frozen policies. We compare actual per-seed reward and regret, means, variation and choice counts under matched budgets. There is no requirement that UCB, epsilon-greedy or another method always wins.",
+        "The overall estimate may respond slowly when rates change. Recently collected evidence may matter more than older evidence, but changing the estimation method would require a new experiment. The teaching oracle reveals that our model switched; real observations alone may not establish exactly when or why a change occurred."
+      ],
+      "change": [
+        "Keep Base seed 16, Trials 4, Decisions 40 and the same Comparison epsilon. Change Reward schedule back to Stationary. Run the same four policy comparisons. In Completed comparisons compare their labelled summaries and, via View comparison batch, the period breakdown for the drifting and stationary cases. What changed: model rates, decision policies, or both?",
+        "If a few methods look tied or the order of their means changes, retain that result. Do not select a different seed set just to obtain a preferred ordering."
+      ],
+      "exercise": "Design a repeatable comparison of two of the learning methods on a new base seed chosen before viewing results. Keep the same 40-decision budget and either the stationary or drift schedule for both. Record their raw seeds, mean return, expected regret and first20/later counts. Explain what can and cannot be inferred about their ability to respond to drift. Name another benign decision problem in which changing circumstances might make an older mean misleading.",
+      "feedback": "A fair comparison fixes the environment schedule, maximum interactions, seed set and the algorithm settings stated in advance (including epsilon). Raw outcomes may overlap even if sample means differ. A different pattern of choices after the switch can help explain why regret differs, but a few synthetic runs do not establish universal superiority or real-device performance. A fictional study aid whose workload changes from new to practised topics could likewise have rates that appear to change. You might first ask whether the relevant context can be observed rather than adopting a sequential RL algorithm.",
+      "takeaway": "Bandits are useful when feedback is uncertain, but their estimates rely on how opportunities are modelled. Next, observe context before choosing and learn separate estimates where that context is useful.",
+      "preset": {
+        "environment": "bandit-device-v1",
+        "seed": 16,
+        "horizon": 40,
+        "mode": "fixed",
+        "epsilon": 0.2,
+        "tools": [
+          "comparison"
+        ],
+        "schedule": "stationary"
+      }
+    }
+  ]
+}

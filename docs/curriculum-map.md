@@ -1,6 +1,6 @@
 # Curriculum and prerequisite plan
 
-This is the authoring plan for epic #1, not the published lesson list. Chapters 0–2 have authored lesson records in `content/chapters/`. Chapters 1–2 are pending integration and independent review; later lesson names, identifiers and sketches below are plans. Never generate empty routes from this document.
+This is the authoring plan for epic #1, not the published lesson list. Chapters 0–3 have authored lesson records in `content/chapters/`. Chapter 3 is pending integration and independent review; later lesson names, identifiers and sketches below are plans. Never generate empty routes from this document.
 
 ## Design and provenance
 
@@ -61,8 +61,9 @@ Only synthetic models may contain known counterfactual reward distributions. Act
 
 ## Readiness
 
-- Chapter 0: **technically verified and learner-reviewed**. Merged at 45dbaaa (PR #18); Pages verification tracked separately by integration.
-- Chapters 1–2: **drafted**. Three agent–environment lessons and four returns/uncertainty lessons; pending integrated executable workbench, independent review and deployment.
-- Chapters 3–16 and projects A–E: **planned** only. None of these plans represent execution, completed material or published routes.
+- Chapter 0: **published**. Merged at 45dbaaa (PR #18); deployed and verified by integration.
+- Chapters 1–2: **technically verified and learner-reviewed**. Merged at 7d315ad (PR #19); Pages verification tracked separately by integration.
+- Chapter 3: **drafted**. Four bandit lessons; awaiting integrated engine/workbench and independent reviews.
+- Chapters 4–16 and projects A–E: **planned** only. None of these plans represent execution, completed material or published routes.
 
 Update readiness from exact-head evidence, not lesson counts or author assurance. Do not publish a complete-chapter claim until all authored content and workbench activities in that chapter are independently reviewed and deployed.
