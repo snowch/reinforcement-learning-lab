@@ -183,7 +183,7 @@
       "instructions": [
         "Open Planning. Set Harvest probability 0.5, Discount (gamma) 0.5 and Planning algorithm Value iteration. Select Reset planning, then Prepare planning; confirm the starting values are zero.",
         "Select Plan step for one synchronous sweep. Inspect Values and policy, Value before and Value after, and Residual. Select Plan step again and compare with your prediction. Select Plan step a third time and inspect the residual and candidate action choices.",
-        "Check whether the solver has reached its displayed tolerance. If not yet converged, select Run planning. At convergence, verify the largest legal backups indicate Serve at both levels. Compare this result with the simple always-Serve rule."
+        "Inspect whether convergence has been reported at the displayed tolerance after the third step. With these settings it has finished, so Run planning is no longer needed. Verify that the largest legal backups indicate Serve at both levels; compare with the simple always-Serve rule. To run the automatic solver separately, select Reset planning, Prepare planning and Run planning."
       ],
       "interpretation": [
         "The three sweeps for this exact fixture give [0,2,2], [0,2,3], then unchanged [0,2,3]. The maximum changes are 2, 1 and 0. The best action in either nonterminal level is Serve, so a simple rule is optimal for this model and discount. It need not learn from trials because we supplied the transition model.",
