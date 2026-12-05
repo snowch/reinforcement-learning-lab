@@ -11,6 +11,8 @@ const STORE_SCHEMA = 'rl-lab-personal-study-store';
 const ARCHIVE_SCHEMA = 'rl-lab-personal-study-project';
 const VERSION = 1;
 const UINT32 = 4294967296;
+// Probability of the actual uint32 threshold test, including tiny positive epsilon.
+const branchProbability = epsilon => Math.ceil(epsilon*UINT32)/UINT32;
 const contexts = ['new', 'practised'];
 const modes = ['manual', 'fixed', 'random', 'contextual'];
 const metrics = ['usefulness', 'recall'];
@@ -117,11 +119,12 @@ function validateSuggestion(value, activityIds, familiarity) {
   finite(value.selectionProbability,Number.MIN_VALUE,1,'suggestion probability');
   if (value.mode === 'contextual') {
     finite(value.epsilon,0,PERSONAL_LIMITS.epsilon,'suggestion epsilon');
+    const branch=branchProbability(value.epsilon);
     if (value.reason === 'cold-start') assert(value.evidenceCount === 0 && value.selectionProbability === 1/value.approvedCount,'Invalid cold-start metadata.');
-    if (value.reason === 'greedy') assert(value.evidenceCount > 0 && Math.abs(value.selectionProbability-(1-value.epsilon+value.epsilon/value.approvedCount))<1e-12,'Invalid greedy metadata.');
+    if (value.reason === 'greedy') assert(value.evidenceCount > 0 && Math.abs(value.selectionProbability-(1-branch+branch/value.approvedCount))<1e-12,'Invalid greedy metadata.');
     if (value.reason === 'exploration') {
-      const randomPart=value.epsilon/value.approvedCount;
-      assert(value.epsilon > 0 && (Math.abs(value.selectionProbability-randomPart)<1e-12 || Math.abs(value.selectionProbability-(1-value.epsilon+randomPart))<1e-12),'Invalid exploration metadata.');
+      const randomPart=branch/value.approvedCount;
+      assert(value.epsilon > 0 && (Math.abs(value.selectionProbability-randomPart)<1e-12 || Math.abs(value.selectionProbability-(1-branch+randomPart))<1e-12),'Invalid exploration metadata.');
     }
   } else {
     assert(value.epsilon === null,'Epsilon only applies to contextual suggestions.');
@@ -254,10 +257,11 @@ function chooseSuggestion(project,context,random) {
   else if(!greedy) { chosen=uniform(); reason='cold-start'; probability=1/active.length; }
   else {
     const draw=random(); integer(draw,0,UINT32-1,'random draw');
-    const exploring=draw/UINT32 < epsilon;
+    const branch=branchProbability(epsilon);
+    const exploring=draw < Math.ceil(epsilon*UINT32);
     chosen=exploring?uniform():greedy.activityId;
     reason=exploring?'exploration':'greedy';
-    probability=epsilon/active.length + (chosen===greedy.activityId?1-epsilon:0);
+    probability=branch/active.length + (chosen===greedy.activityId?1-branch:0);
   }
   const evidence=rows.find(r=>r.activityId===chosen);
   return {projectId:project.id,activityId:chosen,familiarity:context.familiarity,mode,outcome,
@@ -324,6 +328,7 @@ export function createPersonalStore({storage,idFactory=()=>globalThis.crypto.ran
         } else {
           storageArea.setItem(PERSONAL_STORAGE_KEY,serialized);
           raw=serialized;
+          persistence={mode:'persistent',message:'Saved on this browser profile.',deviceCopyMayRemain:false};
         }
       } catch {
         fallback('Could not save to this browser. Changes are tab-only; export before closing. Earlier device data may remain.');

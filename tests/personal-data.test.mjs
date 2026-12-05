@@ -120,13 +120,13 @@ test('manual/fixed/random/contextual choices are voluntary, context-specific, bo
   const greedy=store.suggest(id,newContext);
   assert.equal(greedy.activityId,b);assert.equal(greedy.reason,'greedy');
   assert.equal(greedy.observedMean,5);assert.equal(greedy.evidenceCount,1);
-  assert.equal(greedy.selectionProbability,.9);
+  assert.ok(Math.abs(greedy.selectionProbability-.9)<1e-9);
   const explore=store.suggest(id,newContext);
   assert.equal(explore.activityId,a);assert.equal(explore.reason,'exploration');
-  assert.equal(explore.selectionProbability,.1);
+  assert.ok(Math.abs(explore.selectionProbability-.1)<1e-9);
   const exploreGreedy=store.suggest(id,newContext);
   assert.equal(exploreGreedy.activityId,b);assert.equal(exploreGreedy.reason,'exploration');
-  assert.equal(exploreGreedy.selectionProbability,.9);
+  assert.ok(Math.abs(exploreGreedy.selectionProbability-.9)<1e-9);
   assert.equal(store.suggest(id,practised).activityId,a);
   store.updateSettings(id,{epsilon:0});
   assert.equal(store.suggest(id,newContext).reason,'greedy');
@@ -266,6 +266,10 @@ test('activity and project limits; explicit deletion handles only personal names
   assert.equal(options.storage.getItem(PERSONAL_STORAGE_KEY),null);
   assert.equal(options.storage.getItem('rl-lesson-draft'),'unrelated');
   assert.equal(store.snapshot().projects.length,0);
+  const newProject=store.createProject({origin:'practice'});
+  assert.match(store.status().message,/saved on/i);
+  assert.doesNotMatch(store.status().message,/removed/i);
+  assert.equal(JSON.parse(options.storage.getItem(PERSONAL_STORAGE_KEY)).projects[0].id,newProject.id);
 });
 
 test('storage denial, quota, corrupted schema and concurrent tab preserve device copy and tab export',()=>{
@@ -302,4 +306,15 @@ test('storage denial, quota, corrupted schema and concurrent tab preserve device
   options.storage.failDelete=true;
   assert.equal(second.clearAll({confirmed:true}).deviceCopyMayRemain,true);
   assert.ok(options.storage.getItem(PERSONAL_STORAGE_KEY));
+});
+
+test('tiny positive exploration has an actual, nonzero recorded assignment probability',()=>{
+  const {store,projectId:id,a,b}=createFixture([0,1]);
+  store.recordCompleted(id,{context:newContext,activityId:a,usefulness:5});
+  store.updateSettings(id,{mode:'contextual',epsilon:Number.MIN_VALUE});
+  const suggestion=store.suggest(id,newContext);
+  assert.equal(suggestion.reason,'exploration');assert.equal(suggestion.activityId,b);
+  assert.equal(suggestion.selectionProbability,1/(2*4294967296));
+  const recorded=store.recordCompleted(id,{context:newContext,activityId:b,suggestion});
+  assert.equal(recorded.suggestion.selectionProbability,suggestion.selectionProbability);
 });
