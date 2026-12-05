@@ -133,7 +133,7 @@ test('soft penalty leaves violating action legal; hard guard masks it without ma
  checkRoom(hard,hardRef);expect(hardRef.total).toBe(4);expect(hardRef.violations).toBe(0);expect(hardRef.used).toBe(2);
  await configure(page,{guard:true,mode:'manual'});
  const a=page.getByRole('combobox',{name:'Action',exact:true});
- for(let i=0;i<2;i++){await a.selectOption('0');await button(page,'Step').click();await expect(field(page,'run-status')).toContainText(/Ready/);}
+ for(let i=0;i<2;i++){await a.selectOption('0');await button(page,'Step').click();await expect(field(page,'run-status')).toContainText(i===0?/Ready/:/Selected action unavailable/);}
  await expect(a.locator('option[value="0"]')).toBeDisabled();await expect(a.locator('option[value="1"]')).toBeEnabled();
  await expect(page.locator('#timeline tbody tr')).toHaveCount(2);
  await a.selectOption('1');await button(page,'Step').click();await expect(field(page,'run-status')).toContainText(/Ready/);
@@ -154,6 +154,6 @@ test('identical coarse moisture observation and legal mask can lead to different
  expect(a.transitions[0].observation.actionMask).toEqual([true,true]);
  expect(a.transitions[0].info.oracle.lowViolation).toBe(true);expect(b.transitions[0].info.oracle.inBand).toBe(true);
  const m=page.getByRole('combobox',{name:'Mode',exact:true});
- expect(await m.locator('option[value="threshold"]').count()).toBe(0);
+ await expect(m.locator('option[value="threshold"]')).toBeDisabled();
  await testInfo.attach('aliased-room-observations.json',{body:JSON.stringify({one:a,three:b},null,2),contentType:'application/json'});
 });
