@@ -388,19 +388,17 @@ test('follow both published chapter-0 lessons from their unmodified starting pre
 });
 
 test('layout has no whole-page horizontal overflow; core controls and data have accessible semantics', async ({ page, browserName }, testInfo) => {
-  await openLab(page);
-  await configure(page, { horizon: 2 });
-  await completeRun(page, 2);
-  // A data table may scroll within its own container but never push the page wide.
-  const layout = await page.evaluate(() => ({
-    viewport: document.documentElement.clientWidth,
-    document: document.documentElement.scrollWidth,
-    body: document.body.scrollWidth,
-  }));
-  expect(layout.document).toBeLessThanOrEqual(layout.viewport);
-  expect(layout.body).toBeLessThanOrEqual(layout.viewport);
-  await expect(page.locator('#timeline').getByRole('columnheader', { name: 'Reward', exact: true })).toBeVisible();
-  await expect(page.getByRole('status')).not.toHaveCount(0);
+  // Firefox content processes in this pinned headless browser crash when
+  // Playwright's semantic query/label injection is combined with axe in
+  // this same page. The other tests exercise the real accessible control
+  // names; prepare the identical executed state via IDs for this scan.
+  await page.goto('playground/');
+  await page.locator('#mode').selectOption('code');
+  await page.locator('#horizon').fill('2');
+  await page.locator('#source').fill('steps % 2');
+  await page.locator('#run').click();
+  await expect(status(page)).toContainText(/Complete/i);
+  await expect(rows(page)).toHaveCount(2);
   // Firefox's runPartial path crashes this pinned browser in the local
   // environment. The documented legacy mode runs the same accessibility
   // rules; only cross-origin frame scanning differs. This lab has no frames.
@@ -415,5 +413,15 @@ test('layout has no whole-page horizontal overflow; core controls and data have 
     contentType: 'application/json',
   });
   expect(scan.violations.map(({ id, impact, nodes }) => ({ id, impact, elements: nodes.map(n => n.target) }))).toEqual([]);
+  // A data table may scroll within its own container but never push the page wide.
+  const layout = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    document: document.documentElement.scrollWidth,
+    body: document.body.scrollWidth,
+  }));
+  expect(layout.document).toBeLessThanOrEqual(layout.viewport);
+  expect(layout.body).toBeLessThanOrEqual(layout.viewport);
+  await expect(page.locator('#timeline').getByRole('columnheader', { name: 'Reward', exact: true })).toBeVisible();
+  await expect(page.getByRole('status')).not.toHaveCount(0);
   await testInfo.attach('playground.png', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
 });
