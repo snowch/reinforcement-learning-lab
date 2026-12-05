@@ -1,0 +1,175 @@
+{
+  "chapter": 4,
+  "title": "Contextual bandits and personal experiments",
+  "lessons": [
+    {
+      "id": "choose-with-context",
+      "title": "Choose with context",
+      "summary": "Observe a study opportunity before choosing and inspect which context-specific estimate changes.",
+      "prerequisites": [
+        "when-success-rates-change"
+      ],
+      "objective": "Identify context available before an action, update the correct context/action cell and explain why this model does not require sequential state control.",
+      "intro": [
+        "Suppose you are choosing a study activity. Knowing whether this is a new topic or one you have practised might help you choose. Context is information about the current opportunity, available before the decision. A contextual bandit uses that information when selecting an action and observes feedback for only the chosen action.",
+        "Our synthetic model presents either a New or a Practised topic. Recall from cue and Explain example are both available on each opportunity. For New, their success chances are 0.25 and 0.75; for Practised, the rates are reversed (0.75 and 0.25). Reward 1 denotes simulated success, 0 otherwise. The rates are invented assumptions, visible to you as teaching information but not supplied to a learner.",
+        "The model generates the topic context using a repeatable seed stream separate from choices and rewards. Your action does not change the next topic or the model rates. Unlike the battery task, there is no stored resource carried forward. The horizon limits the number of decisions. We can study how to use context without learning a sequence of state transitions."
+      ],
+      "workedExample": [
+        "Imagine a fictional log for one opportunity: context New, selected Explain example, reward 1. That is one observation for New/Explain. It does not add a reward for Practised/Explain or for New/Recall. We have not observed those outcomes."
+      ],
+      "prediction": "After preparing the experiment, read its current context. Before your first action, predict which cell of the context/action table will receive a new observation if you choose Recall from cue. Will the other cells change?",
+      "instructions": [
+        "Set Seed 16, Decisions 8 and Mode Manual. Press Reset, then Prepare experiment. No action is performed by preparing. Read Current context before choosing.",
+        "Choose Recall from cue in Action and press Step. Read the Context before, Action and Reward fields in the Decision timeline. Compare the Times chosen and Mean reward values in Observed feedback by context. Check the cell you predicted.",
+        "Read the new Current context. Select Explain example and Step. Inspect the second row and the matrix again. Open Inspect estimates and decision if you want the precise selected count and mean before and after the action."
+      ],
+      "interpretation": [
+        "The context belongs to the opportunity before the action. Preparing makes this information available without consuming a decision. Stepping generates one actual outcome and updates only its selected context/action cell. The next opportunity may have a different context.",
+        "An unseen cell remains unknown rather than having reward zero. The same action can have distinct estimated means in different contexts. Those estimates describe the modelled feedback actually observed, not the other activity's outcome."
+      ],
+      "change": [
+        "Keep Seed 16, Decisions 8 and Manual mode. Press Reset and Prepare experiment. Select Recall from cue and Step, as before. This time keep Recall selected for the second Step instead of selecting Explain example.",
+        "Compare the first two Context before entries with your earlier run and inspect the second reward and the changed cell. You have changed one action while the model's context sequence is held constant. This second execution is a controlled synthetic experiment, not a measurement of an unchosen real activity."
+      ],
+      "exercise": "Imagine a program choosing between two file formats for independent fictional preview requests. Before each choice it observes whether the input is Small or Large; reward 1 means the resulting preview meets a fixed quality and size criterion. Name the context, actions and reward. Which context/action cell receives feedback from a completed Large request using format B? Would the problem still be a contextual bandit if the choice changed the available storage for the next request?",
+      "feedback": "Small/Large is the context known before selecting format A or B; reward is the numerical result of the chosen format's check. Only Large/B gets the observed reward. If the choice changes storage for later requests, the later possibilities depend on today's action. Then a purely contextual bandit description may omit an important state effect; first examine whether a rule or sequential model is appropriate.",
+      "takeaway": "Context adds useful information before a choice, but does not reveal unobserved outcomes. Next, compare estimates that pool all observations with estimates separated by context.",
+      "preset": {
+        "environment": "context-study-v1",
+        "seed": 16,
+        "horizon": 8,
+        "mode": "manual",
+        "epsilon": 0.2,
+        "tools": []
+      }
+    },
+    {
+      "id": "separate-context-estimates",
+      "title": "Keep separate estimates",
+      "summary": "Compare a context-blind learner with one that maintains a separate estimate for each opportunity type.",
+      "prerequisites": [
+        "choose-with-context"
+      ],
+      "objective": "Explain context-bucket updates and cold start, and compare context-blind and contextual policies on matched online decision budgets.",
+      "intro": [
+        "An estimate for Recall based on all its rewards pools together New and Practised topics. If the rates differ across contexts, this average can hide a useful distinction. A contextual estimate keeps a separate count and mean for each combination of context and action. Such a group is sometimes called a context bucket.",
+        "Context-blind epsilon-greedy uses just two estimates, one per action pooled across contexts. Contextual epsilon-greedy uses four estimates, two actions for each of two contexts. Neither receives the model's true success probabilities. Both prepared rules first choose an unvisited arm in the estimate group they use (lowest index first) to obtain an initial observation. After that they behave like Chapter 3's epsilon-greedy within that group, ties favouring action 0.",
+        "This is a different cold-start convention from Chapter 3 Greedy. Even at epsilon 0 they perform these initial visits; epsilon 1 uses the uniform branch after the group's initial visits. More groups can make decisions more specific but also spread a limited amount of evidence across more estimates."
+      ],
+      "workedExample": [
+        "Here is an illustrative six-choice log, not an executed result: New/Explain=1, New/Recall=0, Practised/Recall=1, Practised/Explain=0, New/Explain=1, Practised/Recall=1. The pooled means for Recall and Explain are both 2/3. In New, Explain's mean is 1 and Recall's is 0; in Practised, Recall's mean is 1 and Explain's is 0. The pooled means conceal the different pattern."
+      ],
+      "prediction": "If New/Explain has two observations with mean 1, what would another New/Explain reward of 0 do to that cell? Would it change the Practised/Explain mean? Predict whether a context-blind learner and a contextual learner need the same number of initial observations.",
+      "instructions": [
+        "Use Seed 16, Decisions 40, Mode Context-blind epsilon-greedy and Epsilon 0.2. Press Reset and Prepare experiment. Press Step twice, reading Current context before each. Inspect Observed feedback by context and Observed feedback by activity (the pooled table). Note which action was chosen as the new topic appeared on the second decision.",
+        "Switch Mode to Contextual epsilon-greedy, keep the same settings, then Reset and Prepare experiment. Step twice. Compare decisions and decision reasons with the preceding run. The second opportunity now has its own context's initial visits, even if the arm was already tried in the other context.",
+        "Open Compare seeds. Keep Decisions 40, set Base seed 1 and Trials 4. Choose Fixed in Comparison policy and Run comparison; it always selects Recall from cue. Repeat for Uniform, Context-blind epsilon-greedy and Contextual epsilon-greedy, with Comparison epsilon 0.2 for the two learners.",
+        "Open Completed comparisons to compare labelled means and expected regret, and View comparison batch for raw seed/return rows and context-specific counts. The four methods have the same budget and generated seeds. Save or export each comparison you want to retain."
+      ],
+      "interpretation": [
+        "In the illustrative log, another New/Explain reward 0 would make its observed mean (1 + 1 + 0) ÷ 3 = 2/3. The Practised/Explain estimate remains based on its own one observation. The pooled Explain mean also changes because it includes both contexts.",
+        "The simulation uses the same context sequence for all methods with the same seed. The context-aware learner can react to distinctions hidden from the pooled estimates, but it has more initial observations to gather. Compare the actual per-seed rewards, expected regret and cell counts rather than assuming it always wins.",
+        "These comparisons include learning during the decision budget: they measure online behaviour, not a test of a fixed trained policy. The applied project has a separate train-then-evaluate activity."
+      ],
+      "change": [
+        "Change Decisions from 40 to 8, keeping Base seed 1, Trials 4 and Comparison epsilon 0.2. Repeat the context-blind and contextual comparisons. Check the completed summaries and their context-specific counts.",
+        "Compare with the earlier budget. Are individual cells less observed? How might this affect the reliability of the estimates? Do not compare a total over 8 decisions directly with a total over 40 as if their budgets were equal."
+      ],
+      "exercise": "Suppose a new fictional log has New/Recall rewards [0, 1], New/Explain [1], Practised/Recall [1, 1] and no Practised/Explain observations. Calculate all four means and counts. If the next Practised/Recall reward is 0, identify the cell that changes and its new mean. Explain why Uniform is a useful baseline.",
+      "feedback": "New/Recall: n=2 and mean 0.5. New/Explain: n=1 and mean 1. Practised/Recall: n=2 and mean 1. Practised/Explain: n=0 and unknown mean. The additional Practised/Recall reward makes that cell n=3, mean 2/3; the other cells do not acquire observations. Uniform does not rely on past estimates, so it provides a comparison with selecting using learned means. Missing observations are not zeros.",
+      "takeaway": "Context buckets offer useful distinctions when the context matters, but sparse samples are a cost. Next, ask which comparisons are missing when a policy chooses only some activities.",
+      "preset": {
+        "environment": "context-study-v1",
+        "seed": 16,
+        "horizon": 40,
+        "mode": "pooled-epsilon",
+        "epsilon": 0.2,
+        "tools": [
+          "comparison"
+        ]
+      }
+    },
+    {
+      "id": "feedback-is-not-counterfactual",
+      "title": "Feedback is not the alternative",
+      "summary": "See how a context-based policy creates gaps in the log and why those gaps matter for real decisions.",
+      "prerequisites": [
+        "separate-context-estimates"
+      ],
+      "objective": "Identify missing comparisons and selection bias in actual simulated traces, and explain why personal logged feedback cannot establish causal benefit by itself.",
+      "intro": [
+        "Your recorded rewards depend on which actions were chosen. If you always choose Explain on New topics and Recall on Practised topics, the data never include the other two combinations. A counterfactual outcome is what would have happened under another choice. An outcome for the selected action is not a record of that alternative.",
+        "Selection bias occurs when the observations you collect are related to how you chose or to the circumstances of the task. For example, choosing one activity only on easier topics could make its observed mean larger for reasons other than the activity. Comparing pooled means does not remove that difference.",
+        "A known synthetic model can reveal the probabilities separately through Teaching oracle, but personal logs do not supply those rates or missed actual outcomes. Lack of feedback, skipped activities and delayed scores can also make a recorded sample unrepresentative."
+      ],
+      "workedExample": [
+        "Consider an illustrative log where an explanation was used on three familiar topics and received rewards 1, 1, 1, while recall on three new topics received 1, 0, 0. Those observed means are 1 and 1/3. The log does not reveal whether switching activities on the same topic would help. Familiarity and activity are entangled in the choice process."
+      ],
+      "prediction": "If you always select Explain for New and Recall for Practised, which two cells in Observed feedback by context will remain unknown? Would random selection guarantee that every cell receives an observation in eight decisions?",
+      "instructions": [
+        "Set Seed 16, Decisions 8, Mode Manual, then Reset and Prepare experiment. Before each Step, read Current context. If it is New, select Explain example; if Practised, select Recall from cue. Use Step for all eight choices; Run in Manual would only repeat the currently selected action.",
+        "Inspect the matrix of counts and means. Find the cells with Times chosen 0. Open Teaching oracle to see the model rates; those values are not observed sample means for the cells you left untried.",
+        "Select Uniform in Mode, keep Seed and Decisions, then Reset, Prepare experiment and Run. Compare the matrix with your manual run. Are all four cells observed now?"
+      ],
+      "interpretation": [
+        "Following a selective rule can leave cells empty even if it receives good feedback on its chosen actions. The rule itself determines which alternatives can be observed.",
+        "Uniform selection does not depend on the estimates or context, but a finite random run may still leave cells unobserved. Neither a large observed mean nor complete cell coverage proves that an activity improves learning for a real person. The synthetic example has a defined reward model; real study logs may lack comparable tasks, consistent measures or random assignment."
+      ],
+      "change": [
+        "Keep Seed 16 and Uniform, increase Decisions to 16, then Reset, Prepare experiment and Run. Inspect Times chosen and the observed means for every context/action cell.",
+        "Compare with the shorter random trial. More observations can make comparison possible, but do not guarantee that a sample mean equals the underlying probability. A larger sample gathered differently may still be biased."
+      ],
+      "exercise": "Suppose a voluntary study journal lists four completed activities: two selected through preference and two through a random suggestion, one of which was overridden. One later recall score is still pending. Which entries can be counted as actually performed? Which can inform a mean recall score? Can you claim the randomly suggested activity caused higher recall? Outline a voluntary, limited comparison of two approved activities using one consistent outcome measure.",
+      "feedback": "Count the actual completed activities under their actual choices (including the override). Only observed recall scores belong in the recall mean; the pending outcome is not a zero. An overridden random suggestion is not a performed random assignment, and differing topics, task difficulty, ratings and missing scores may confound comparisons. A limited voluntary trial could declare two approved activities, record familiarity before choosing, use a consistent delayed self-check, request random assignment when desired, record overrides, optionally keep a separate tally of skipped or redrawn suggestions (the tool's Skip decision control does not save them), and report counts and variation honestly. It still does not automatically establish causation.",
+      "takeaway": "A contextual learner needs evidence about the choices it considers. Next, use a private journal that records only the activities and feedback you voluntarily provide.",
+      "preset": {
+        "environment": "context-study-v1",
+        "seed": 16,
+        "horizon": 8,
+        "mode": "manual",
+        "epsilon": 0.2,
+        "tools": []
+      }
+    },
+    {
+      "id": "my-study-experiment",
+      "title": "My study experiment",
+      "summary": "Use the standalone local journal to make a voluntary suggestion, record what happened and manage delayed feedback.",
+      "prerequisites": [
+        "feedback-is-not-counterfactual"
+      ],
+      "objective": "Record chosen activities and delayed scores correctly, distinguish missing from zero feedback, inspect a contextual suggestion and explain the limits of the resulting personal evidence.",
+      "intro": [
+        "You can try the personal tool without providing any real observations. Use a Fictional practice experiment for the walkthrough below; its manually entered numbers are not measurement evidence. If you later choose Actual voluntary records, create a separate experiment and enter only your own completed activities and feedback. You can decline any suggestion or stop.",
+        "The tool offers a fixed schedule, random assignment, manual choices and optional contextual suggestions. Familiarity (New or Practised) is the context used in its simple bucket method. A topic name and available minutes can be recorded as optional notes, but are not used to decide. The local JavaScript calculations use scored observations from the relevant context and activity; there is no synthetic reward generator or unchosen-outcome oracle here.",
+        "Choose an outcome: Usefulness is your own rating from 1 (not useful) to 5 (very useful); Delayed recall is how many of four self-check items you later answer correctly, using a consistent rubric. Do not mix the two scales or treat either as a complete measure of learning. No recorded score means no sample, not failure.",
+        "The tool stores records locally on this browser profile when possible. It does not upload them, but local storage is not encryption or access control: shared-profile users and scripts on the same site origin may be able to read it. Do not enter sensitive information or records about others."
+      ],
+      "workedExample": [
+        "Imagine a completed fictional study activity has usefulness 4 and its delayed recall is pending. The usefulness mean may include 4, but the recall mean must not include it. If a delayed score of 0 is explicitly entered later, that zero is a valid observation and belongs in the recall mean, unlike pending feedback."
+      ],
+      "prediction": "If you receive a suggestion but choose a different activity, which activity should receive the score after completion? How should a pending recall score be represented before you enter it?",
+      "instructions": [
+        "Open the standalone My study experiment tool. In Create a study experiment, choose Record origin Fictional practice and enter Practice choices in Experiment name (optional), then select Create study experiment. Add two approved activities with Activity name and Add activity: Explain a diagram and Recall a definition.",
+        "In Decision settings choose Contextual suggestion, Outcome to compare Delayed recall (0–4), and Exploration probability 0.1; select Save decision settings. Set Familiarity New, then select Suggest activity. Read its reason: with no scored observations it uses a cold-start random suggestion among approved activities. Nothing has been recorded yet.",
+        "Override the suggestion by selecting the other activity in Choose activity. For this fictional example set Activity date to two days ago, Usefulness to 4, and check Request delayed recall feedback. Select Record completed activity. Inspect Evidence timeline: the suggested and performed choices are distinct. Under Evidence by context, the performed activity has no scored recall yet.",
+        "Select the same Familiarity and record a second fictional completed activity (choose either manually without a suggestion) with Activity date one day ago and Request delayed recall feedback; leave Usefulness Not recorded. Select Suggest activity, then Skip decision and verify it adds no completed observation.",
+        "If the browser reports persistent storage, reload the page and reopen Practice choices if needed. In Pending recall feedback, find the first activity. Enter Delayed recall score 0 and Feedback date today, then select Record delayed score. For the second pending item, choose Skip feedback. Check the counts and means; the first zero is recorded, the skipped item is not a score. In tab-only mode, export your records before closing or reloading instead."
+      ],
+      "interpretation": [
+        "The local tool credits the activity you actually performed, not the recommendation you did not carry out. It keeps pending feedback separate from scored observations. Zero correct answers is a scored recall result; pending and skipped entries never become zero automatically.",
+        "Contextual suggestions with some scored evidence usually choose an approved activity with the highest observed mean in the chosen context. With the bounded exploration probability they may request a uniform random option, including an untried one. With no scored evidence they use a uniform cold start; you may override or skip at any time.",
+        "The count and mean describe your entered outcomes. A small sample, subjective rating, unequal tasks, changes in circumstances and missing feedback limit what can be concluded. Suggestions are not evidence that a method is effective, and no real-world regret is calculated without an oracle."
+      ],
+      "change": [
+        "Switch Outcome to compare to Usefulness (1–5), set Exploration probability 0 and Save decision settings. Keep Familiarity New. Request a suggestion and inspect the count and mean it uses. It now compares usefulness observations rather than recall. Try Familiarity Practised, where no evidence has been entered, and observe the cold-start reason. Skip the suggestion without recording a choice.",
+        "In Save and manage records select Export JSON and optionally Export CSV. Use Import JSON to choose the downloaded JSON file and read its origin/count/date preview; select Import as new experiment only if you intend to keep a separate copy. Nothing is executed on import."
+      ],
+      "exercise": "Using a Fictional practice experiment, try Fixed schedule (select an approved Fixed activity and save settings), then Random assignment and Contextual suggestion, requesting suggestions without having to perform them. Record which calculations used previous scores and which ignored them. Export and reimport practice records, then delete just the selected practice copy if you wish: open Delete records from this browser, check the selected-experiment acknowledgement and choose Delete experiment. Explain whether the evidence supports a claim of causal effectiveness, and how you would plan a voluntary consistent comparison if you later chose to use actual records.",
+      "feedback": "Fixed schedule always suggests the approved fixed activity; Random assignment chooses among approved activities without using their means; Contextual suggestion uses the selected outcome and familiarity bucket when evidence is available. The tool records actual completed choices, including overrides, and observed feedback only. The sample is descriptive, not a causal comparison. JSON reimport creates an independent copy retaining origin and feedback dates. Delete experiment removes only the selected copy; Clear all personal records is a separate confirmed action that also removes other actual or practice experiments, so use it only if you intend to remove all such records. Exported files are not deleted.",
+      "takeaway": "This optional journal stores records locally in your browser profile and is useful as a record of decisions rather than a guarantee of outcomes. Continue to Project A for a full synthetic training and evaluation comparison, then consider which real problems need actions that affect later state.",
+      "activity": "personal-study"
+    }
+  ]
+}

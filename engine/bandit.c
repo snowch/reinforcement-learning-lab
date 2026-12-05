@@ -130,3 +130,46 @@ int bandit_choose(BanditChoice *choice, int mode, int manual_action,
     }
     return RL_OK;
 }
+
+
+/* Contextual policies receive the estimate scope selected by the runner;
+ * the pooled selector cannot observe which bucket the opportunity is in.
+ * Raw bucket counts are descriptive even for a context-blind policy. */
+int context_mode(int mode) {
+    return mode == MANUAL || mode == FIXED || mode == UNIFORM ||
+           mode == POOLED_EPSILON || mode == CONTEXTUAL_EPSILON;
+}
+int context_automatic(int mode) { return context_mode(mode) && mode != MANUAL; }
+
+int context_choose(BanditChoice *choice, int mode, int manual_action,
+                   const uint32_t counts[2], const int32_t sums[2],
+                   double epsilon, double branch, int uniform_action) {
+    if (!context_mode(mode)) return RL_CONFIG;
+    int adaptive = mode == POOLED_EPSILON || mode == CONTEXTUAL_EPSILON;
+    int rc = bandit_choose(choice, adaptive ? EPSILON : mode, manual_action,
+                           counts, sums, epsilon, branch, uniform_action);
+    if (rc) return rc;
+    if (adaptive && (!counts[0] || !counts[1])) {
+        /* Identical forced initialization rule for both adaptive scopes. */
+        choice->action = counts[0] ? 1 : 0;
+        choice->reason = B_CONTEXT_COLD_START;
+        for (int i = 0; i < 2; ++i) {
+            if (!counts[i]) choice->estimates[i] = -1.0;
+            choice->scores[i] = -1.0;
+        }
+    }
+    return RL_OK;
+}
+
+int context_greedy_action(const uint32_t counts[2], const int32_t sums[2]) {
+    /* A fitted policy uses zero selection estimate for unknown cells, but
+       these are not recorded observations. Tie lower index, no exploration. */
+    double m0 = counts[0] ? (double)sums[0] / counts[0] : 0.0;
+    double m1 = counts[1] ? (double)sums[1] / counts[1] : 0.0;
+    return m1 > m0 ? 1 : 0;
+}
+
+int context_reward_quarters(int context, int action) {
+    /* New=0 prefers Explain=1; Practised=1 prefers Recall=0. */
+    return action == 1 - context ? 3 : 1;
+}

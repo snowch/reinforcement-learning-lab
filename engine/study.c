@@ -13,6 +13,15 @@ static BanditChoice bandit_choice;
 static int bandit_probability_quarters[2];
 static uint32_t bandit_regret_half, bandit_increment_half, bandit_first20_counts[2];
 static int32_t bandit_first20_reward;
+static uint32_t context_rng, context_counts[2][2];
+static int32_t context_sums[2][2];
+static int context_current, context_scope; /* Scope: 0 none, 1 pooled, 2 bucket. */
+typedef struct {
+    int valid, mode, actions[2];
+    uint32_t train_seed, counts[2][2];
+    int32_t sums[2][2];
+} FrozenContextPolicy;
+static FrozenContextPolicy frozen;
 static int last_reward, last_action;
 static char source[RL_SOURCE_MAX];
 static uint32_t source_length, error_at;
@@ -28,7 +37,7 @@ int rl_reset(uint32_t seed, uint32_t limit) {
 }
 
 static int reset_common(uint32_t seed, uint32_t limit, int env) {
-    if (limit == 0 || limit > RL_HORIZON_MAX || env < STUDY || env > BANDIT_DEVICE) return RL_CONFIG;
+    if (limit == 0 || limit > RL_HORIZON_MAX || env < STUDY || env > CONTEXT_STUDY) return RL_CONFIG;
     environment = env;
     env_rng = seed;
     action_rng = seed ^ UINT32_C(0x9e3779b9);
@@ -48,7 +57,13 @@ static int reset_common(uint32_t seed, uint32_t limit, int env) {
     bandit_choice.reason = B_NONE;
     bandit_regret_half = bandit_increment_half = 0;
     bandit_first20_reward = 0;
+    context_current = -1;
+    context_scope = 0;
     for (int i = 0; i < 2; i++) {
+        for (int a = 0; a < 2; ++a) {
+            context_counts[i][a] = 0;
+            context_sums[i][a] = 0;
+        }
         bandit_choice.estimates[i] = bandit_choice.bonuses[i] = bandit_choice.scores[i] = -1.0;
         bandit_probability_quarters[i] = 0;
         bandit_first20_counts[i] = 0;
@@ -57,7 +72,9 @@ static int reset_common(uint32_t seed, uint32_t limit, int env) {
 }
 int rl_reset_env(uint32_t seed, uint32_t limit, int env) {
     if (env > BATTERY) return RL_CONFIG; /* Legacy model contracts unchanged. */
-    return reset_common(seed, limit, env);
+    int rc = reset_common(seed, limit, env);
+    if (!rc) frozen.valid = 0;
+    return rc;
 }
 int rl_reset_bandit(uint32_t seed, uint32_t limit, int env, int drift, double epsilon) {
     if ((env != BANDIT_STUDY && env != BANDIT_DEVICE) ||
@@ -69,7 +86,25 @@ int rl_reset_bandit(uint32_t seed, uint32_t limit, int env, int drift, double ep
     bandit_epsilon = epsilon;
     env_rng = bandit_mix32(seed ^ UINT32_C(0xa341316c));
     action_rng = bandit_mix32(seed ^ UINT32_C(0xc8013ea4));
+    frozen.valid = 0;
     return RL_OK;
+}
+static int reset_context_active(uint32_t seed, uint32_t limit, double epsilon) {
+    if (!(epsilon >= 0.0 && epsilon <= 1.0)) return RL_CONFIG;
+    int rc = reset_common(seed, limit, CONTEXT_STUDY);
+    if (rc) return rc;
+    bandit_epsilon = epsilon;
+    env_rng = bandit_mix32(seed ^ UINT32_C(0xa341316c));
+    action_rng = bandit_mix32(seed ^ UINT32_C(0xc8013ea4));
+    context_rng = bandit_mix32(seed ^ UINT32_C(0x7e95761e));
+    /* Prepare the observable first context, without taking an action. */
+    context_current = (int)(bandit_draw(&context_rng) >> 31);
+    return RL_OK;
+}
+int rl_reset_context(uint32_t seed, uint32_t limit, double epsilon) {
+    int rc = reset_context_active(seed, limit, epsilon);
+    if (!rc) frozen.valid = 0;
+    return rc;
 }
 uint32_t rl_steps(void) { return steps; }
 int rl_last_reward(void) { return last_reward; }
@@ -107,6 +142,29 @@ uint32_t rl_bandit_regret_half(void) { return bandit_regret_half; }
 uint32_t rl_bandit_increment_half(void) { return bandit_increment_half; }
 uint32_t rl_bandit_first20_count(int a) { return a == 0 || a == 1 ? bandit_first20_counts[a] : 0; }
 int32_t rl_bandit_first20_reward(void) { return bandit_first20_reward; }
+
+static int cell_valid(int c, int a) { return (c == 0 || c == 1) && (a == 0 || a == 1); }
+
+int rl_context_current(void) { return context_current; }
+int rl_context_scope(void) { return context_scope; }
+uint32_t rl_context_count(int c, int a) { return cell_valid(c, a) ? context_counts[c][a] : 0; }
+int32_t rl_context_sum(int c, int a) { return cell_valid(c, a) ? context_sums[c][a] : 0; }
+double rl_context_mean(int c, int a) {
+    uint32_t n = rl_context_count(c, a);
+    return n ? (double)context_sums[c][a] / n : -1.0;
+}
+double rl_context_sd(int c, int a) {
+    return cell_valid(c, a) ? bandit_sample_sd(context_counts[c][a], (uint32_t)context_sums[c][a]) : -1.0;
+}
+uint32_t rl_context_fit_count(int c, int a) {
+    return frozen.valid && cell_valid(c, a) ? frozen.counts[c][a] : 0;
+}
+int32_t rl_context_fit_sum(int c, int a) {
+    return frozen.valid && cell_valid(c, a) ? frozen.sums[c][a] : 0;
+}
+int rl_context_fit_action(int c) {
+    return frozen.valid && (c == 0 || c == 1) ? frozen.actions[c] : -1;
+}
 
 /*
  * A complete, deliberately bounded expression language, not C or JavaScript.
@@ -280,15 +338,22 @@ int rl_step(int mode, int manual_action) {
     if (environment != STUDY && (mode == LEARNER || mode == CODE)) return RL_CONFIG;
     int a;
     if (environment >= BANDIT_STUDY) {
-        if (!bandit_mode(mode)) return RL_CONFIG;
+        int contextual = environment == CONTEXT_STUDY;
+        if (contextual ? !context_mode(mode) : !bandit_mode(mode)) return RL_CONFIG;
         if (mode == MANUAL && manual_action != 0 && manual_action != 1) return RL_ACTION;
         /* Stage draws in a local copy: invalid decisions cannot advance RNG. */
         uint32_t next_policy = action_rng;
         double branch = (double)bandit_draw(&next_policy) / 4294967296.0;
         int uniform = (int)(bandit_draw(&next_policy) >> 31);
         BanditChoice choice;
-        int rc = bandit_choose(&choice, mode, manual_action, counts, sums, bandit_epsilon, branch, uniform);
+        int scope = mode == POOLED_EPSILON ? 1 : mode == CONTEXTUAL_EPSILON ? 2 : 0;
+        const uint32_t *chosen_counts = scope == 2 ? context_counts[context_current] : counts;
+        const int32_t *chosen_sums = scope == 2 ? context_sums[context_current] : sums;
+        int rc = contextual
+            ? context_choose(&choice, mode, manual_action, chosen_counts, chosen_sums, bandit_epsilon, branch, uniform)
+            : bandit_choose(&choice, mode, manual_action, counts, sums, bandit_epsilon, branch, uniform);
         if (rc) return rc;
+        context_scope = scope;
         bandit_choice = choice;
         action_rng = next_policy;
         a = choice.action;
@@ -355,15 +420,22 @@ int rl_step(int mode, int manual_action) {
             break;
         case BANDIT_STUDY:
         case BANDIT_DEVICE:
+        case CONTEXT_STUDY:
             /* Only now, after selecting a, does the environment use the model
                probabilities. The agent receives just the selected reward. */
             for (int i = 0; i < 2; i++)
-                bandit_probability_quarters[i] = bandit_reward_quarters(environment, bandit_drift, steps, i);
+                bandit_probability_quarters[i] = environment == CONTEXT_STUDY
+                    ? context_reward_quarters(context_current, i)
+                    : bandit_reward_quarters(environment, bandit_drift, steps, i);
             bandit_changed = environment == BANDIT_DEVICE && bandit_drift && steps >= 20;
             reward = bandit_draw(&env_rng) < (uint32_t)bandit_probability_quarters[a] * UINT32_C(0x40000000);
             bandit_increment_half = bandit_probability_quarters[a] == 3 ? 0u : 1u;
             bandit_regret_half += bandit_increment_half;
-            if (steps < 20) {
+            if (environment == CONTEXT_STUDY) {
+                /* Exactly the observed context/action cell receives feedback. */
+                context_counts[context_current][a]++;
+                context_sums[context_current][a] += reward;
+            } else if (steps < 20) {
                 bandit_first20_counts[a]++;
                 bandit_first20_reward += reward;
             }
@@ -375,6 +447,8 @@ int rl_step(int mode, int manual_action) {
     last_reward = reward;
     last_action = a;
     steps++;
+    if (environment == CONTEXT_STUDY)
+        context_current = rl_truncated() ? -1 : (int)(bandit_draw(&context_rng) >> 31);
     return RL_OK;
 }
 
@@ -434,6 +508,62 @@ int rl_repeat_bandit(int env, uint32_t seed, uint32_t limit, int mode, int drift
     if (rc) return rc;
     while (!rl_truncated()) {
         rc = rl_step(mode, 0);
+        if (rc) return rc;
+    }
+    return RL_OK;
+}
+
+int rl_repeat_context(uint32_t seed, uint32_t limit, int mode, double epsilon) {
+    if (!context_automatic(mode)) return RL_CONFIG;
+    int rc = rl_reset_context(seed, limit, epsilon);
+    if (rc) return rc;
+    while (!rl_truncated()) {
+        rc = rl_step(mode, 0);
+        if (rc) return rc;
+    }
+    return RL_OK;
+}
+
+/* Fit once into a separate snapshot. Evaluation resets only active state;
+ * the policy picks from the saved action map (or uniform baseline) and the
+ * new observations never update the fitted matrix or its policy. */
+int rl_context_fit(uint32_t seed, uint32_t limit, int mode, double epsilon) {
+    if (!context_automatic(mode) || !limit || limit > RL_HORIZON_MAX ||
+        !(epsilon >= 0.0 && epsilon <= 1.0)) return RL_CONFIG;
+    int trained = mode == POOLED_EPSILON || mode == CONTEXTUAL_EPSILON;
+    if (trained) {
+        int rc = rl_repeat_context(seed, limit, mode, epsilon);
+        if (rc) return rc;
+    } else {
+        /* Baselines fit no model and do not consume training decisions. */
+        int rc = reset_context_active(seed, limit, epsilon);
+        if (rc) return rc;
+    }
+    FrozenContextPolicy fit = {0};
+    fit.mode = mode;
+    fit.train_seed = seed;
+    for (int c = 0; c < 2; ++c) {
+        for (int a = 0; a < 2; ++a) {
+            fit.counts[c][a] = context_counts[c][a];
+            fit.sums[c][a] = context_sums[c][a];
+        }
+        fit.actions[c] = mode == UNIFORM ? -1 : mode == FIXED ? 0 :
+            mode == POOLED_EPSILON ? context_greedy_action(counts, sums) :
+            context_greedy_action(fit.counts[c], fit.sums[c]);
+    }
+    fit.valid = 1;
+    frozen = fit;
+    return RL_OK;
+}
+int rl_context_eval_trial(uint32_t seed, uint32_t limit) {
+    if (!frozen.valid || seed == frozen.train_seed) return RL_CONFIG;
+    int rc = reset_context_active(seed, limit, 0.0);
+    if (rc) return rc;
+    while (!rl_truncated()) {
+        /* No learned policy selector or adaptation during evaluation. */
+        int mode = frozen.mode == UNIFORM ? UNIFORM : MANUAL;
+        int action = frozen.actions[context_current];
+        rc = rl_step(mode, action);
         if (rc) return rc;
     }
     return RL_OK;

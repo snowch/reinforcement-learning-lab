@@ -1,0 +1,33 @@
+.personal-study{max-width:55rem;min-width:0}
+.privacy-note,.project-banner{background:var(--soft);border:1px solid var(--line);border-radius:.6rem;padding:1rem;margin-block:1.2rem}
+.privacy-note h2,.project-banner h2{margin:.1rem 0 .5rem}
+.project-banner p{margin:.25rem 0}
+.personal-section{border:1px solid var(--line);border-radius:.7rem;background:var(--surface);padding:clamp(.85rem,3vw,1.4rem);margin-block:1.15rem;min-width:0}
+.personal-section>h2{margin:.1rem 0 .75rem}
+.personal-section form>button,.personal-section details>button{margin-top:.65rem}
+.personal-section .field-grid{margin-block:.6rem}
+.personal-message:empty{display:none}
+.personal-message:not(:empty){border-left:3px solid var(--accent);padding:.4rem .65rem;background:var(--soft);overflow-wrap:anywhere}
+.personal-message[data-error="true"]{border-color:var(--focus);background:var(--note);color:var(--note-ink)}
+.personal-inline-form{display:flex;gap:.6rem;align-items:end;flex-wrap:wrap}
+.personal-inline-form>div{flex:1;min-width:min(100%,14rem)}
+.personal-inline-form>button{margin:0 0 .1rem!important}
+.activity-list{list-style:none;padding:0}
+.activity-list li{display:flex;justify-content:space-between;gap:.7rem;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--line);padding:.6rem 0;overflow-wrap:anywhere}
+.activity-list li:last-child{border-bottom:0}
+.checkbox-line{display:flex;align-items:flex-start;gap:.6rem;font-weight:500;margin:.7rem 0;min-height:32px}
+.checkbox-line input{width:1.25rem;height:1.25rem;min-height:0;margin-top:.18rem;flex:none;accent-color:var(--accent)}
+.suggestion-box{background:var(--soft);padding:.8rem;border-radius:.4rem;min-height:3rem;overflow-wrap:anywhere}
+.personal-estimate-note{margin:.5rem 0}
+#personal-estimates{min-width:35rem}
+.personal-card{border:1px solid var(--line);border-radius:.45rem;margin:.65rem 0;padding:.8rem;overflow-wrap:anywhere}
+.personal-card h3{font-size:1rem;margin:0 0 .45rem}
+.personal-card p{margin:.35rem 0}
+.personal-card dl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.35rem .65rem}
+.personal-card details{padding-bottom:.25rem}
+.personal-card .field-grid{margin:.6rem 0}
+.personal-card .actions{margin:.6rem 0}
+.personal-badge{display:inline-block;font-size:.78rem;font-weight:700;letter-spacing:.025em;color:var(--accent);background:var(--soft);border-radius:.3rem;padding:.15rem .4rem}
+.personal-metrics strong{overflow-wrap:normal;font-variant-numeric:tabular-nums}
+#personal-import-file{max-width:100%}
+@media(max-width:32rem){.personal-metrics strong{font-size:1.3rem}.personal-card dl{grid-template-columns:minmax(0,1fr)}.personal-card dd{margin-bottom:.4rem}.personal-section{padding:.8rem}.personal-inline-form>button{flex:none}}

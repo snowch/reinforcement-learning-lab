@@ -1,6 +1,6 @@
 {
   "title": "Decision-making reference",
-  "intro": "Return here when you meet a term in the experiments. Examples refer to synthetic study, delivery, energy and device-choice models, not measurements of real people, devices or journeys.",
+  "intro": "Return here when you meet a term in the experiments. Synthetic study, device, energy and delivery examples are model calculations, not real measurements. The separate local study tool can hold voluntary observations you enter yourself.",
   "terms": [
     {
       "term": "Observation",
@@ -177,6 +177,38 @@
     {
       "term": "Expected regret",
       "definition": "In the synthetic bandit with known model probabilities, the sum across actual choices of the best available expected reward minus the chosen action's expected reward. Also called pseudo-regret; not an observed counterfactual reward."
+    },
+    {
+      "term": "Context",
+      "definition": "Information about the current opportunity available before the action, such as whether the synthetic study topic is New or Practised."
+    },
+    {
+      "term": "Contextual bandit",
+      "definition": "A bandit in which the policy can use observable context to choose actions. In the lab's context model, the current action does not change future contexts or success probabilities."
+    },
+    {
+      "term": "Context bucket",
+      "definition": "A group of observations with the same selected context label. Separate estimates can be maintained for each context/action combination."
+    },
+    {
+      "term": "Cold start",
+      "definition": "A situation where no or few observations are available for an estimate. Initialization and exploration rules govern decisions until enough feedback has been collected to estimate something."
+    },
+    {
+      "term": "Counterfactual outcome",
+      "definition": "The result that would have occurred under a different action. An observed reward does not reveal the unchosen action's outcome."
+    },
+    {
+      "term": "Selection bias",
+      "definition": "Differences in collected observations caused by which choices were made, who or what was measured, or which feedback was recorded. Pooled sample means may reflect those differences rather than the effect of an action."
+    },
+    {
+      "term": "Frozen policy",
+      "definition": "An already fitted action-selection rule kept unchanged during evaluation. In the synthetic contextual project, evaluation rewards do not update the training estimates."
+    },
+    {
+      "term": "Online comparison",
+      "definition": "A comparison of behaviour within a decision budget in which a learning method may update using the rewards it receives. This differs from testing a frozen trained policy."
     }
   ]
 }

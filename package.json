@@ -1,19 +1,20 @@
 {
   "name": "reinforcement-learning-lab",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
   "engines": {
     "node": ">=24 <25"
   },
   "scripts": {
-    "build": "npm --prefix engine run build && node tools/build-site.mjs && node tools/manifest.mjs",
+    "build": "npm --prefix engine run build && node tools/build-site.mjs && node tools/source-archive.mjs && node tools/manifest.mjs",
     "serve": "node tools/serve.mjs",
     "test:browser": "playwright test",
-    "check": "node tools/check.mjs"
+    "check": "node tools/check.mjs",
+    "test:data": "node --test tests/personal-data.test.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2",
-    "@axe-core/playwright": "4.14.1"
+    "@axe-core/playwright": "4.14.1",
+    "@playwright/test": "1.65.2"
   }
 }
