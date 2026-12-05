@@ -1,0 +1,86 @@
+{
+  "chapter": 0,
+  "title": "Orientation and decisions",
+  "lessons": [
+    {
+      "id": "choose-observe-repeat",
+      "title": "Choose, observe, repeat",
+      "summary": "Make a study decision, inspect the recorded feedback and repeat the same experiment.",
+      "prerequisites": [],
+      "objective": "Identify the information available before a decision, the action chosen and the feedback that arrived afterwards, using a recorded interaction.",
+      "intro": [
+        "Imagine you have a few chances to practise a topic. You could attempt Recall (answer from memory), or Reread (read the explanation again). Which would you choose first? Here you will make the choices, but a small computer model will supply the feedback.",
+        "This model invents each opportunity: Recall has a 75% chance of simulated success (about three successes in four attempts on average), and Reread has a 25% chance (about one in four). These are invented teaching assumptions, not facts about which activity helps real people learn. Each choice is an action. The model reports numerical feedback called a reward: 1 for simulated success, or 0 for no simulated success.",
+        "A seed is a starting number used by a repeatable computer procedure to generate apparently random numbers. You can use the seed to investigate what can and cannot be reproduced."
+      ],
+      "workedExample": [
+        "Consider an illustrative log, not an executed result: you choose Reread and see a reward of 0. The choice is known before the reward. You cannot infer what would have happened had you chosen Recall instead. A trace is the actual record of choices and feedback in order."
+      ],
+      "prediction": "If you repeat the same two actions after resetting the experiment but keep the seed unchanged, will the feedback sequence match the first one? Write down why you think it will or will not.",
+      "instructions": [
+        "On a fresh visit the experiment is set to Manual mode, Seed 1 and eight available Decisions. If you have saved a previous draft, export any results you wish to keep and use Restore preset to start from those settings. Select Recall in Action, then press Step once.",
+        "Find the new row in the trace. Read Decision, Action and Reward. In the last-transition inspector, compare Previous decisions with Decisions after. Which number was known before choosing Recall?",
+        "Select Reread in Action and press Step again. Note both rewards in order. Total reward in the second trace row is their sum.",
+        "Press Reset. Keep Seed 1 and Manual mode. Select Recall and press Step, then select Reread and press Step. Compare the two new Reward entries with your notes."
+      ],
+      "interpretation": [
+        "A decision is recorded only after you have made it. For each row you know the action taken and the feedback that followed; the alternative action's reward was not observed. The sum of the observed rewards describes the simulated choices so far, not a measure of your own learning.",
+        "The same seed and same actions reproduce the model's feedback. That is helpful when checking that an experiment can be repeated. Repeating one seed does not give new independent evidence about the better choice."
+      ],
+      "change": [
+        "Change only Seed from 1 to 2. Press Reset, then repeat the same two Step actions (Recall, then Reread). Compare the new reward sequence with your notes. It might match by chance: different seeds do not guarantee different rewards.",
+        "To collect the remaining decisions for that seed, leave Action set to Reread and press Run. This repeats the selected action until the configured Decisions limit is reached. Truncated means the experiment's imposed limit stopped further decisions."
+      ],
+      "exercise": "Imagine a different simulation of choosing a language-practice activity. Before each decision you see how many activities have been tried. You try a vocabulary quiz and receive feedback of 1. In your notes, name the observation, action and reward. What can you say about the reward of the activity you did not try? Did the computer learn a decision rule from your choices in Manual mode?",
+      "feedback": "Observation: the number of earlier activities, known before the decision. Action: taking the vocabulary quiz. Reward: 1, received afterwards. The reward of the alternative activity was not observed and cannot be read from this result. In Manual mode you make the decisions; merely collecting feedback is not the same as a computer adapting its own way of choosing.",
+      "takeaway": "A trace records actual computations in a particular model. Replaying it is a check on reproducibility, not proof of real-world effectiveness. Next, compare ways to choose an action and see what it means for a program to learn.",
+      "preset": {
+        "seed": 1,
+        "horizon": 8,
+        "mode": "manual",
+        "source": "steps % 2"
+      }
+    },
+    {
+      "id": "rules-predictions-learners",
+      "title": "Rules, predictions and learners",
+      "summary": "Compare a fixed decision rule with one that learns from observed study feedback.",
+      "prerequisites": [
+        "choose-observe-repeat"
+      ],
+      "objective": "Distinguish a policy that follows a fixed rule, an outcome prediction and a policy that adapts using experience, even when a short run favours the fixed rule.",
+      "intro": [
+        "You chose every action in the first lesson. What if a program chose for you? A policy is a way of selecting actions. An always-Recall policy follows a fixed rule. A predictor might instead estimate the chance of success for each activity. Predictors can learn from data too, but an estimate is not a decision: a policy still has to choose.",
+        "A learner changes its estimates or preferences from feedback. This model's simple Learner mode tries Recall and then Reread so it has tried both. It then chooses the action with the larger observed mean reward; ties favour Recall. A mean is the sum of the rewards for an action divided by the number of times it has been chosen.",
+        "The model's actual success chances are still 75% and 25%. The learner does not see those values. It uses chosen actions and their feedback. We provide the model values here so you can understand what the experiment assumes, not because the learner is given the answer."
+      ],
+      "workedExample": [
+        "Suppose an illustrative record of three Recall choices contains rewards 1, 0, 1. Its mean reward is (1 + 0 + 1) divided by 3, or two thirds. That estimate can change after another observation. It is not necessarily the same as the probability defined by the model."
+      ],
+      "prediction": "Which mode will try both study activities, Fixed or Learner? Predict how you could tell from the trace without looking at the total reward. Would one higher total prove that the corresponding policy is always better?",
+      "instructions": [
+        "Use Seed 1 and eight Decisions. Select Fixed in Mode, press Reset and then Run. Fixed always selects Recall. In the table, inspect Times chosen for both actions and note the final Total reward.",
+        "Select Learner in Mode, keep Seed and Decisions unchanged, and press Reset. Press Step twice. In the trace, inspect Action and Reward. In the action table, read Mean reward for each action. Each mean now uses one observation.",
+        "Before pressing Step a third time, predict which action the learner will choose from the two current means. If they are equal, it favours Recall. Press Step to check. Press Run to finish the remaining decisions and compare Total reward with the fixed rule."
+      ],
+      "interpretation": [
+        "The fixed policy selects Recall even if it receives a 0. The learner accumulates feedback, updates the mean of the action just chosen and uses the available means for its next decision. Notice that an action with an early unlucky reward might be ignored for the rest of the session.",
+        "A simple rule is a useful comparison method, called a baseline. On one short simulated session either policy can look better. The always-Recall rule has been set up to pick the action this model gives the higher success chance; a learner starts without that knowledge. A single total cannot establish that learning is worthwhile."
+      ],
+      "change": [
+        "Keep Decisions at eight; change Seed from 1 to 2. Press Reset and Run in Learner mode. Then select Fixed, Reset and Run with that same seed. Do the results favour the same policy as before? Whether they do or not, two seeds are only a small sample.",
+        "Optional programming experiment: select Code in Mode. The Policy expression is steps % 2. The variable steps is the number of completed decisions; % means the remainder after division. Before the first decision steps is 0, so the expression yields 0 (Recall); then 1 (Reread), and so on. Press Reset and Run to inspect the actions.",
+        "Edit Policy expression to 1 - (steps % 2), press Reset, then Run. The first action should now be Reread and the sequence should still alternate. This is a change to an executed action-selection rule, not a change to the reward model. The expression cannot learn by itself; it depends only on the completed decision count."
+      ],
+      "exercise": "For a new device-choice simulation, a program estimates that a slow mode finishes correctly 9 times out of 10 and selects it every time using the same estimate. Is the estimate a prediction? Is the choice policy learning from feedback? Describe how you would tell whether an alternative learning policy was worthwhile without depending on one lucky run. Use your own example to explain how a prediction, rule and learner differ.",
+      "feedback": "The 9-out-of-10 estimate is a prediction about success. Always selecting slow mode is a fixed policy if the program never changes its estimate or choice in response to experience. To compare it with a learner, run both on the same range of opportunities, give each the same decision budget, and compare the recorded success totals over several seeds. Equal budgets matter because a policy with more attempts could collect more total reward for that reason alone. A predictor estimates an unknown outcome; a fixed rule always applies the same decision instructions; a learner changes something about how it chooses based on experience. An adaptive policy is not automatically preferable.",
+      "takeaway": "Learning means changing estimates or preferences from experience and using them for decisions. Comparing actual outcomes with a simple baseline helps decide whether the extra machinery is justified. In the next chapter, we will examine decisions that change what you can do later.",
+      "preset": {
+        "seed": 1,
+        "horizon": 8,
+        "mode": "fixed",
+        "source": "steps % 2"
+      }
+    }
+  ]
+}

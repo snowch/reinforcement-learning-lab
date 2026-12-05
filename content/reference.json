@@ -1,0 +1,54 @@
+{
+  "title": "Decision-making reference",
+  "intro": "Return here when you meet a term in the experiments. The examples refer to the synthetic study session, not to measurements of real human learning.",
+  "terms": [
+    {
+      "term": "Observation",
+      "definition": "Information available before making a choice, such as how many study activities have been tried and the feedback received so far. It need not contain everything about the surroundings."
+    },
+    {
+      "term": "Action",
+      "definition": "One choice the decision-maker can make, such as Recall or Reread in the study model."
+    },
+    {
+      "term": "Reward",
+      "definition": "A numerical feedback signal supplied after an action. In the study model, 1 means simulated success and 0 means no simulated success. A reward is a chosen measure, not a complete description of human benefit."
+    },
+    {
+      "term": "Seed",
+      "definition": "A starting number for the model's repeatable generator of apparently random numbers. The same seed, model version and sequence of actions let you repeat the study experiment."
+    },
+    {
+      "term": "Trace",
+      "definition": "A record of executed decisions and feedback, in order. It reports what happened on the chosen path, not results for paths that were not taken."
+    },
+    {
+      "term": "Policy",
+      "definition": "A way of choosing actions. An always-Recall rule is one policy; a rule that chooses using feedback accumulated so far is another."
+    },
+    {
+      "term": "Mean",
+      "definition": "The sum of numerical readings divided by the number of readings. For binary feedback (0 or 1), this is the fraction of readings that were 1. Without any readings, the mean is unknown."
+    },
+    {
+      "term": "Prediction",
+      "definition": "An estimate of an outcome that has not yet been observed. Making an estimate is different from choosing an action, though the estimate might inform a later choice."
+    },
+    {
+      "term": "Learner",
+      "definition": "A decision-making program that updates some of its estimates or preferences using experience and uses those updates when choosing actions."
+    },
+    {
+      "term": "Baseline",
+      "definition": "A comparison method, often deliberately simple, such as always selecting Recall. Evaluate a more complicated method against a baseline rather than judging it in isolation."
+    },
+    {
+      "term": "Reinforcement learning",
+      "definition": "A family of methods in which a decision-maker learns a policy using rewards obtained through interaction. This is different from human learning; it depends on the specific choices, observations and numerical feedback supplied."
+    },
+    {
+      "term": "Simulation",
+      "definition": "An executable model built from assumptions about a situation. Its results describe what happened in that model and need separate evidence before they can support claims about real situations."
+    }
+  ]
+}
