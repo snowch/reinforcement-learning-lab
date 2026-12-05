@@ -114,5 +114,9 @@ test('actual frozen Gymnasium holdouts share raw seeds; changing crossing change
  expect(changed.maps).toEqual(original.maps);
  expect(changed.rows['Detour at Depot']).toEqual(original.rows['Detour at Depot']);
  expect(changed.rows['Always Forward']).not.toEqual(original.rows['Always Forward']);
+ // Independent PCG64 second-draw fixture for these eight reset seeds:
+ // all exceed .25; only base10020 exceeds .75.
+ expect(original.rows['Always Forward'].map(r=>r.total)).toEqual([3,3,3,3,0,3,3,3]);
+ expect(changed.rows['Always Forward'].map(r=>r.total)).toEqual([0,0,0,0,0,0,0,0]);
  await testInfo.attach('python-holdout-evidence.json',{body:JSON.stringify({original,changed},null,2),contentType:'application/json'});
 });
