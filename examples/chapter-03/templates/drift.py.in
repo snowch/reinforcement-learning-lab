@@ -1,0 +1,20 @@
+SEEDS = [16, 17, 18, 19]
+DECISIONS = 40
+DRIFT_AFTER = DRIFT_VALUE
+EPSILON = .2
+
+# RUN_EXPERIMENT
+assert 0 < DRIFT_AFTER < DECISIONS
+for schedule in (None, DRIFT_AFTER):
+    print("Schedule:", "stationary" if schedule is None else f"drift after {schedule}")
+    for name, policy in (("Fixed",fixed),("Uniform",uniform),("Greedy",greedy),
+                         ("Epsilon-greedy",epsilon_greedy),("UCB",ucb)):
+        rows = []
+        for seed in SEEDS:
+            r = run(policy, seed, DECISIONS, EPSILON, schedule, device=True, split=DRIFT_AFTER)
+            rows.append(r)
+            print(name, seed, "reward", r["total"], "regret", r["regret"], "before/after boundary counts", r["periods"])
+        print(name, "mean reward/regret", round(float(np.mean([r["total"] for r in rows])),4),
+              round(float(np.mean([r["regret"] for r in rows])),4))
+print("Fixed policy boundary trace (oracle only):")
+run(fixed, SEEDS[0], DECISIONS, EPSILON, DRIFT_AFTER, device=True, trace=(DRIFT_AFTER, DRIFT_AFTER+1))

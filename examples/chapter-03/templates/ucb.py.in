@@ -1,0 +1,24 @@
+SEED = 16
+DECISIONS = 8
+
+
+def learner_ucb(t, count, mean, epsilon, rng):
+    unseen = np.flatnonzero(count == 0)
+    if len(unseen):
+        return int(unseen[0]), "unseen", None
+    BONUS_LINE
+    scores = mean + bonus
+    return best(scores), "UCB", scores.round(4).tolist()
+
+# RUN_EXPERIMENT
+for name, policy in (("Optimistic", optimistic), ("UCB", learner_ucb)):
+    print(name)
+    print(run(policy, SEED, DECISIONS, trace=True))
+# Equal counts give equal bonuses; higher observed mean wins.
+a, _, scores = learner_ucb(4, np.array([2, 2]), np.array([0., .5]), .2, None)
+print("Fixture scores", scores, "chosen", a)
+assert np.allclose(scores, [1.1774, 1.6774], atol=.0001) and a == 1, "Use the UCB bonus."
+# Unequal counts can reverse the observed-mean ranking.
+a, _, scores = learner_ucb(6, np.array([2, 4]), np.array([.5, .75]), .2, None)
+print("Unequal-count fixture scores", scores, "chosen", a)
+assert a == 0 and np.allclose(scores,[1.8386,1.6965],atol=.0001), "Use each arm's count."

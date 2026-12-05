@@ -1,0 +1,13 @@
+SEED = 16
+DECISIONS = 8
+EPSILON = EPSILON_VALUE
+
+# RUN_EXPERIMENT
+for name, policy in (("Greedy", greedy), ("Epsilon-greedy", epsilon_greedy), ("Uniform", uniform)):
+    print(name, "epsilon", EPSILON)
+    print(run(policy, SEED, DECISIONS, EPSILON, trace=True))
+# Endpoints, using the same random streams.
+assert run(epsilon_greedy, SEED, DECISIONS, 0)["actions"] == run(greedy, SEED, DECISIONS)["actions"]
+assert run(epsilon_greedy, SEED, DECISIONS, 1)["actions"] == run(uniform, SEED, DECISIONS)["actions"]
+assert best(np.array([.5, .5+1e-15])) == 0  # numerical tie
+print("Endpoint checks passed: epsilon 0 greedy; epsilon 1 uniform.")
