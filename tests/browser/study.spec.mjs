@@ -25,7 +25,7 @@ const alternating = Array.from({ length: 8 }, (_, i) => i % 2);
 const allRecall = Array(8).fill(0);
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const status = (page) => page.locator('#run-status');
-const rows = (page) => page.locator('#timeline tbody tr');
+const rows = (page) => page.locator('#timeline tbody tr:has(td:nth-child(2))');
 const sourceField = (page) => page.getByLabel('Policy expression', { exact: true });
 
 async function openLab(page) {
@@ -46,11 +46,13 @@ async function completeRun(page, count = 8) {
   await expect(rows(page)).toHaveCount(count);
 }
 
+async function openDisclosure(page, name) {
+  const summary = page.locator('details > summary').filter({ hasText: name });
+  await expect(summary).toBeVisible();
+  if (!await summary.evaluate(el => el.parentElement.open)) await summary.click();
+}
 async function openTools(page) {
-  const summary = page.locator('details > summary').filter({ hasText: /^Tools$/ });
-  if (await summary.count() && await summary.isVisible()) {
-    if (!await summary.evaluate(el => el.parentElement.open)) await summary.click();
-  }
+  await openDisclosure(page, /^Tools — save, import or restore$/);
 }
 
 async function exportRun(page) {
@@ -197,6 +199,8 @@ test('step is keyboard-operable and inspector distinguishes transition and horiz
   await expect(status(page)).toContainText(/Ready for another decision/i);
   await expect(rows(page)).toHaveCount(1);
   await expect(rows(page).first().getByRole('cell').nth(2)).toHaveText('1');
+  await openDisclosure(page, /^Inspect the last transition$/);
+  await expect(page.locator('#inspector')).toBeVisible();
   await expect(page.locator('#inspector')).toContainText(/Previous decisions/i);
   await expect(page.locator('#inspector')).toContainText(/Truncated/i);
 
@@ -300,6 +304,15 @@ test('follow both published chapter-0 lessons from their unmodified starting pre
     await expect(status(page)).toContainText(/Ready for another decision/i);
   }
   expect((await exportRun(page)).transitions).toEqual(firstTwo);
+  await page.getByLabel('Seed', { exact: true }).fill('2');
+  await button(page, 'Reset').click();
+  for (const action of ['0', '1']) {
+    await page.getByLabel('Action', { exact: true }).selectOption(action);
+    await button(page, 'Step').click();
+    await expect(status(page)).toContainText(/Ready for another decision/i);
+  }
+  await completeRun(page);
+  await assertTimeline(page, studyFixture(2, [0, 1, 1, 1, 1, 1, 1, 1]));
 
   // The second lesson's fixed baseline should start ready without user edits.
   await page.goto('lessons/rules-predictions-learners/');
@@ -315,6 +328,9 @@ test('follow both published chapter-0 lessons from their unmodified starting pre
   const partial = (await exportRun(page)).transitions;
   expect(partial.map(r => [r.action, r.reward])).toEqual([[0, 1], [1, 0]]);
   expect(partial[1].nextObservation).toMatchObject({ counts: [1, 1], means: [1, 0] });
+  await openDisclosure(page, /^Inspect counts and mean feedback$/);
+  await expect(page.locator('#estimates')).toBeVisible();
+  await expect(page.locator('#estimates')).toContainText(/Mean reward/i);
   await button(page, 'Step').click();
   await expect(status(page)).toContainText(/Ready for another decision/i);
   await expect(rows(page).nth(2).getByRole('cell').nth(1)).toHaveText(/Recall/i);
