@@ -1,0 +1,109 @@
+import {test,expect} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
+
+// Actual code-first runner smoke. No worker or network response is replaced.
+// PYTHON_ACTIVITY_PATH may select the review fixture until a canonical lesson
+// route is wired into the course. The base URL is the ordinary Playwright
+// runtime setting and remains same-origin.
+const route=process.env.PYTHON_ACTIVITY_PATH??'';
+const field=(p,id)=>p.locator('#python-'+id);
+const button=(p,name)=>p.getByRole('button',{name,exact:true});
+async function open(p){
+ await p.goto(route||'./');
+ await expect(button(p,'Run code')).toBeEnabled({timeout:30_000});
+ await expect(field(p,'source')).toBeEditable();
+ await expect(field(p,'output')).toHaveText('');
+ await expect(field(p,'status')).toContainText(/Ready/);
+}
+async function exec(p,source,{failed=false}={}){
+ await field(p,'source').fill(source);
+ await button(p,'Run code').click();
+ await expect(field(p,'status')).toHaveText(failed?/Run failed/:/Run complete/,{timeout:180_000});
+ return field(p,'output').textContent();
+}
+async function tools(p){const summary=p.getByText('Source and run details',{exact:true});if(!await summary.evaluate(el=>el.parentElement.open))await summary.click();}
+const code=(factor=2)=>`import numpy as np
+def value(x):
+    result = []
+    for i in range(4):
+        result.append(x * i)
+    return result
+values = np.array(value(${factor}), dtype=np.int64)
+print("values", values.tolist())
+print("total", int(values.sum()))
+print("dot", int(np.dot(values, values)))
+`;
+
+test('actual multiline Python and NumPy edit changes output; runtime and downloaded source are genuine',async({page},testInfo)=>{
+ test.setTimeout(360_000);
+ const requests=[],errors=[],wasm=[];
+ page.on('request',r=>requests.push(r.url()));
+ page.on('pageerror',e=>errors.push(e.message));
+ page.on('response',r=>{if(/\.wasm(?:\?|$)/.test(r.url()))wasm.push({url:r.url(),status:r.status(),mime:r.headers()['content-type']});});
+ await open(page);
+ await expect(button(page,'Stop')).toBeDisabled();
+ const source=code(2),output=await exec(page,source);
+ expect(output).toContain('values [0, 2, 4, 6]');expect(output).toContain('total 12');expect(output).toContain('dot 56');
+ await tools(page);await expect(field(page,'runtime')).toContainText(/python/i);await expect(field(page,'runtime')).toContainText(/numpy/i);
+ await field(page,'source').fill(code(3));await expect(field(page,'output-note')).toContainText(/Earlier output/);
+ expect(await field(page,'output').textContent()).toBe(output);
+ const modified=await exec(page,code(3));
+ expect(modified).toContain('values [0, 3, 6, 9]');expect(modified).toContain('total 18');expect(modified).toContain('dot 126');
+ const repeated=await exec(page,code(3));expect(repeated).toBe(modified);
+ const downloadPromise=page.waitForEvent('download');await button(page,'Download source').click();
+ const file=await downloadPromise;expect(file.suggestedFilename()).toMatch(/\.py$/);
+ expect(await readFile(await file.path(),'utf8')).toBe(code(3));
+ expect(errors).toEqual([]);expect(wasm.some(r=>r.status===200&&r.mime?.includes('application/wasm'))).toBe(true);
+ await testInfo.attach('actual-python-evidence.json',{body:JSON.stringify({source:code(3),modified,wasm,requests,errors},null,2),contentType:'application/json'});
+});
+
+test('own exercise, starter, reference and restore remain independent; reload never runs or restores results',async({page})=>{
+ test.setTimeout(240_000);
+ await open(page);const originalStarter=await field(page,'source').inputValue();
+ const starter='print("STARTER-DRAFT-37")\n',exercise='print("OWN-EXERCISE-DRAFT-45")\n';
+ await field(page,'source').fill(starter);await field(page,'draft').selectOption('exercise');
+ const originalExercise=await field(page,'source').inputValue();await field(page,'source').fill(exercise);
+ await button(page,'Reveal reference').click();await expect(field(page,'draft')).toHaveValue('reference');
+ await expect(field(page,'source')).not.toBeEditable();await expect(field(page,'source')).not.toHaveValue(exercise);
+ await field(page,'draft').selectOption('starter');await expect(field(page,'source')).toHaveValue(starter);
+ await field(page,'draft').selectOption('exercise');await expect(field(page,'source')).toHaveValue(exercise);
+ expect(await exec(page,exercise)).toContain('OWN-EXERCISE-DRAFT-45');
+ await page.reload();await expect(button(page,'Run code')).toBeEnabled();
+ await expect(field(page,'source')).toHaveValue(exercise);await expect(field(page,'output')).toHaveText('');
+ await expect(field(page,'status')).toContainText(/Ready/);await tools(page);
+ page.once('dialog',d=>d.accept());await button(page,'Restore draft').click();
+ await expect(field(page,'source')).toHaveValue(originalExercise);
+ await field(page,'draft').selectOption('starter');await expect(field(page,'source')).toHaveValue(starter);
+ page.once('dialog',d=>d.accept());await button(page,'Restore draft').click();await expect(field(page,'source')).toHaveValue(originalStarter);
+});
+
+test('real Python error reports traceback, fresh interpreter avoids prior globals, and corrected run succeeds',async({page})=>{
+ test.setTimeout(360_000);await open(page);
+ const a=await exec(page,'hidden_value = 37\nprint(hidden_value)\n');expect(a).toContain('37');
+ const b=await exec(page,'print("before error")\nprint(hidden_value)\n',{failed:true});
+ expect(b).toContain('before error');expect(b).toMatch(/NameError|not defined/i);
+ const c=await exec(page,'def broken(:\n    pass\n',{failed:true});expect(c).toMatch(/SyntaxError|invalid syntax/i);
+ const d=await exec(page,'print(sum(i*i for i in range(6)))\n');expect(d.trim()).toBe('55');
+});
+
+test('Stop terminates a real nonterminating Python loop and a fresh worker recovers',async({page})=>{
+ test.setTimeout(240_000);await open(page);
+ await field(page,'source').fill('print("loop started", flush=True)\nwhile True:\n    pass\n');
+ await button(page,'Run code').click();await expect(button(page,'Stop')).toBeEnabled();
+ await expect(field(page,'output')).toContainText('loop started',{timeout:180_000});
+ await expect(button(page,'Run code')).toBeDisabled();
+ await button(page,'Stop').click();await expect(field(page,'status')).toHaveText('Stopped.');
+ await expect(field(page,'output')).toContainText('loop started');
+ await expect(button(page,'Stop')).toBeDisabled();
+ const fresh=await exec(page,'print("fresh", 6 * 7)\n');expect(fresh.trim()).toBe('fresh 42');
+});
+
+test('large actual stdout is bounded; narrow source and output do not force page overflow',async({page},testInfo)=>{
+ test.setTimeout(240_000);await open(page);
+ const output=await exec(page,'print("X" * 35000)\n');
+ expect(output).toContain('XXXX');expect(output).toMatch(/omit|truncat|limit/i);
+ expect(Buffer.byteLength(output,'utf8')).toBeLessThanOrEqual(30200);
+ const width=await page.evaluate(()=>({viewport:document.documentElement.clientWidth,page:document.documentElement.scrollWidth}));
+ expect(width.page).toBeLessThanOrEqual(width.viewport);
+ await testInfo.attach('actual-python-output.png',{body:await page.screenshot({fullPage:true,caret:'initial'}),contentType:'image/png'});
+});
