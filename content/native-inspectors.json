@@ -1,0 +1,246 @@
+{
+  "schemaVersion": 1,
+  "sourceCommit": "fb76ba38d1de7f04045aac7f193f9cf80a9a2ed7",
+  "presets": {
+    "unknown-study-payoffs": {
+      "environment": "bandit-study-v1",
+      "seed": 16,
+      "horizon": 5,
+      "mode": "manual",
+      "epsilon": 0.2,
+      "tools": []
+    },
+    "try-or-use": {
+      "environment": "bandit-study-v1",
+      "seed": 16,
+      "horizon": 8,
+      "mode": "epsilon",
+      "epsilon": 0.2,
+      "tools": []
+    },
+    "optimism-and-uncertainty": {
+      "environment": "bandit-study-v1",
+      "seed": 16,
+      "horizon": 8,
+      "mode": "ucb",
+      "epsilon": 0.2,
+      "tools": []
+    },
+    "when-success-rates-change": {
+      "environment": "bandit-device-v1",
+      "seed": 16,
+      "horizon": 40,
+      "mode": "fixed",
+      "epsilon": 0.2,
+      "tools": [
+        "comparison"
+      ],
+      "schedule": "stationary"
+    },
+    "choose-with-context": {
+      "environment": "context-study-v1",
+      "seed": 16,
+      "horizon": 8,
+      "mode": "manual",
+      "epsilon": 0.2,
+      "tools": []
+    },
+    "separate-context-estimates": {
+      "environment": "context-study-v1",
+      "seed": 16,
+      "horizon": 40,
+      "mode": "pooled-epsilon",
+      "epsilon": 0.2,
+      "tools": [
+        "comparison"
+      ]
+    },
+    "feedback-is-not-counterfactual": {
+      "environment": "context-study-v1",
+      "seed": 16,
+      "horizon": 8,
+      "mode": "manual",
+      "epsilon": 0.2,
+      "tools": []
+    },
+    "small-energy-model": {
+      "environment": "energy-mdp-v1",
+      "seed": 9,
+      "horizon": 8,
+      "mode": "manual",
+      "startLevel": 1,
+      "tools": [
+        "planning"
+      ],
+      "harvestProbability": 0.5,
+      "planning": {
+        "algorithm": "value-iteration",
+        "gamma": 0.5,
+        "initialPolicy": [
+          1,
+          1
+        ]
+      }
+    },
+    "value-of-a-starting-level": {
+      "environment": "energy-mdp-v1",
+      "seed": 9,
+      "horizon": 8,
+      "mode": "fixed",
+      "startLevel": 1,
+      "tools": [
+        "planning",
+        "returns"
+      ],
+      "harvestProbability": 0.5,
+      "planning": {
+        "algorithm": "policy-iteration",
+        "gamma": 0.5,
+        "initialPolicy": [
+          1,
+          1
+        ]
+      }
+    },
+    "one-bellman-backup": {
+      "environment": "energy-mdp-v1",
+      "seed": 9,
+      "horizon": 8,
+      "mode": "manual",
+      "startLevel": 1,
+      "tools": [
+        "planning"
+      ],
+      "harvestProbability": 0.5,
+      "planning": {
+        "algorithm": "policy-iteration",
+        "gamma": 0.5,
+        "initialPolicy": [
+          1,
+          1
+        ]
+      }
+    },
+    "iterate-values-and-policies": {
+      "environment": "energy-mdp-v1",
+      "seed": 9,
+      "horizon": 8,
+      "mode": "manual",
+      "startLevel": 1,
+      "tools": [
+        "planning",
+        "returns"
+      ],
+      "harvestProbability": 0.5,
+      "planning": {
+        "algorithm": "value-iteration",
+        "gamma": 0.5,
+        "initialPolicy": [
+          1,
+          1
+        ]
+      }
+    },
+    "evaluate-and-improve-policy": {
+      "environment": "energy-mdp-v1",
+      "seed": 9,
+      "horizon": 8,
+      "mode": "manual",
+      "startLevel": 1,
+      "tools": [
+        "planning"
+      ],
+      "harvestProbability": 0.5,
+      "planning": {
+        "algorithm": "policy-iteration",
+        "gamma": 0.5,
+        "initialPolicy": [
+          0,
+          1
+        ]
+      }
+    },
+    "returns-from-experience": {
+      "environment": "energy-mdp-v1",
+      "seed": 9,
+      "horizon": 8,
+      "mode": "harvest-serve",
+      "startLevel": 1,
+      "tools": [
+        "learning"
+      ],
+      "harvestProbability": 0.5,
+      "learning": {
+        "algorithm": "mc-first",
+        "seed": 9,
+        "episodes": 1,
+        "horizon": 100,
+        "gamma": 0.5,
+        "alpha": 0.5,
+        "epsilon": 0.2
+      }
+    },
+    "improve-from-sampled-episodes": {
+      "environment": "energy-mdp-v1",
+      "seed": 9,
+      "horizon": 8,
+      "mode": "harvest-serve",
+      "startLevel": 1,
+      "tools": [
+        "learning",
+        "control-evaluation"
+      ],
+      "harvestProbability": 0.5,
+      "learning": {
+        "algorithm": "mc-control",
+        "seed": 9,
+        "episodes": 40,
+        "horizon": 100,
+        "gamma": 0.5,
+        "alpha": 0.5,
+        "epsilon": 0.2
+      }
+    },
+    "update-before-episode-end": {
+      "environment": "energy-mdp-v1",
+      "seed": 9,
+      "horizon": 8,
+      "mode": "harvest-serve",
+      "startLevel": 1,
+      "tools": [
+        "learning"
+      ],
+      "harvestProbability": 0.5,
+      "learning": {
+        "algorithm": "td0",
+        "seed": 9,
+        "episodes": 2,
+        "horizon": 100,
+        "gamma": 0.5,
+        "alpha": 0.5,
+        "epsilon": 0.2
+      }
+    },
+    "exact-vs-sampled-values": {
+      "environment": "energy-mdp-v1",
+      "seed": 9,
+      "horizon": 8,
+      "mode": "harvest-serve",
+      "startLevel": 1,
+      "tools": [
+        "learning",
+        "prediction-comparison"
+      ],
+      "harvestProbability": 0.5,
+      "learning": {
+        "algorithm": "mc-first",
+        "seed": 9,
+        "episodes": 4,
+        "horizon": 100,
+        "gamma": 0.5,
+        "alpha": 0.5,
+        "epsilon": 0.2
+      }
+    }
+  }
+}
