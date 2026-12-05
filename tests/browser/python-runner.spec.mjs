@@ -37,9 +37,9 @@ print("dot", int(np.dot(values, values)))
 test('actual multiline Python and NumPy edit changes output; runtime and downloaded source are genuine',async({page},testInfo)=>{
  test.setTimeout(360_000);
  const requests=[],errors=[],wasm=[];
- page.on('request',r=>requests.push(r.url()));
+ page.context().on('request',r=>requests.push(r.url()));
  page.on('pageerror',e=>errors.push(e.message));
- page.on('response',r=>{if(/\.wasm(?:\?|$)/.test(r.url()))wasm.push({url:r.url(),status:r.status(),mime:r.headers()['content-type']});});
+ page.context().on('response',r=>{if(/\.wasm(?:\?|$)/.test(r.url()))wasm.push({url:r.url(),status:r.status(),mime:r.headers()['content-type']});});
  await open(page);
  await expect(button(page,'Stop')).toBeDisabled();
  const source=code(2),output=await exec(page,source);
@@ -54,6 +54,9 @@ test('actual multiline Python and NumPy edit changes output; runtime and downloa
  const file=await downloadPromise;expect(file.suggestedFilename()).toMatch(/\.py$/);
  expect(await readFile(await file.path(),'utf8')).toBe(code(3));
  expect(errors).toEqual([]);expect(wasm.some(r=>r.status===200&&r.mime?.includes('application/wasm'))).toBe(true);
+ const origin=new URL(page.url()).origin;
+ expect(requests.filter(url=>/^https?:/.test(url)&&new URL(url).origin!==origin)).toEqual([]);
+ expect(requests.every(url=>!url.includes('total%20')&&!url.includes('values%20'))).toBe(true);
  await testInfo.attach('actual-python-evidence.json',{body:JSON.stringify({source:code(3),modified,wasm,requests,errors},null,2),contentType:'application/json'});
  await expect(field(page,'runtime')).toContainText(/numpy/i);
 });
@@ -93,7 +96,13 @@ test('Stop terminates a real nonterminating Python loop and a fresh worker recov
  await button(page,'Run code').click();await expect(button(page,'Stop')).toBeEnabled();
  await expect(field(page,'output')).toContainText('loop started',{timeout:180_000});
  await expect(button(page,'Run code')).toBeDisabled();
- await button(page,'Stop').click();await expect(field(page,'status')).toHaveText('Stopped.');
+ const frame=page.locator('iframe[title="Isolated Python runner"]');
+ await expect(frame).toHaveCount(1);
+ await expect(frame).toHaveAttribute('sandbox','allow-scripts');
+ const isolation=await frame.evaluate(f=>{try{void f.contentWindow.document;return false;}catch(e){return e.name==='SecurityError';}});
+ expect(isolation).toBe(true);
+ await button(page,'Stop').click();
+ await expect(frame).toHaveCount(0);await expect(field(page,'status')).toHaveText('Stopped.');
  await expect(field(page,'output')).toContainText('loop started');
  await expect(button(page,'Stop')).toBeDisabled();
  const fresh=await exec(page,'print("fresh", 6 * 7)\n');expect(fresh.trim()).toBe('fresh 42');
