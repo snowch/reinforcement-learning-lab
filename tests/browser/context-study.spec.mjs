@@ -231,8 +231,11 @@ test('selective feedback leaves counterfactual cells unknown; random selection s
 async function evaluatePolicy(page,{mode,trainSeed=16,trainHorizon=40,epsilon=.2,evalSeed=71,evalHorizon=40,trials=4}){
  await openDisclosure(page,/^Frozen-policy evaluation$/);
  await page.getByRole('combobox',{name:'Policy to evaluate',exact:true}).selectOption(mode);
- for(const [label,value] of [['Training seed',trainSeed],['Training decisions',trainHorizon],['Training epsilon',epsilon],['Holdout base seed',evalSeed],['Holdout decisions',evalHorizon],['Holdout trials',trials]])
-  await page.getByLabel(label,{exact:true}).fill(String(value));
+ for(const [label,value] of [['Training seed',trainSeed],['Training decisions',trainHorizon],['Training epsilon',epsilon],['Holdout base seed',evalSeed],['Holdout decisions',evalHorizon],['Holdout trials',trials]]){
+  const input=page.getByLabel(label,{exact:true});
+  if(await input.isEnabled())await input.fill(String(value));
+  else await expect(input).toHaveValue(String(value)); // baseline shares declared settings even if no fitting
+ }
  await btn(page,'Run evaluation').click();await expect(page.locator('#eval-status')).toContainText(/complete/i);
  let training=null,frozen=null;
  if(mode.includes('epsilon')){
@@ -248,6 +251,8 @@ async function evaluatePolicy(page,{mode,trainSeed=16,trainHorizon=40,epsilon=.2
  const archive=await download(page,'Export evaluation');
  expect(archive).toMatchObject({backend:'WebAssembly',engineVersion:'context-study-v1',stopReason:'complete',
    config:{mode,trainSeed,trainHorizon,epsilon,evalSeed,evalHorizon,trials},training,rows:expected,
+   policyActions:mode==='uniform'?null:mode==='fixed'?[0,0]:frozen,
+   holdoutSeeds:expected.map(row=>row.seed),
    summary:{n:trials,...stats(expected.map(r=>r.totalReward)),regret:stats(expected.map(r=>r.regret))}});
  expect(archive.rows.every(r=>r.seed!==trainSeed&&r.steps===evalHorizon)).toBe(true);
  await expect(page.locator('#eval-results tbody tr')).toHaveCount(trials);
@@ -260,6 +265,12 @@ async function evaluatePolicy(page,{mode,trainSeed=16,trainHorizon=40,epsilon=.2
 
 test('Project A actual frozen training is separate from held-out evaluation; policy mappings and budgets are reproducible',async({page},testInfo)=>{
  await page.goto('projects/adaptive-study/');await expect(btn(page,'Prepare experiment')).toBeEnabled();
+ await openDisclosure(page,/^Frozen-policy evaluation$/);
+ await page.getByLabel('Training seed',{exact:true}).fill('16');
+ await page.getByLabel('Holdout base seed',{exact:true}).fill('16');
+ await btn(page,'Run evaluation').click();
+ await expect(page.locator('#eval-status')).toContainText(/different|overlap/i);
+ await expect(page.locator('#eval-results tbody tr')).toHaveCount(0);
  const context=await evaluatePolicy(page,{mode:'contextual-epsilon'});
  const pooled=await evaluatePolicy(page,{mode:'pooled-epsilon'});
  const fixed=await evaluatePolicy(page,{mode:'fixed'});
@@ -279,4 +290,26 @@ test('Project A actual frozen training is separate from held-out evaluation; pol
  const layout=await page.evaluate(()=>({width:document.documentElement.scrollWidth,viewport:document.documentElement.clientWidth}));
  expect(layout.width).toBeLessThanOrEqual(layout.viewport);
  await testInfo.attach('project-a-frozen.png',{body:await page.screenshot({fullPage:true,caret:'initial'}),contentType:'image/png'});
+});
+
+
+test('frozen holdout worker supports pause/resume/cancel without presenting partial aggregate',async({page})=>{
+ await page.goto('projects/adaptive-study/');await expect(btn(page,'Prepare experiment')).toBeEnabled();
+ await openDisclosure(page,/^Frozen-policy evaluation$/);
+ await page.getByRole('combobox',{name:'Policy to evaluate',exact:true}).selectOption('contextual-epsilon');
+ await page.getByLabel('Holdout base seed',{exact:true}).fill('71');
+ await page.getByLabel('Holdout trials',{exact:true}).fill('100');
+ await btn(page,'Run evaluation').click();
+ await expect(page.locator('#eval-status')).toContainText(/Running/i);
+ const rows=page.locator('#eval-results tbody tr');
+ await expect.poll(()=>rows.count()).toBeGreaterThan(0);
+ await btn(page,'Pause evaluation').click();await expect(page.locator('#eval-status')).toContainText(/Paused/i);
+ const paused=await rows.count();
+ await new Promise(resolve=>setTimeout(resolve,250));await expect(rows).toHaveCount(paused);
+ await btn(page,'Resume evaluation').click();await expect.poll(()=>rows.count()).toBeGreaterThan(paused);
+ await btn(page,'Cancel evaluation').click();await expect(page.locator('#eval-status')).toContainText(/cancelled/i);
+ const partial=await download(page,'Export evaluation');
+ expect(partial.stopReason).toBe('cancelled');expect(partial.summary).toBeNull();
+ expect(partial.rows.length).toBeLessThan(100);expect(partial.training.policyActions).toEqual([1,0]);
+ await expect(page.locator('#eval-mean')).toHaveText('—');
 });
