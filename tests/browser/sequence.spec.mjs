@@ -330,3 +330,39 @@ test('comparison pause and cancel retain actual rows but never claim partial agg
   const partial=await downloadJSON(page,'Export comparison');
   expect(partial.stopReason).toBe('cancelled');expect(partial.summary).toBeNull();expect(partial.rows).toHaveLength(stopped);
 });
+
+test('workbench holds controls until delayed script initializes; actual browser fetch verifies loaded WASM bytes',async({page,context})=>{
+  let releaseModule;
+  const gate=new Promise(resolve=>{releaseModule=resolve;});
+  let intercepted=false;
+  await page.route('**/assets/workbench.mjs',async route=>{
+    intercepted=true;await gate;await route.continue();
+  });
+  try {
+    await page.goto('lessons/one-delivery-step/',{waitUntil:'commit'});
+    await expect.poll(()=>intercepted).toBe(true);
+    await expect(btn(page,'Run')).toBeDisabled();
+    await expect(btn(page,'Step')).toBeDisabled();
+    await expect(mode(page)).toBeDisabled();
+    await expect(page.getByLabel('Seed',{exact:true})).toBeDisabled();
+    await expect(status(page)).toContainText(/Loading workbench/i);
+  } finally {
+    releaseModule();
+  }
+  await expect(btn(page,'Run')).toBeEnabled();
+  await expect(mode(page)).toBeEnabled();
+  const responsePromise=context.waitForEvent('response',r=>/\.wasm(?:\?|$)/.test(r.url()));
+  await stepActions(page,[0],false);
+  const response=await responsePromise;
+  expect(response.ok()).toBe(true);
+  expect(response.headers()['content-type']).toMatch(/^application\/wasm(?:;|$)/i);
+  // Re-fetch from the browser itself (not a separate Node network client), so
+  // the check also works on actual Pages under a managed browser network.
+  const binary=await page.evaluate(async url=>{
+    const r=await fetch(url);const bytes=new Uint8Array(await r.arrayBuffer());
+    return {ok:r.ok,mime:r.headers.get('content-type'),magic:[...bytes.subarray(0,4)]};
+  },response.url());
+  expect(binary).toMatchObject({ok:true,magic:[0,97,115,109]});
+  expect(binary.mime).toMatch(/^application\/wasm(?:;|$)/i);
+  await checkTrace(page,delivery([0],4),'delivery-v1');
+});
