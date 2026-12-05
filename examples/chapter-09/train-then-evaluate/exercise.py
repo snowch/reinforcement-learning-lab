@@ -137,7 +137,7 @@ def train(episodes, target, crossing, seed, limit, gamma, alpha, epsilon, decisi
             budget_stop = decision_budget is not None and decisions >= decision_budget
             if terminated or truncated or budget_stop:
                 break
-        curve.append(dict(episode=episode, decisions=decisions, total=total,
+        curve.append(dict(episode=episode, seed=seed+episode-1, decisions=decisions, total=total,
                           discounted=discounted, terminated=terminated, truncated=truncated,
                           budget_stop=budget_stop))
         snapshots[episode] = q.copy()
@@ -161,6 +161,7 @@ assert train_seeds.isdisjoint(HOLDOUT_SEEDS)
 assert set(VALIDATION_SEEDS).isdisjoint(HOLDOUT_SEEDS)
 q, visits, curve, snapshots = train(max(CHECKPOINTS), q_target, TRAIN_CROSSING,
                                     TRAIN_SEED, LIMIT, GAMMA, ALPHA, EPSILON)
+print("Training seeds", sorted(train_seeds))
 print("Training trajectory: episode, cumulative decisions, return, discounted")
 for row in curve:
     print(row["episode"], row["decisions"], row["total"], round(row["discounted"], 4))

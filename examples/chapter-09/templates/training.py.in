@@ -23,7 +23,7 @@ def train(episodes, target, crossing, seed, limit, gamma, alpha, epsilon, decisi
             budget_stop = decision_budget is not None and decisions >= decision_budget
             if terminated or truncated or budget_stop:
                 break
-        curve.append(dict(episode=episode, decisions=decisions, total=total,
+        curve.append(dict(episode=episode, seed=seed+episode-1, decisions=decisions, total=total,
                           discounted=discounted, terminated=terminated, truncated=truncated,
                           budget_stop=budget_stop))
         snapshots[episode] = q.copy()

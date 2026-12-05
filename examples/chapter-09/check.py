@@ -62,6 +62,8 @@ for slug, wrong, right, failure, original_evidence, changed_evidence in cases:
         for result in (full, ablated):
             assert sum(sum(row) for row in result["visits"]) == 48
             assert result["curve"][-1]["decisions"] == 48 and result["curve"][-1]["budget_stop"]
+            assert all(row["seed"] == manifest["training_seed"]+row["episode"]-1 for row in result["curve"])
+            assert set(row["seed"] for row in result["curve"]).isdisjoint(manifest["holdout_seeds"])
             assert [row["seed"] for row in result["holdout"]] == manifest["holdout_seeds"]
         assert full["holdout"] == ablated["holdout"]
         assert "Repeat with declared settings matches all recorded results." in starter.stdout

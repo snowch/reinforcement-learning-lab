@@ -39,10 +39,6 @@
       "definition": "A decision-making program that updates some of its estimates or preferences using experience and uses those updates when choosing actions."
     },
     {
-      "term": "Baseline",
-      "definition": "A comparison method, often deliberately simple, such as always selecting Recall. Evaluate a more complicated method against a baseline rather than judging it in isolation."
-    },
-    {
       "term": "Reinforcement learning",
       "definition": "A family of methods in which a decision-maker learns a policy using rewards obtained through interaction. This is different from human learning; it depends on the specific choices, observations and numerical feedback supplied."
     },
