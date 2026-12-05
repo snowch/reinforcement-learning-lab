@@ -64,7 +64,7 @@ Only synthetic models may contain known counterfactual reward distributions. Act
 - Chapter 0: **published**. Merged at 45dbaaa (PR #18); deployed and verified by integration.
 - Chapters 1–2: **published**. Merged at 7d315ad (PR #19); independently verified on deployed Pages at four viewport widths (issue #4 closed).
 - Chapter 3: **published**. Merged at ef6009e (PR #20); deployed manifest and independent technical mobile smoke verified, live learner audit tracked separately.
-- Chapter 4 and Project A: **technically verified and learner-reviewed**. Merged at 4115634 (PR #21); deployed verification tracked separately by integration.
+- Chapter 4 and Project A: **published**. Merged at 4115634 (PR #21); independent deployed learner and QA checks passed, issue #6 closed.
 - Chapters 5–6: **drafted**. Five known-model planning and four experience-value lessons, awaiting actual integration, independent review and deployment.
 - Chapters 7–16 and projects B–E: **planned** only. None of these plans represent execution, completed material or published routes.
 
