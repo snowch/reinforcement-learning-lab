@@ -59,6 +59,15 @@ async function openDelete(page){
   const summary=page.getByText('Delete records from this browser',{exact:true});
   if(!await summary.evaluate(el=>el.parentElement.open))await summary.click();
 }
+async function noOldPersonalDOM(page,tokens){
+  // Check the full DOM, including hidden details and all form values, without
+  // claiming JavaScript heap erasure or browser-memory secure deletion.
+  const residue=await page.evaluate(()=>[
+    document.body.textContent,
+    ...Array.from(document.querySelectorAll('input,textarea,select'),el=>el.value),
+  ].join('\n'));
+  for(const token of tokens)expect(residue).not.toContain(token);
+}
 async function selectOptionByName(page,name){
   return field(page,'chosen').locator('option').filter({hasText:new RegExp('^'+name+'$')}).getAttribute('value');
 }
@@ -72,6 +81,7 @@ test('voluntary local study: consent, custom activities, override, delayed zero 
   const [dayA,dayB,dayC,dayD]=await dates(page);
   await page.evaluate(()=>localStorage.setItem('rl-lab:v1:draft:qa-private-preserve','unrelated lesson draft'));
   await field(page,'title').fill(sentinel);
+  await field(page,'subject').fill('QA private subject 83917');
   await field(page,'origin').selectOption('actual');
   await expect(field(page,'actual-consent')).toBeVisible();
   await button(page,'Create study experiment').click(); // unchecked actual consent must not create
@@ -179,6 +189,7 @@ test('voluntary local study: consent, custom activities, override, delayed zero 
   await openDelete(page);await expect(field(page,'clear-button')).toBeDisabled();
   await field(page,'clear-check').check();await button(page,'Clear all personal records').click();
   await expect(field(page,'active')).toBeHidden();
+  await noOldPersonalDOM(page,[sentinel,'QA private subject 83917','Cue QA','Explain QA','Fictional QA practice']);
   expect(await page.evaluate(key=>localStorage.getItem(key),STORE)).toBeNull();
   expect(await page.evaluate(()=>localStorage.getItem('rl-lab:v1:draft:qa-private-preserve'))).toBe('unrelated lesson draft');
   // A later deliberate new experiment must show ordinary saved status, not
@@ -212,6 +223,17 @@ test('personal imports reject malformed/oversized files and CSV neutralizes form
   await expect(field(page,'suggest')).toBeDisabled();
   await expect(field(page,'chosen')).toHaveValue('');
   await expect(field(page,'suggestion')).toContainText(/Settings changed/);
+  // Preview an actual local export without applying it, then delete the sole
+  // experiment. Its previous text and input values must not linger hidden.
+  await field(page,'import-file').setInputFiles({name:'old-private-fixture.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(original))});
+  await expect(field(page,'import-preview')).toContainText(/QA formula marker/);
+  await expect(field(page,'import-confirm')).toBeEnabled();
+  await openDelete(page);
+  await field(page,'delete-check').check();await button(page,'Delete experiment').click();
+  await expect(field(page,'active')).toBeHidden();
+  await expect(field(page,'import-confirm')).toBeDisabled();
+  await expect(field(page,'import-file')).toHaveValue('');
+  await noOldPersonalDOM(page,['=QA formula marker','+QA topic','@cue, "quoted"','Explain practice']);
 });
 
 test('personal store denied save stays tab-only with clear warning and export; unrelated drafts remain',async({page})=>{
