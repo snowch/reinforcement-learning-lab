@@ -62,7 +62,7 @@ Only synthetic models may contain known counterfactual reward distributions. Act
 ## Readiness
 
 - Chapter 0: **published**. Merged at 45dbaaa (PR #18); deployed and verified by integration.
-- Chapters 1–2: **technically verified and learner-reviewed**. Merged at 7d315ad (PR #19); Pages verification tracked separately by integration.
+- Chapters 1–2: **published**. Merged at 7d315ad (PR #19); independently verified on deployed Pages at four viewport widths (issue #4 closed).
 - Chapter 3: **drafted**. Four bandit lessons; awaiting integrated engine/workbench and independent reviews.
 - Chapters 4–16 and projects A–E: **planned** only. None of these plans represent execution, completed material or published routes.
 
