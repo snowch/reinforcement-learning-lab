@@ -163,7 +163,7 @@ function renderEvidence(project){
   for(const row of summary.rows){
     const tr=body.insertRow(),th=newEl('th',familiarityLabel(row.familiarity));th.scope='row';tr.append(th);
     const range=row.n===0?'Unknown':row.n===1?`${row.min} (one score)`:`${row.min}–${row.max}`;
-    for(const cell of [row.activityName+(row.active?'':' (retired)'),row.performed,row.n,prettyNumber(row.mean),range])tr.append(newEl('td',cell));
+    for(const cell of [row.activityName+(row.active?'':' (retired)'),row.performed,row.n,prettyNumber(row.mean),range,row.unscored,row.pendingRecall,row.skippedRecall])tr.append(newEl('td',cell));
   }
 }
 function scoreSelect(value,kind){

@@ -1,6 +1,7 @@
 import { mkdir, readFile, writeFile, copyFile, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { personalStudyBody, personalStudyAssets } from './personal-study-page.mjs';
 import { environments, defaultEnvironment, getEnvironment, modeLabel, comparisonModes, defaultBanditParams, validBanditParams } from '../web/environments.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dist');
@@ -12,7 +13,7 @@ const check = (condition, message) => { if (!condition) throw new Error(message)
 const nonempty = x => typeof x === 'string' && x.trim().length > 0;
 const strArray = x => Array.isArray(x) && x.length > 0 && x.every(nonempty);
 const slug = x => typeof x === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x);
-const allowedTools = ['returns','comparison'];
+const allowedTools = ['returns','comparison','evaluation'];
 function validatePreset(p, id) {
   check(p && Number.isInteger(p.seed) && p.seed>=0 && p.seed<=4294967295, `${id}: invalid seed`);
   const env=getEnvironment(p.environment);
@@ -20,6 +21,7 @@ function validatePreset(p, id) {
   check(env && env.modes.includes(p.mode), `${id}: invalid mode`);
   check((p.source===undefined && p.mode!=='code') || nonempty(p.source) && p.source.length<=256, `${id}: invalid source`);
   check(p.horizon===undefined || Number.isInteger(p.horizon) && p.horizon>=1 && p.horizon<=100, `${id}: invalid horizon`);
+  check(!p.tools?.includes('evaluation')||env.context, `${id}: frozen evaluation requires context-study-v1`);
   check(p.tools===undefined || Array.isArray(p.tools) && p.tools.every(tool=>allowedTools.includes(tool)), `${id}: invalid tools`);
 }
 const home = await get('content/home.json');
@@ -38,12 +40,25 @@ for (const chapter of chapters) {
     for (const key of ['title','summary','objective','prediction','exercise','feedback','takeaway']) check(nonempty(lesson[key]), `${lesson.id}: missing ${key}`);
     for (const key of ['intro','workedExample','instructions','interpretation','change']) check(strArray(lesson[key]), `${lesson.id}: invalid ${key}`);
     check(Array.isArray(lesson.prerequisites) && lesson.prerequisites.every(id=>seen.has(id)), `${lesson.id}: prerequisites must refer to earlier lesson IDs`);
-    validatePreset(lesson.preset, lesson.id);
+    if(lesson.activity==='personal-study') check(lesson.preset===undefined,`${lesson.id}: personal study uses the standalone tool, not a synthetic preset`);
+    else {check(lesson.activity===undefined,`${lesson.id}: unknown activity`);validatePreset(lesson.preset, lesson.id);}
     seen.add(lesson.id);
   }
 }
 const lessons = chapters.flatMap(chapter=>chapter.lessons.map(lesson=>({...lesson, chapter:chapter.chapter})));
 check(lessons.length, 'No lessons');
+const projectFiles=await readdir(path.join(root,'content/projects')).catch(error=>error.code==='ENOENT'?[]:Promise.reject(error));
+const projects=await Promise.all(projectFiles.filter(name=>name.endsWith('.json')).sort().map(name=>get(`content/projects/${name}`)));
+const projectIds=new Set();
+for(const project of projects){
+  check(slug(project.id)&&!projectIds.has(project.id),`Invalid or duplicate project ID: ${project.id}`);
+  projectIds.add(project.id);
+  check(nonempty(project.title)&&nonempty(project.summary)&&strArray(project.intro)&&nonempty(project.takeaway),`${project.id}: invalid project copy`);
+  check(Array.isArray(project.prerequisites)&&project.prerequisites.every(id=>seen.has(id)),`${project.id}: invalid project prerequisites`);
+  check(Array.isArray(project.sections)&&project.sections.length>0,`${project.id}: missing project sections`);
+  for(const section of project.sections)check(nonempty(section.title)&&strArray(section.paragraphs)&&(section.steps===undefined||strArray(section.steps)),`${project.id}: invalid project section`);
+  validatePreset(project.preset,project.id);
+}
 const lessonLink = (base,lesson) => `${base}lessons/${lesson.id}/`;
 function chrome(title, base, body, lab=false) {
   return `<!doctype html>
@@ -64,6 +79,7 @@ ${lab ? `  <script type="module" src="${base}assets/workbench.mjs"></script>` : 
   <nav aria-label="Main navigation">
     <a href="${base}#course">Course</a>
     <a href="${base}playground/">Playground</a>
+    ${projects.length?`<a href="${base}projects/">Projects</a>`: ''}
     <a href="${base}reference/">Reference</a>
   </nav></div>
 </header>
@@ -88,6 +104,7 @@ function workbench(id,preset,base) {
         <div class="field"><label for="mode">Mode</label><select id="mode">${env.modes.map(mode=>option(mode,modeLabel(mode,env))).join('')}</select></div>
         <div class="field" id="schedule-field" hidden><label for="schedule">Reward schedule</label><select id="schedule">${option('stationary','Stationary')}${option('drift','Drift after 20 decisions')}</select></div>
         <div class="field" id="epsilon-field" hidden><label for="epsilon">Epsilon</label><input id="epsilon" type="number" inputmode="decimal" min="0" max="1" step="any" value="${initial.epsilon??0.2}"></div>
+        <div class="field context-observation" id="context-observation" hidden><span class="hint">Current context</span><strong id="current-context">Prepare experiment to observe the first context.</strong></div>
         <div class="field" id="action-field"><label for="action">Action</label><select id="action">${env.actions.map((action,i)=>option(i,action)).join('')}</select></div>
       </div>
       <p class="hint" id="mode-help"></p>
@@ -99,7 +116,7 @@ function workbench(id,preset,base) {
       </div>
     </fieldset>
     <div class="actions" role="group" aria-label="Experiment controls">
-      <button id="run" class="primary" disabled>Run</button><button id="step" disabled>Step</button><button id="pause" disabled>Pause</button><button id="resume" disabled>Resume</button><button id="cancel" disabled>Cancel</button><button id="reset" disabled>Reset</button>
+      <button id="prepare" hidden disabled>Prepare experiment</button><button id="run" class="primary" disabled>Run</button><button id="step" disabled>Step</button><button id="pause" disabled>Pause</button><button id="resume" disabled>Resume</button><button id="cancel" disabled>Cancel</button><button id="reset" disabled>Reset</button>
     </div>
     <p class="status" id="run-status" role="status" aria-live="polite">Loading workbench…</p>
     <p id="startup-help" class="hint">Controls become available when the local workbench has loaded. If it does not load, check your connection and reload.</p>
@@ -114,10 +131,13 @@ function workbench(id,preset,base) {
     <div id="state-view" class="state-view" hidden><h3>Model state</h3><div id="state-graphic" class="state-graphic" aria-hidden="true"></div><p id="state-value">No decision yet.</p><p id="state-outcome" class="hint"></p></div>
     <div id="bandit-feedback" hidden>
       <p class="hint">Expected regret uses the teaching model’s true rates, not an observed alternative reward.</p>
+      <section id="context-matrix-section" hidden aria-labelledby="context-matrix-heading"><h3 id="context-matrix-heading">Observed feedback by context</h3><p class="hint">Each row is one familiarity/action cell. An unknown mean means no observed score. Scroll the table sideways if needed.</p>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Observed feedback by context"><table id="context-matrix"><caption>Recorded context and activity estimates</caption><thead><tr><th scope="col">Familiarity</th><th scope="col">Activity</th><th scope="col">Times chosen</th><th scope="col">Mean reward</th><th scope="col">Sample spread (SD)</th></tr></thead><tbody></tbody></table></div>
+      </section>
       <div id="bandit-learning-slot"></div>
       <p><strong>Latest decision reason:</strong> <span id="bandit-decision-reason">No decision yet.</span></p>
       <details id="bandit-inspection"><summary>Inspect estimates and decision</summary>
-        <p>Counts and means describe observed chosen rewards. An unknown mean is not a zero reward. Selection estimates and scores are the values used <em>before</em> the action; a dash means unavailable or not used.</p>
+        <p id="selection-scope" class="hint" hidden></p><p>Counts and means describe observed chosen rewards. An unknown mean is not a zero reward. Selection estimates and scores are the values used <em>before</em> the action; a dash means unavailable or not used.</p>
         <p class="hint">Scroll the table sideways if needed. Displayed values are rounded; exports preserve full precision.</p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Candidate action estimates"><table id="bandit-candidates"><caption>Pre-action candidates</caption><thead><tr><th scope="col">Action</th><th scope="col">Observed mean before</th><th scope="col">Selection estimate</th><th scope="col">Bonus</th><th scope="col">Score</th></tr></thead><tbody></tbody></table></div>
         <p>After the chosen reward arrives, only the selected activity’s sample changes. The sample-average update adds the difference between reward and old mean divided by the new count; the first reward is the first mean.</p>
@@ -129,7 +149,7 @@ function workbench(id,preset,base) {
     <p class="hint table-hint" id="timeline-hint">Scroll the table sideways if columns are out of view.</p>
     <div class="table-wrap" id="timeline-wrap" tabindex="0" role="region" aria-label="Scrollable decision timeline">
       <table id="timeline"><caption>Executed decisions, in order.</caption>
-      <thead><tr><th scope="col">Decision</th><th scope="col">Action</th><th scope="col">Reward</th><th scope="col">Total reward</th><th scope="col">Source</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State before</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State after</th><th class="bandit-column" scope="col" hidden>Decision reason</th><th class="bandit-column" scope="col" hidden>Regret increment (oracle)</th><th class="bandit-column" scope="col" hidden>Model period (oracle)</th></tr></thead>
+      <thead><tr><th scope="col">Decision</th><th scope="col">Action</th><th scope="col">Reward</th><th scope="col">Total reward</th><th scope="col">Source</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State before</th><th class="state-column" scope="col"${env.stateFields.length?'':' hidden'}>State after</th><th class="bandit-column" scope="col" hidden>Decision reason</th><th class="bandit-column" scope="col" hidden>Regret increment (oracle)</th><th class="bandit-column model-period-column" scope="col" hidden>Model period (oracle)</th><th class="context-column" scope="col" hidden>Context before</th><th class="context-column" scope="col" hidden>Next context</th></tr></thead>
       <tbody></tbody></table>
     </div>
     <details id="detail-inspection"><summary>Inspect the last transition</summary><p>Compare the observed values before and after one action. Terminated means a natural environment end; truncated means the selected decision limit stopped the run before a natural end. If both would coincide, termination takes priority.</p><dl id="inspector"><dt>Last transition</dt><dd>No decision yet.</dd></dl></details>
@@ -164,12 +184,34 @@ function workbench(id,preset,base) {
       <div class="table-wrap" id="comparison-wrap" tabindex="0" role="region" aria-label="Comparison trials"><table id="comparison-results"><caption>Executed trials, in seed sequence.</caption><thead><tr><th scope="col">Seed</th><th scope="col">Total reward</th><th scope="col">Decisions</th><th scope="col">Stop reason</th><th scope="col" class="comparison-bandit-column" hidden>Expected regret</th><th scope="col" class="comparison-bandit-column" hidden>Action counts</th></tr></thead><tbody></tbody></table></div>
       <button id="compare-export" disabled>Export comparison</button>
       <details id="period-breakdown" hidden><summary>Period breakdown</summary><p>First 20 and later choices and total rewards come from each actual trial. The split is a descriptive view of both schedules, not an extra fitted policy.</p><p class="hint">Scroll the table sideways if needed.</p><div class="table-wrap" id="period-wrap" tabindex="0" role="region" aria-label="Trial period breakdown"><table id="period-results"><caption>Trial periods</caption><thead><tr><th scope="col">Seed</th><th scope="col">First 20 counts</th><th scope="col">First 20 reward</th><th scope="col">Later counts</th><th scope="col">Later reward</th></tr></thead><tbody></tbody></table></div></details>
-      <details id="comparison-history" hidden><summary>Completed comparisons</summary><p>Up to eight completed batches are retained in this workbench tab until you restore its preset, switch environments or reload. Only compare like settings: match environment, schedule, base seed, decisions and trials. Policy and its parameters are the differences of interest.</p>
+      <details id="context-breakdown" hidden><summary>Context breakdown</summary><p>These counts and sums come from the chosen rewards within each familiarity group in each actual trial. Unknown alternatives remain unobserved. Scroll the table sideways if needed.</p><div class="table-wrap" tabindex="0" role="region" aria-label="Trial context breakdown"><table id="context-results"><caption>Trial context/action evidence</caption><thead><tr><th scope="col">Seed</th><th scope="col">New counts</th><th scope="col">New reward sums</th><th scope="col">Practised counts</th><th scope="col">Practised reward sums</th></tr></thead><tbody></tbody></table></div></details>
+      <details id="comparison-history" hidden><summary>Completed comparisons</summary><p>Up to eight completed batches stay in this workbench tab until you restore its preset, switch environments or reload. When comparing policies, match environment, schedule (if applicable), base seed, decisions and trials. To test one condition such as schedule, keep the other settings constant.</p>
         <label for="history-select">View comparison batch</label><select id="history-select" disabled><option value="latest">Latest batch</option></select>
         <p class="hint">Scroll the summary table sideways if needed. Selecting a batch changes the raw result view above, not the experiment settings.</p>
         <div class="table-wrap" tabindex="0" role="region" aria-label="Completed comparison history"><table id="history-results"><caption>Completed batches, most recent first</caption><thead><tr><th scope="col">Batch</th><th scope="col">Policy</th><th scope="col">Reward mean (min–max)</th><th scope="col">Regret mean (min–max)</th><th scope="col">Runs</th><th scope="col">Settings</th></tr></thead><tbody></tbody></table></div>
         <button id="history-clear" disabled>Clear comparison history</button>
       </details>
+    </details>`:''}
+    ${toolVisible('evaluation')?`<details id="evaluation-panel" hidden><summary>Frozen-policy evaluation</summary>
+      <p>Fit one contextual or context-blind policy on the declared training seed and budget, then freeze its action choices before running the held-out scenarios. Fixed and Uniform are baselines: no fitting is performed for them, and training fields identify the shared comparison setup. No held-out reward changes the frozen policy.</p>
+      <div class="field-grid">
+        <div class="field"><label for="eval-policy">Policy to evaluate</label><select id="eval-policy" disabled>${['fixed','uniform','pooled-epsilon','contextual-epsilon'].map(mode=>option(mode,mode==='fixed'?'Fixed':modeLabel(mode,getEnvironment('context-study-v1')))).join('')}</select></div>
+        <div class="field"><label for="eval-train-seed">Training seed</label><input id="eval-train-seed" type="number" min="0" max="4294967295" step="1" inputmode="numeric" value="16" disabled></div>
+        <div class="field"><label for="eval-train-horizon">Training decisions</label><input id="eval-train-horizon" type="number" min="1" max="100" step="1" inputmode="numeric" value="40" disabled></div>
+        <div class="field"><label for="eval-epsilon">Training epsilon</label><input id="eval-epsilon" type="number" min="0" max="1" step="any" inputmode="decimal" value="0.2" disabled></div>
+        <div class="field"><label for="eval-seed">Holdout base seed</label><input id="eval-seed" type="number" min="0" max="4294967295" step="1" inputmode="numeric" value="99" disabled></div>
+        <div class="field"><label for="eval-horizon">Holdout decisions</label><input id="eval-horizon" type="number" min="1" max="100" step="1" inputmode="numeric" value="40" disabled></div>
+        <div class="field"><label for="eval-trials">Holdout trials</label><input id="eval-trials" type="number" min="2" max="100" step="1" inputmode="numeric" value="4" disabled></div>
+      </div>
+      <div class="actions" role="group" aria-label="Evaluation controls"><button id="eval-run" class="primary" disabled>Run evaluation</button><button id="eval-pause" disabled>Pause evaluation</button><button id="eval-resume" disabled>Resume evaluation</button><button id="eval-cancel" disabled>Cancel evaluation</button></div>
+      <p class="status" id="eval-status" role="status">Ready for a frozen-policy evaluation.</p><p id="eval-config" class="hint"></p>
+      <h3>Training snapshot and frozen policy</h3><dl id="eval-training"><dt>Training</dt><dd>No evaluation yet.</dd></dl>
+      <p class="hint">An unseen training estimate falls back to zero for frozen selection; ties select the first activity. Uniform remains random during evaluation, without learning. The two phases use distinct declared seeds.</p>
+      <h3>Held-out results (no learning)</h3>
+      <div class="metrics comparison-metrics" role="group" aria-label="Holdout summary"><div><span>Holdout runs</span><strong id="eval-n">—</strong></div><div><span>Mean total reward</span><strong id="eval-mean">—</strong></div><div><span>Minimum reward</span><strong id="eval-min">—</strong></div><div><span>Maximum reward</span><strong id="eval-max">—</strong></div><div><span>Mean expected regret</span><strong id="eval-regret-mean">—</strong></div><div><span>Regret range</span><strong id="eval-regret-range">—</strong></div></div>
+      <p class="hint">Each row is an actual held-out synthetic trial. Scroll within the table for more rows or columns. Record or export these results before starting another evaluation.</p>
+      <div class="table-wrap eval-table-wrap" tabindex="0" role="region" aria-label="Held-out trials"><table id="eval-results"><caption>Frozen-policy trial results</caption><thead><tr><th scope="col">Seed</th><th scope="col">Total reward</th><th scope="col">Expected regret</th><th scope="col">Decisions</th><th scope="col">New counts</th><th scope="col">Practised counts</th></tr></thead><tbody></tbody></table></div>
+      <button id="eval-export" disabled>Export evaluation</button>
     </details>`:''}
     <details><summary>Tools — save, import or restore</summary>
       <p>Experiment setup is kept on this device, if storage is available. Results are never regenerated on reload. No personal records are collected by these simulations.</p>
@@ -187,7 +229,7 @@ async function page(route,content){ const target=path.join(out,route,'index.html
 await rm(out,{recursive:true,force:true});
 await mkdir(path.join(out,'assets'),{recursive:true});
 const cards=chapters.map(chapter=>`<section class="chapter"><p class="eyebrow">Chapter ${chapter.chapter}</p><h3>${h(chapter.title)}</h3><ul class="lesson-list">${chapter.lessons.map(lesson=>`<li><a href="${lessonLink('./',lesson)}">${h(lesson.title)}</a><p>${h(lesson.summary)}</p></li>`).join('')}</ul></section>`).join('');
-await page('',chrome(home.title,'./',`<section class="hero"><p class="eyebrow">A hands-on course in decisions</p><h1>${h(home.title)}</h1>${paragraphs(home.intro)}<a class="button-link primary" href="${lessonLink('./',lessons[0])}">Start with the first lesson</a></section><section id="course"><h2>Available lessons</h2><p>${lessons.length} available lesson${lessons.length===1?'':'s'} · Early course release. More chapters are planned; this index lists only the lessons in this build.</p>${cards}</section>${home.sections.map(section=>`<section class="reading"><h2>${h(section.title)}</h2>${paragraphs(section.paragraphs)}</section>`).join('')}`));
+await page('',chrome(home.title,'./',`<section class="hero"><p class="eyebrow">A hands-on course in decisions</p><h1>${h(home.title)}</h1>${paragraphs(home.intro)}<a class="button-link primary" href="${lessonLink('./',lessons[0])}">Start with the first lesson</a></section><section id="course"><h2>Available lessons</h2><p>${lessons.length} available lesson${lessons.length===1?'':'s'} · Early course release. More chapters are planned; this index lists only the lessons in this build.</p>${cards}</section>${projects.length?`<section class="reading"><h2>Practical projects</h2><ul>${projects.map(project=>`<li><a href="./projects/${project.id}/">${h(project.title)}</a> — ${h(project.summary)}</li>`).join('')}</ul></section>`:''}${home.sections.map(section=>`<section class="reading"><h2>${h(section.title)}</h2>${paragraphs(section.paragraphs)}</section>`).join('')}`));
 for (const [i,lesson] of lessons.entries()) {
   const base='../../', prior=lesson.prerequisites.map(id=>lessons.find(l=>l.id===id));
   await page(`lessons/${lesson.id}`,chrome(lesson.title,base,`<article>
@@ -196,26 +238,40 @@ for (const [i,lesson] of lessons.entries()) {
   <p><strong>Learning objective:</strong> ${h(lesson.objective)}</p>${paragraphs(lesson.intro)}
   <h2>Worked example</h2>${paragraphs(lesson.workedExample)}
   <h2>Predict and try</h2><p class="callout">${h(lesson.prediction)}</p>${list(lesson.instructions)}</div>
-  ${workbench(lesson.id,lesson.preset,base)}
+  ${lesson.activity==='personal-study'?`<section class="reading callout"><h2>Try the local study tool</h2><p>You can use fictional practice instead of entering real personal information.</p><p><a class="button-link primary" href="${base}tools/study-experiment/">Open My study experiment</a></p><p><a href="${base}projects/adaptive-study/">Read the adaptive study project</a>.</p></section><script type="module" src="${base}assets/lesson-note.mjs"></script>`:workbench(lesson.id,lesson.preset,base)}
   <div class="reading"><h2>Make sense of the result</h2>${paragraphs(lesson.interpretation)}
   <h2>Change one thing</h2>${list(lesson.change)}
   <h2>Check your understanding</h2><p>${h(lesson.exercise)}</p>
-  <label for="mastery-note">Your own explanation (optional)</label><textarea id="mastery-note" rows="4" maxlength="2000"></textarea>
+  <label for="mastery-note">Your own explanation (optional)</label><textarea id="mastery-note" data-lesson-id="${h(lesson.id)}" rows="4" maxlength="2000"></textarea>
   <details><summary>Reveal explanation</summary><p>${h(lesson.feedback)}</p></details>
   <h2>Takeaway</h2><p>${h(lesson.takeaway)}</p>
   <nav class="lesson-nav" aria-label="Lesson sequence">${i>0?`<a href="${lessonLink(base,lessons[i-1])}">← ${h(lessons[i-1].title)}</a>`:'<span></span>'}${i+1<lessons.length?`<a href="${lessonLink(base,lessons[i+1])}">${h(lessons[i+1].title)} →</a>`:`<a href="${base}#course">Course overview →</a>`}</nav>
-  </div></article>`,true));
+  </div></article>`,lesson.activity!=='personal-study'));
 }
 await page('playground',chrome('Playground','../',`<div class="reading"><p class="eyebrow">Independent workspace</p><h1>Playground</h1><p>Try another decision rule or bring back an exported run. Choose an environment to use the same models and worker as the lessons. Each environment has an independent local draft.</p></div>${workbench('playground',lessons[0].preset,'../')}`,true));
+if(projects.length){
+  await page('projects',chrome('Practical projects','../',`<div class="reading"><h1>Practical projects</h1><p>Investigate a decision problem with original synthetic models and voluntary local tools. Compare simple baselines, interpret evidence and know when not to use learning.</p><ul>${projects.map(project=>`<li><a href="./${project.id}/">${h(project.title)}</a><p>${h(project.summary)}</p></li>`).join('')}</ul></div>`));
+  for(const project of projects){
+    const base='../../';
+    const personalProject=project.id==='adaptive-study';
+    const projectSection=(section,index)=>`<section id="project-step-${index+1}"><h2>${h(section.title)}</h2>${paragraphs(section.paragraphs)}${section.steps?list(section.steps):''}${index===1?`<p><a href="#experiment">Go to the workbench</a>${project.preset.tools?.includes('comparison')?' · <a href="#comparison-panel">Go to Compare seeds</a>':''}</p>`:(index===2||index===3)&&project.preset.tools?.includes('evaluation')?`<p><a href="#evaluation-panel">Go to Frozen-policy evaluation</a></p>`:''}</section>`;
+    await page(`projects/${project.id}`,chrome(project.title,base,`<article><div class="reading"><p class="eyebrow">Applied decision laboratory</p><h1>${h(project.title)}</h1><p class="lede">${h(project.summary)}</p><p><strong>Before you start:</strong> ${project.prerequisites.map(id=>{const lesson=lessons.find(l=>l.id===id);return `<a href="${lessonLink(base,lesson)}">${h(lesson.title)}</a>`;}).join(', ')}</p>${paragraphs(project.intro)}${personalProject?`<p><a class="button-link primary" href="${base}tools/study-experiment/">Open My study experiment</a></p>`:''}${projectSection(project.sections[0],0)}${personalProject?`<p><a href="#project-step-2">Online comparison instructions</a> · <a href="#project-step-3">Frozen evaluation instructions</a></p>`:''}</div>
+      ${workbench('project-'+project.id,project.preset,base)}
+      <div class="reading">${project.sections.slice(1).map((section,index)=>projectSection(section,index+1)).join('')}<h2>Takeaway</h2><p>${h(project.takeaway)}</p><p><a href="${base}source/">Inspect and download the complete model and project source</a></p></div></article>`,true));
+  }
+}
+await page('tools/study-experiment',chrome('My study experiment','../../',personalStudyBody('../../')));
 await page('reference',chrome(reference.title,'../',`<div class="reading"><h1>${h(reference.title)}</h1><p>${h(reference.intro)}</p><dl class="glossary">${reference.terms.map(t=>`<dt>${h(t.term)}</dt><dd>${h(t.definition)}</dd>`).join('')}</dl></div>`));
 await page('getting-started',chrome('Getting started','../',`<div class="reading"><h1>Getting started</h1><p>You only need a browser. The study simulation runs locally in a WebAssembly engine inside a worker. Start with the guided lesson before exploring the playground independently.</p><p><a class="button-link primary" href="${lessonLink('../',lessons[0])}">Open the first lesson</a></p><p><a href="../using-the-workbench/">Learn how to use the controls</a>.</p></div>`));
-await page('using-the-workbench',chrome('Using the workbench','../',`<div class="reading"><h1>Using the workbench</h1><p>Each decision is one simulated action. In Manual mode, choose an available action. Step asks the engine for one decision, then stops. Run continues until the model ends or reaches the selected decision limit (in Manual mode, it repeats the selected action).</p><h2>Control a run</h2><p>Pause stops scheduling new decisions; an already requested decision may finish first. Resume continues. Cancel stops the worker and retains decisions already received. Reset clears the trace while retaining your setup; it does not run automatically.</p><h2>Change and replay</h2><p>Edits to the setup end the current worker. Prior results are marked stale until you run the new setup. Use the same seed and the same actions for a repeatable trial. After a completed trial, Run or Step starts another trial.</p><h2>Inspect and save</h2><p>The decision timeline and inspection panels show the values returned by actual engine execution. Export run saves its configuration, source and decisions in a JSON file. Import run previews the configuration; Use imported configuration opens an independent tab-only draft. The original draft is preserved. Manual choices can be repeated using the exported timeline.</p><h2>Implementation scope</h2><p>Code mode executes a bounded arithmetic expression rather than general-purpose JavaScript or Python. The environment, action choice and expression are executed by the WebAssembly engine. There are no arbitrary host calls or loops. Other modes use prepared rules; editing configuration is not code execution. Returns computes mathematical weights from the executed rewards; Compare seeds runs fresh simulator trials, with a shared maximum decision limit and reproducible mixed seeds.</p><p>Offline installation is not included in this initial slice. An initial connection is needed to obtain the page and engine.</p><p><a href="../playground/">Open the playground</a></p></div>`));
-for(const name of ['styles.css','workbench.mjs','worker.mjs','favicon.svg','environments.mjs']) await copyFile(path.join(root,'web',name),path.join(out,'assets',name));
+await page('using-the-workbench',chrome('Using the workbench','../',`<div class="reading"><h1>Using the workbench</h1><p>Each decision is one simulated action. In Manual mode, choose an available action. Contextual models require Prepare experiment first: the worker reveals the actual current context before any choice, without taking a step. Step asks the engine for one decision, then stops. Run continues until the model ends or reaches the selected decision limit (in Manual mode, it repeats the selected action).</p><h2>Control a run</h2><p>Pause stops scheduling new decisions; an already requested decision may finish first. Resume continues. Cancel stops the worker and retains decisions already received. Reset clears the trace while retaining your setup; it does not run automatically.</p><h2>Change and replay</h2><p>Edits to the setup end the current worker. Prior results are marked stale until you run the new setup. Use the same seed and the same actions for a repeatable trial. After a completed trial, Run or Step starts another trial.</p><h2>Inspect and save</h2><p>The decision timeline and inspection panels show the values returned by actual engine execution. Export run saves its configuration, source and decisions in a JSON file. Import run previews the configuration; Use imported configuration opens an independent tab-only draft. The original draft is preserved. Manual choices can be repeated using the exported timeline.</p><h2>Implementation scope</h2><p>Code mode executes a bounded arithmetic expression rather than general-purpose JavaScript or Python. The environment, action choice and expression are executed by the WebAssembly engine. There are no arbitrary host calls or loops. Other modes use prepared rules; editing configuration is not code execution. Returns computes mathematical weights from the executed rewards; Compare seeds runs fresh simulator trials, with a shared maximum decision limit and reproducible mixed seeds.</p><p>Offline installation is not included in this initial slice. An initial connection is needed to obtain the page and engine.</p><p><a href="../playground/">Open the playground</a></p></div>`));
+for(const name of ['styles.css','workbench.mjs','worker.mjs','favicon.svg','environments.mjs','lesson-note.mjs',...personalStudyAssets]) await copyFile(path.join(root,'web',name),path.join(out,'assets',name));
 await copyFile(path.join(root,'engine/engine.wasm'),path.join(out,'assets/engine.wasm'));
 await mkdir(path.join(out,'source'),{recursive:true});
 const sourceFiles=['study.c','study.h','bandit.c','bandit.h','native.c','README.md','build.mjs','test.mjs','test-worker-host.mjs','package.json','package-lock.json'];
 for (const name of sourceFiles) await copyFile(path.join(root,'engine',name),path.join(out,'source',name));
-await page('source',chrome('Model source','../',`<div class="reading"><h1>Model and replay source</h1><p>The editable expression is the complete policy decision program. For independent native replay, download all of the engine files below into a directory named <code>engine</code>. For the worker protocol tests, create a sibling directory named <code>web</code> and save the browser worker source there as <code>worker.mjs</code>. Run the commands in engine/README.md from their parent directory. Run exports record the learner expression, seed, decision limit, action choices, and actual feedback. Comparison exports record base seed, trial configuration, actual trial seeds and raw trial results. These inputs and the supplied source reproduce the models independently of the website.</p><ul>${sourceFiles.map(name=>`<li><a href="./${name}" download>${name}</a></li>`).join('')}<li><a href="../assets/worker.mjs" download>Browser worker source (save in web/)</a></li><li><a href="../assets/engine.wasm" download>Compiled WebAssembly</a></li></ul></div>`));
-await writeFile(path.join(out,'course.json'),JSON.stringify({schemaVersion:1,chapters},null,2)+'\n');
+for(const name of personalStudyAssets)await copyFile(path.join(root,'web',name),path.join(out,'source',name));
+await copyFile(path.join(root,'tools/personal-study-page.mjs'),path.join(out,'source/personal-study-page.mjs'));
+await page('source',chrome('Model source','../',`<div class="reading"><h1>Model and replay source</h1><p>The editable expression is the complete policy decision program. For independent native replay, download all of the engine files below into a directory named <code>engine</code>. For the worker protocol tests, create a sibling directory named <code>web</code> and save the browser worker source there as <code>worker.mjs</code>. Run the commands in engine/README.md from their parent directory. Run exports record the learner expression, seed, decision limit, action choices, and actual feedback. Comparison exports record base seed, trial configuration, actual trial seeds and raw trial results. These inputs and the supplied source reproduce the models independently of the website.</p><p><a href="./engine-source.tar.gz" download>Download complete engine source archive (.tar.gz)</a></p><ul>${sourceFiles.map(name=>`<li><a href="./${name}" download>${name}</a></li>`).join('')}<li><a href="../assets/worker.mjs" download>Browser worker source (save in web/)</a></li><li><a href="../assets/engine.wasm" download>Compiled WebAssembly</a></li></ul><h2>Local study tool source</h2><ul>${[...personalStudyAssets,'personal-study-page.mjs'].map(name=>`<li><a href="./${name}" download>${name}</a></li>`).join('')}</ul></div>`));
+await writeFile(path.join(out,'course.json'),JSON.stringify({schemaVersion:1,chapters,projects},null,2)+'\n');
 await writeFile(path.join(out,'.nojekyll'),'');
 console.log(`Built ${lessons.length} lessons, playground and reference. WASM: ${(await stat(path.join(out,'assets','engine.wasm'))).size} bytes.`);

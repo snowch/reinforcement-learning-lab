@@ -1,4 +1,4 @@
-import { defaultEnvironment, environmentOf, getEnvironment, modeLabel, modeDescription, formatState, comparisonModes, defaultBanditParams, validBanditParams, reasonLabel } from './environments.mjs';
+import { defaultEnvironment, environmentOf, getEnvironment, modeLabel, modeDescription, formatState, comparisonModes, defaultBanditParams, validBanditParams, reasonLabel, usesEpsilon, contextLabel } from './environments.mjs';
 const $ = id => document.getElementById(id);
 const lab = $('experiment');
 if (!lab) throw new Error('Missing experiment container');
@@ -13,14 +13,18 @@ const env = () => getEnvironment(selectedEnvironment);
 const currentPreset = () => selectedEnvironment === environmentOf(preset) ? {...preset} : {environment:selectedEnvironment,seed:preset.seed,horizon:env().horizon,mode:'manual',source:'steps % 2',...(env().bandit?defaultBanditParams:{})};
 const MAX_IMPORT = 256 * 1024;
 let worker = null, timeout = null, timer = null, serial = 0;
-let waiting = false, ready = false, phase = 'idle', intent = null;
+let waiting = false, ready = false, phase = 'idle', intent = null, preparedObservation=null;
 let trace = [], resultConfig = null, engineVersion = null, backend = null, stopReason = null, stale = false;
 let imported = null, importedDraft = false, importSerial = 0;
 let calcWorker=null, calcTimer=null, calcTimeout=null, calcSerial=0, calculation=null;
 let compareWorker=null, compareTimeout=null, compareSerial=0, comparePhase='idle', comparison=null;
 let comparisonHistory=[], selectedBatch='latest', batchNumber=0;
+let evalWorker=null,evalTimeout=null,evalSerial=0,evalPhase='idle',evaluation=null;
 const mainBusy = () => ['loading','running','stepping','paused'].includes(phase);
 const comparisonBusy = () => ['loading','running','pausing','paused','resuming'].includes(comparePhase);
+const evaluationBusy=()=>['loading','running','pausing','paused','resuming'].includes(evalPhase);
+const startPrompt=()=>env().context?'Ready to prepare.':'Ready to start.';
+const freshActionPrompt=()=>env().context?'Prepare experiment starts another trial.':'Run or Step starts another trial.';
 
 function validConfig(c, requireAscii = false) {
   return c && Number.isInteger(c.seed) && c.seed >= 0 && c.seed <= 4294967295 &&
@@ -31,8 +35,8 @@ function validConfig(c, requireAscii = false) {
 function readNumeric(id){return $(id).value===''?NaN:Number($(id).value);}
 function config() {
   const currentEpsilon=readNumeric('epsilon');
-  const epsilon=$('mode').value==='epsilon'||Number.isFinite(currentEpsilon)&&currentEpsilon>=0&&currentEpsilon<=1?currentEpsilon:0.2;
-  return {environment:selectedEnvironment,seed:$('seed').value === '' ? NaN : Number($('seed').value), horizon:$('horizon').value === '' ? NaN : Number($('horizon').value), mode:$('mode').value, source:$('source').value,...(env().bandit?{schedule:env().drift?$('schedule').value:'stationary',epsilon}: {})};
+  const epsilon=usesEpsilon($('mode').value)||Number.isFinite(currentEpsilon)&&currentEpsilon>=0&&currentEpsilon<=1?currentEpsilon:0.2;
+  return {environment:selectedEnvironment,seed:$('seed').value === '' ? NaN : Number($('seed').value), horizon:$('horizon').value === '' ? NaN : Number($('horizon').value), mode:$('mode').value, source:$('source').value,...(env().bandit?{...(!env().context?{schedule:env().drift?$('schedule').value:'stationary'}:{}),epsilon}: {})};
 }
 function remember() {
   if (importedDraft) return;
@@ -46,7 +50,7 @@ function remember() {
 function showMode() {
   $('action-field').hidden = $('mode').value !== 'manual';
   $('code-field').hidden = $('mode').value !== 'code';
-  $('epsilon-field').hidden = $('mode').value!=='epsilon'||!env().bandit;
+  $('epsilon-field').hidden = !usesEpsilon($('mode').value)||!env().bandit;
   $('mode-help').textContent = modeDescription($('mode').value,env());
 }
 function loadDraft() {
@@ -74,22 +78,31 @@ function setEnvironment(id) {
   $('action').replaceChildren(...model.actions.map((name,i)=>new Option(name,String(i))));
   const learning=$('learning-inspection');
   learning.hidden=Boolean(model.stateFields.length);
-  learning.open=Boolean(model.bandit);
+  learning.open=Boolean(model.bandit&&!model.context);
+  learning.querySelector('summary').textContent=model.context?'Inspect pooled counts and mean feedback':'Inspect counts and mean feedback';
   $(model.bandit?'bandit-learning-slot':'learning-home').append(learning);
   $('bandit-feedback').hidden=!model.bandit;
   $('bandit-regret-card').hidden=!model.bandit;
   $('sample-spread-note').hidden=!model.bandit;
   $('timeline-hint').textContent=model.bandit?'Scroll within the table for more decisions or columns.':'Scroll the table sideways if columns are out of view.';
   $('schedule-field').hidden=!model.drift;
+  $('prepare').hidden=!model.context;
+  $('context-observation').hidden=!model.context;
+  $('context-matrix-section').hidden=!model.context;
+  $('selection-scope').hidden=!model.context;
+  if($('evaluation-panel'))$('evaluation-panel').hidden=!model.context;
   for(const column of document.querySelectorAll('.bandit-column,.sample-spread'))column.hidden=!model.bandit;
+  for(const column of document.querySelectorAll('.context-column'))column.hidden=!model.context;
+  for(const column of document.querySelectorAll('.model-period-column'))column.hidden=!model.bandit||model.context;
   if($('compare-run')){
     $('comparison-policy').replaceChildren(...comparisonModes(model).map(mode=>new Option(mode==='fixed'?'Fixed':modeLabel(mode,model),mode)));
     $('comparison-regret').hidden=!model.bandit;
-    $('period-breakdown').hidden=!model.bandit;
+    $('period-breakdown').hidden=!model.bandit||model.context;
+    $('context-breakdown').hidden=!model.context;
     $('comparison-history').hidden=!model.bandit;
     for(const column of document.querySelectorAll('.comparison-bandit-column'))column.hidden=!model.bandit;
     $('comparison-explanation').textContent=model.bandit
-      ? 'Compare fresh online learning runs with the same maximum Decisions and reward schedule above. Each trial starts with fresh estimates and a reproducible mixed seed. Match the seed, trials and budget across policies. Expected regret uses the teaching oracle, not observed alternatives. These samples do not establish independent statistical evidence or frozen-policy performance.'
+      ? model.context?'Compare fresh online learning runs with the same Decisions, context model and mixed seed list. Each trial starts with fresh estimates. Expected regret uses the teaching oracle, not observed alternatives. These are online learning comparisons, not frozen-policy evaluation.':'Compare fresh online learning runs with the same maximum Decisions and reward schedule above. Each trial starts with fresh estimates and a reproducible mixed seed. Match the seed, trials and budget across policies. Expected regret uses the teaching oracle, not observed alternatives. These samples do not establish independent statistical evidence or frozen-policy performance.'
       : 'Run multiple fresh simulations using the same maximum Decisions as the setup above. Choose a prepared fixed or random policy. The seed mixer produces a reproducible sequence of trial seeds; the raw seeds are shown below. For a deterministic model such as the delivery route, these seeds affect the random policy choices, not the route itself. These are descriptive runs, not proof of independent samples or real-world effectiveness.';
   }
   $('state-view').hidden=!model.stateFields.length;
@@ -126,22 +139,31 @@ function status(message, newPhase) {
   $('export').disabled = trace.length === 0;
 }
 function syncControls() {
-  const active=mainBusy(), comparing=comparisonBusy();
-  $('run').disabled=active||comparing;
-  $('step').disabled=active||comparing;
-  $('action').disabled=active||comparing;
-  $('reset').disabled=comparing;
-  $('restore').disabled=comparing;
-  for(const id of ['seed','horizon','mode','source','schedule','epsilon','environment','import-run','return-draft']) if ($(id)) $(id).disabled=comparing;
-  $('import-use').disabled=comparing||!imported;
+  const active=mainBusy(), comparing=comparisonBusy(), evaluating=evaluationBusy(), batchBusy=comparing||evaluating;
+  const contextReady=!env().context||(worker&&ready&&phase==='ready');
+  $('prepare').disabled=!env().context||active||batchBusy||Boolean(worker&&ready);
+  $('run').disabled=active||batchBusy||!contextReady;
+  $('step').disabled=active||batchBusy||!contextReady;
+  $('action').disabled=active||batchBusy||!contextReady;
+  $('reset').disabled=batchBusy;
+  $('restore').disabled=batchBusy;
+  for(const id of ['seed','horizon','mode','source','schedule','epsilon','environment','import-run','return-draft']) if ($(id)) $(id).disabled=batchBusy;
+  $('import-use').disabled=batchBusy||!imported;
   if ($('compare-run')) {
-    $('compare-run').disabled=active||comparing;
+    $('compare-run').disabled=active||batchBusy;
     $('compare-pause').disabled=comparePhase!=='running';
     $('compare-resume').disabled=comparePhase!=='paused';
     $('compare-cancel').disabled=!comparing;
-    for (const id of ['comparison-seed','comparison-trials','comparison-policy','comparison-epsilon']) $(id).disabled=comparing;
-    $('history-select').disabled=comparing||!comparisonHistory.length;
-    $('history-clear').disabled=comparing||!comparisonHistory.length;
+    for (const id of ['comparison-seed','comparison-trials','comparison-policy','comparison-epsilon']) $(id).disabled=batchBusy;
+    $('history-select').disabled=batchBusy||!comparisonHistory.length;
+    $('history-clear').disabled=batchBusy||!comparisonHistory.length;
+  }
+  if($('eval-run')){
+    $('eval-run').disabled=active||batchBusy||!env().context;
+    $('eval-pause').disabled=evalPhase!=='running';
+    $('eval-resume').disabled=evalPhase!=='paused';
+    $('eval-cancel').disabled=!evaluating;
+    for(const id of ['eval-policy','eval-train-seed','eval-train-horizon','eval-epsilon','eval-seed','eval-horizon','eval-trials'])$(id).disabled=active||batchBusy;
   }
 }
 function killWorker() {
@@ -151,7 +173,7 @@ function killWorker() {
   worker = null;
   ++serial;
   waiting = ready = false;
-  intent = null;
+  intent = null;preparedObservation=null;
 }
 function finishError(message) {
   stopReason = 'error';
@@ -175,6 +197,23 @@ function writeDetails(id,values){
   for(const [key,value] of values)target.append(createCell('dt',key),createCell('dd',value));
 }
 function observedMean(obs,action){return obs?.counts[action]?displayNumber(obs.means[action]):'Unknown';}
+function contextObservation(obs,context){
+  return {counts:obs.contextCounts[context],means:obs.contextMeans[context]};
+}
+function renderContext(obs,model){
+  if(!model.context)return;
+  const text=stale?'Prepare experiment after editing the setup to observe a new context.'
+    :trace.at(-1)?.truncated?'No next context — decision limit reached.'
+    :worker&&ready&&obs?.context!==null&&obs?.context!==undefined?contextLabel(obs.context)
+    :'Prepare experiment to observe the first context.';
+  $('current-context').textContent=text;
+  const body=$('context-matrix').tBodies[0];body.replaceChildren();
+  for(const ctx of [0,1])for(const [i,name] of model.actions.entries()){
+    const tr=body.insertRow(),th=createCell('th',contextLabel(ctx));th.scope='row';tr.append(th);
+    const count=obs?.contextCounts?.[ctx]?.[i]??0,mean=count?displayNumber(obs.contextMeans[ctx][i]):'Unknown',spread=obs?.contextSD?.[ctx]?.[i];
+    for(const value of [name,count,mean,Number.isFinite(spread)?Number(spread.toFixed(4)).toString():'—'])tr.append(createCell('td',value));
+  }
+}
 function renderBandit(last,model){
   const candidates=$('bandit-candidates').tBodies[0];candidates.replaceChildren();
   if(!model.bandit){
@@ -186,20 +225,27 @@ function renderBandit(last,model){
   if(!last){
     writeDetails('bandit-update',[['Latest update','No decision yet.']]);
     writeDetails('oracle-values',[['Latest decision','No decision yet.']]);
+    $('selection-scope').textContent='';
     return;
   }
+  const ctx=last.observation.context;
+  const before=model.context?contextObservation(last.observation,ctx):last.observation;
+  const after=model.context?contextObservation(last.nextObservation,ctx):last.nextObservation;
+  const selectedScope=model.context&&info.selectionScope==='pooled'?last.observation:before;
+  if(model.context)$('selection-scope').textContent=`Selection scope: ${info.selectionScope==='pooled'?'Pooled estimates (ignoring context)':info.selectionScope==='context'?contextLabel(ctx)+' context estimates':'No estimates used for this choice'}. The update below describes the chosen context/action cell.`;
   for(const [i,name] of model.actions.entries()){
     const tr=candidates.insertRow(),th=createCell('th',name);th.scope='row';tr.append(th);
-    for(const value of [observedMean(last.observation,i),displayNumber(info.selectionEstimates[i]),displayNumber(info.ucbBonuses[i]),displayNumber(info.selectionScores[i])])tr.append(createCell('td',value));
+    for(const value of [observedMean(selectedScope,i),displayNumber(info.selectionEstimates[i]),displayNumber(info.ucbBonuses[i]),displayNumber(info.selectionScores[i])])tr.append(createCell('td',value));
   }
   writeDetails('bandit-update',[
-    ['Selected action',model.actions[action]],['Count before',last.observation.counts[action]],
-    ['Observed mean before',observedMean(last.observation,action)],['Reward',last.reward],
-    ['Count after',last.nextObservation.counts[action]],['Observed mean after',observedMean(last.nextObservation,action)],
+    ...(model.context?[['Context',contextLabel(ctx)]]:[]),
+    ['Selected action',model.actions[action]],['Count before',before.counts[action]],
+    ['Observed mean before',observedMean(before,action)],['Reward',last.reward],
+    ['Count after',after.counts[action]],['Observed mean after',observedMean(after,action)],
     ['Decision reason',reasonLabel(info.decisionReason)]
   ]);
   writeDetails('oracle-values',[
-    ['Model period',periodLabel(oracle.regime)],
+    model.context?['Context',contextLabel(oracle.context)]:['Model period',periodLabel(oracle.regime)],
     ...model.actions.map((name,i)=>[`${name} probability`,displayNumber(oracle.probabilities[i])]),
     ['Expected regret increment',displayNumber(oracle.regretIncrement)],['Cumulative expected regret',displayNumber(oracle.cumulativeRegret)]
   ]);
@@ -226,14 +272,14 @@ function renderStateGraphic(obs,model){
 function render() {
   const last = trace.at(-1);
   const model=getEnvironment(resultConfig?environmentOf(resultConfig):selectedEnvironment);
-  const obs = last?.nextObservation;
+  const obs = last?.nextObservation??preparedObservation;
   $('steps-value').textContent = obs?.steps ?? '—';
   $('reward-value').textContent = obs?.totalReward ?? '—';
   $('latest-reward').textContent = last?.reward ?? '—';
-  renderBandit(last,model);
+  renderBandit(last,model);renderContext(obs,model);
   $('evidence-label').textContent = trace.length
-    ? `${stale?'Stale result — setup changed. ':''}Actual engine output · ${backend} · seed ${resultConfig.seed}${model.bandit?` · ${policyLabel(resultConfig)} · ${resultConfig.schedule} schedule`:''} · ${model.evidence}`
-    : `No executed results yet. ${model.rewardHint}`;
+    ? `${stale?'Stale result — setup changed. ':''}Actual engine output · ${backend} · seed ${resultConfig.seed}${model.bandit?` · ${policyLabel(resultConfig)}${model.context?'':` · ${resultConfig.schedule} schedule`}`:''} · ${model.evidence}`
+    : preparedObservation?`Actual WebAssembly setup · seed ${resultConfig.seed} · no decision executed yet.`:`No executed results yet. ${model.rewardHint}`;
   $('state-value').textContent=obs&&model.stateFields.length?formatState(obs,model):'No decision yet.';
   $('state-outcome').textContent=last&&model.info?model.info(last.info,last.action):'';
   renderStateGraphic(obs,model);
@@ -245,7 +291,7 @@ function render() {
       const th = createCell('th',t.step); th.scope='row'; tr.append(th);
       const row=[model.actions[t.action],t.reward,t.nextObservation.totalReward,t.actionSource];
       if(model.stateFields.length) row.push(formatState(t.observation,model),formatState(t.nextObservation,model));
-      if(model.bandit)row.push(reasonLabel(t.info?.decisionReason),displayNumber(t.info?.oracle?.regretIncrement),periodLabel(t.info?.oracle?.regime));
+      if(model.bandit){row.push(reasonLabel(t.info?.decisionReason),displayNumber(t.info?.oracle?.regretIncrement));if(model.context)row.push(contextLabel(t.observation.context),contextLabel(t.nextObservation.context));else row.push(periodLabel(t.info?.oracle?.regime));}
       for (const value of row) tr.append(createCell('td',value));
     }
   }
@@ -254,6 +300,7 @@ function render() {
   const values = last ? [
     ['Previous decisions',last.observation.steps],
     ['Previous reward',last.observation.steps===0?'None yet':last.observation.lastReward],
+    ...(model.context?[['Context before',contextLabel(last.observation.context)],['Next context',contextLabel(last.nextObservation.context)]]:[]),
     ...model.stateFields.map(f=>['Previous '+f.name,f.format(last.observation.state[f.key])]),
     ['Action',model.actions[last.action]],['Reward',last.reward],
     ['Decisions after',obs.steps],
@@ -293,6 +340,7 @@ function handle(message) {
   if (message.type === 'error') { finishError(message.message); return; }
   if (message.type === 'ready') {
     ready = true; backend = message.backend; engineVersion = message.engineVersion;
+    if(intent==='prepare'){preparedObservation=message.observation;intent=null;render();status('Prepared — inspect the current context, then Step or Run.','ready');return;}
     if (phase !== 'paused') {
       status(intent === 'run' ? 'Running' : 'Making one decision…',intent === 'run'?'running':'stepping');
       sendStep();
@@ -305,7 +353,7 @@ function handle(message) {
   if (message.transition.terminated || message.transition.truncated) {
     stopReason = message.transition.terminated?'terminated':'truncated';
     killWorker();
-    status(`Complete — ${message.transition.terminated?'the model reached its natural end':'the decision limit was reached'}. Run or Step starts another trial.`,'complete');
+    status(`Complete — ${message.transition.terminated?'the model reached its natural end':'the decision limit was reached'}. ${freshActionPrompt()}`,'complete');
   } else if (phase === 'paused') {
     status('Paused — no further decisions are scheduled.','paused');
   } else if (intent === 'step') {
@@ -315,12 +363,14 @@ function handle(message) {
   } else schedule();
 }
 function start(kind) {
+  if(comparisonBusy()||evaluationBusy())return;
+  if(env().context&&kind!=='prepare'&&!(worker&&ready&&phase==='ready'))return;
   const c = config();
   if (!validConfig(c)) {
     status(env().bandit?'Error: enter a valid seed (0–4294967295), Decisions 1–100, and Epsilon 0–1.':'Error: seed must be a whole number 0–4294967295 and Decisions must be 1–100.','error');
     return;
   }
-  if (worker && ready && phase==='ready') {
+  if (kind!=='prepare'&&worker && ready && phase==='ready') {
     intent = kind; stopReason = null;
     status(kind==='run'?'Running':'Making one decision…',kind==='run'?'running':'stepping');
     sendStep(); return;
@@ -343,18 +393,19 @@ function changed() {
   if (existed && !stale) { stale=true; stopReason=stopReason??'configuration changed'; }
   remember(); showMode(); render();
   if($('compare-run'))renderComparison();
-  status(existed?'Setup changed — previous results are stale. Run or Step starts a fresh experiment.':'Ready to start with the edited setup.','idle');
+  status(existed?`Setup changed — previous results are stale. ${freshActionPrompt()}`:`${startPrompt()} Edited setup retained.`,'idle');
 }
 for (const id of ['seed','horizon','source','mode','schedule','epsilon']) $(id).addEventListener(['mode','schedule'].includes(id)?'change':'input',changed);
 $('action').addEventListener('change',remember);
 if ($('environment')) $('environment').addEventListener('change',()=>{
   const next=$('environment').value;
   // Stop prior model; do not migrate its local data into the new model.
-  killWorker(); clearRun(); resetComparison();
+  killWorker(); clearRun(); resetComparison();resetEvaluation();
   importedDraft=false; imported=null; importSerial++; $('return-draft').hidden=true; $('import-preview').textContent='';
   setEnvironment(next); applyConfig(loadDraft()); resetToolDefaults();
-  render(); status('Ready to start in the selected environment.','idle');
+  render(); status(`${startPrompt()} Selected environment.`,'idle');
 });
+$('prepare').addEventListener('click',()=>start('prepare'));
 $('run').addEventListener('click',()=>start('run'));
 $('step').addEventListener('click',()=>start('step'));
 $('pause').addEventListener('click',()=>{
@@ -367,15 +418,15 @@ $('resume').addEventListener('click',()=>{
 });
 $('cancel').addEventListener('click',()=>{
   killWorker(); stopReason='cancelled';
-  status('Cancelled — received decisions are retained. Run or Step starts a fresh experiment.','cancelled');
+  render();status(`Cancelled — received decisions are retained. ${freshActionPrompt()}`,'cancelled');
 });
 $('reset').addEventListener('click',()=>{
   killWorker(); clearRun();
-  status('Ready to start. Current setup retained.','idle');
+  status(`${startPrompt()} Current setup retained.`,'idle');
 });
 $('restore').addEventListener('click',()=>{
-  killWorker(); clearRun(); resetComparison(); applyConfig({...currentPreset(),action:0}); resetToolDefaults();
-  remember(); status('Ready to start. Original preset restored.','idle');
+  killWorker(); clearRun(); resetComparison();resetEvaluation(); applyConfig({...currentPreset(),action:0}); resetToolDefaults();
+  remember(); status(`${startPrompt()} Original preset restored.`,'idle');
 });
 function download(name,text) {
   const url=URL.createObjectURL(new Blob([text],{type:'application/json'}));
@@ -401,27 +452,27 @@ $('import-run').addEventListener('change',async()=>{
     // are never rendered as live evidence or executed. No arbitrary source eval.
     if (value?.schemaVersion!==1 || value.kind!=='rl-lab-run' || value.engineVersion!==environmentOf(value.config) || value.backend!=='WebAssembly' || !validConfig(value.config,true)) throw Error('Not a compatible lab experiment.');
     if (!isPlayground && environmentOf(value.config)!==selectedEnvironment) throw Error('This uses a different environment. Open the Playground to import it.');
-    imported={environment:environmentOf(value.config),seed:value.config.seed,horizon:value.config.horizon,mode:value.config.mode,source:value.config.source,...(getEnvironment(environmentOf(value.config)).bandit?{schedule:value.config.schedule??'stationary',epsilon:value.config.epsilon??0.2}:{})};
-    $('import-preview').textContent=`Seed ${imported.seed} · ${imported.horizon} decisions · ${imported.mode} mode${getEnvironment(imported.environment).bandit?` · ${imported.schedule} schedule · epsilon ${imported.epsilon}`:''}. Applying opens a tab-only draft; it will not run automatically.`;
+    imported={environment:environmentOf(value.config),seed:value.config.seed,horizon:value.config.horizon,mode:value.config.mode,source:value.config.source,...(getEnvironment(environmentOf(value.config)).bandit?{...(!getEnvironment(environmentOf(value.config)).context?{schedule:value.config.schedule??'stationary'}:{}),epsilon:value.config.epsilon??0.2}:{})};
+    $('import-preview').textContent=`Seed ${imported.seed} · ${imported.horizon} decisions · ${imported.mode} mode${getEnvironment(imported.environment).bandit?`${imported.schedule?` · ${imported.schedule} schedule`:''} · epsilon ${imported.epsilon}`:''}. Applying opens a tab-only draft; it will not run automatically.`;
     syncControls();
   } catch (e) { if (requestId===importSerial) $('import-preview').textContent=`Import rejected: ${e.message}`; }
 });
 $('import-use').addEventListener('click',()=>{
-  if (!imported||comparisonBusy()) return;
-  killWorker(); clearRun(); resetComparison();
+  if (!imported||comparisonBusy()||evaluationBusy()) return;
+  killWorker(); clearRun(); resetComparison();resetEvaluation();
   if(!importedDraft) importedFromEnvironment=selectedEnvironment;
   importedDraft=true; applyConfig(imported); resetToolDefaults(); render();
   $('return-draft').hidden=false;
   $('import-preview').textContent='Imported configuration is open in a separate draft. No code has run.';
   $('storage-status').textContent='Imported draft is tab-only. Original saved draft is preserved.';
   imported=null; $('import-use').disabled=true;
-  status('Ready to start with the imported configuration.','idle');
+  status(`${startPrompt()} Imported configuration retained.`,'idle');
 });
 $('return-draft').addEventListener('click',()=>{
-  killWorker(); clearRun(); resetComparison(); importedDraft=false; setEnvironment(importedFromEnvironment); applyConfig(loadDraft()); resetToolDefaults(); render();
+  killWorker(); clearRun(); resetComparison();resetEvaluation(); importedDraft=false; setEnvironment(importedFromEnvironment); applyConfig(loadDraft()); resetToolDefaults(); render();
   $('return-draft').hidden=true;
   $('import-preview').textContent='Returned to the saved local draft.';
-  status('Ready to start. Saved setup restored.','idle');
+  status(`${startPrompt()} Saved setup restored.`,'idle');
 });
 // The calculator uses a disposable worker and real reward values copied from the
 // latest received trace. A generation token rejects late calculations.
@@ -478,6 +529,7 @@ if($('gamma')) {
 }
 function resetToolDefaults() {
   if($('gamma')) $('gamma').value='1';
+  if($('eval-run')){for(const id of ['eval-policy','eval-train-seed','eval-train-horizon','eval-epsilon','eval-seed','eval-horizon','eval-trials']){$(id).value=$(id).defaultValue??'fixed';} $('eval-policy').value='fixed';}
   if($('compare-run')) {
     $('comparison-seed').value=$('seed').value;
     $('comparison-trials').value='4';
@@ -492,22 +544,22 @@ function killComparison() {
   compareWorker=null;compareSerial++;
 }
 function showComparisonMode(){
-  if($('compare-run'))$('comparison-epsilon-field').hidden=!env().bandit||$('comparison-policy').value!=='epsilon';
+  if($('compare-run'))$('comparison-epsilon-field').hidden=!env().bandit||!usesEpsilon($('comparison-policy').value);
 }
 function batchConfig(){
   const model=env(), mode=$('comparison-policy').value;
   return {environment:selectedEnvironment,mode,seed:readNumeric('comparison-seed'),horizon:readNumeric('horizon'),trials:readNumeric('comparison-trials'),
-    ...(model.bandit?{schedule:model.drift?$('schedule').value:'stationary',epsilon:mode==='epsilon'?readNumeric('comparison-epsilon'):0.2}:{})};
+    ...(model.bandit?{...(!model.context?{schedule:model.drift?$('schedule').value:'stationary'}:{}),epsilon:usesEpsilon(mode)?readNumeric('comparison-epsilon'):0.2}:{})};
 }
 function matchConditions(a,b){
   return a.environment===b.environment&&a.seed===b.seed&&a.horizon===b.horizon&&a.trials===b.trials&&(a.schedule??'stationary')===(b.schedule??'stationary');
 }
 function sameBatchSettings(a,b){
-  return matchConditions(a,b)&&a.mode===b.mode&&(a.mode!=='epsilon'||a.epsilon===b.epsilon);
+  return matchConditions(a,b)&&a.mode===b.mode&&(!usesEpsilon(a.mode)||a.epsilon===b.epsilon);
 }
 function policyLabel(config){
   const label=modeLabel(config.mode,getEnvironment(config.environment));
-  return config.mode==='epsilon'?`${label} (ε=${config.epsilon})`:label;
+  return usesEpsilon(config.mode)?`${label} (ε=${config.epsilon})`:label;
 }
 const viewedComparison=()=>selectedBatch==='latest'?comparison:comparisonHistory.find(batch=>String(batch.number)===selectedBatch);
 function countLabel(counts,model){
@@ -519,7 +571,7 @@ function rangeLabel(summary){
 function renderHistory(){
   if(!$('compare-run'))return;
   const select=$('history-select');
-  select.replaceChildren(new Option('Latest batch','latest'),...comparisonHistory.map(batch=>new Option(`Batch ${batch.number}: ${policyLabel(batch.config)} · ${batch.config.schedule}`,String(batch.number))));
+  select.replaceChildren(new Option('Latest batch','latest'),...comparisonHistory.map(batch=>new Option(`Batch ${batch.number}: ${policyLabel(batch.config)} · ${batch.config.schedule??'context model'}`,String(batch.number))));
   if(selectedBatch!=='latest'&&!comparisonHistory.some(batch=>String(batch.number)===selectedBatch))selectedBatch='latest';
   select.value=selectedBatch;
   const body=$('history-results').tBodies[0];body.replaceChildren();
@@ -527,10 +579,10 @@ function renderHistory(){
   for(const batch of comparisonHistory){
     const tr=body.insertRow(),th=createCell('th',batch.number);th.scope='row';tr.append(th);
     const c=batch.config;
-    for(const value of [policyLabel(c),rangeLabel(batch.summary),rangeLabel(batch.summary.regret),batch.summary.n,`${matchConditions(c,current)?'Matches current conditions. ':'Different conditions. '}${getEnvironment(c.environment).label} · ${c.schedule} · seed ${c.seed} · ${c.horizon} decisions · ${c.trials} trials`])tr.append(createCell('td',value));
+    for(const value of [policyLabel(c),rangeLabel(batch.summary),rangeLabel(batch.summary.regret),batch.summary.n,`${matchConditions(c,current)?'Matches current conditions. ':'Different conditions. '}${getEnvironment(c.environment).label}${c.schedule?` · ${c.schedule}`:''} · seed ${c.seed} · ${c.horizon} decisions · ${c.trials} trials`])tr.append(createCell('td',value));
   }
-  select.disabled=comparisonBusy()||!comparisonHistory.length;
-  $('history-clear').disabled=comparisonBusy()||!comparisonHistory.length;
+  select.disabled=comparisonBusy()||evaluationBusy()||!comparisonHistory.length;
+  $('history-clear').disabled=comparisonBusy()||evaluationBusy()||!comparisonHistory.length;
 }
 function renderComparison(){
   if(!$('compare-run'))return;
@@ -540,15 +592,19 @@ function renderComparison(){
   for(const [key,id] of [['mean','compare-mean'],['min','compare-min'],['max','compare-max']])$(id).textContent=displayNumber(summary?.[key]);
   for(const [key,id] of [['mean','compare-regret-mean'],['min','compare-regret-min'],['max','compare-regret-max']])$(id).textContent=displayNumber(summary?.regret?.[key]);
   const prior=config&&!sameBatchSettings(config,batchConfig());
-  $('comparison-config').textContent=config?`${selectedBatch==='latest'?'':`Viewing completed batch ${shown.number}. `}${prior?'Previous comparison — settings changed. ':''}${model.label} · ${model.bandit?policyLabel(config):config.mode+' policy'}${model.bandit?` · ${config.schedule} schedule`:''} · base seed ${config.seed} · max ${config.horizon} decisions · ${config.trials} requested trials · ${shown.rows.length} received`:'';
+  $('comparison-config').textContent=config?`${selectedBatch==='latest'?'':`Viewing completed batch ${shown.number}. `}${prior?'Previous comparison — settings changed. ':''}${model.label} · ${model.bandit?policyLabel(config):config.mode+' policy'}${model.bandit&&!model.context?` · ${config.schedule} schedule`:''} · base seed ${config.seed} · max ${config.horizon} decisions · ${config.trials} requested trials · ${shown.rows.length} received`:'';
   const body=$('comparison-results').tBodies[0];body.replaceChildren();
   const periods=$('period-results').tBodies[0];periods.replaceChildren();
+  const contexts=$('context-results').tBodies[0];contexts.replaceChildren();
   for(const row of shown?.rows??[]){
     const tr=body.insertRow(),th=createCell('th',row.seed);th.scope='row';tr.append(th);
     const values=[row.totalReward,row.steps,row.terminated?'Terminated':row.truncated?'Truncated':'Unknown'];
     if(model.bandit)values.push(displayNumber(row.regret),countLabel(row.counts,model));
     for(const value of values)tr.append(createCell('td',value));
-    if(model.bandit){
+    if(model.context){
+      const contextRow=contexts.insertRow(),seed=createCell('th',row.seed);seed.scope='row';contextRow.append(seed);
+      for(const value of [countLabel(row.contextCounts[0],model),countLabel(row.contextRewardSums[0],model),countLabel(row.contextCounts[1],model),countLabel(row.contextRewardSums[1],model)])contextRow.append(createCell('td',value));
+    }else if(model.bandit){
       const period=periods.insertRow(),seed=createCell('th',row.seed);seed.scope='row';period.append(seed);
       for(const value of [countLabel(row.first20Counts,model),row.first20Reward,countLabel(row.laterCounts,model),row.laterReward])period.append(createCell('td',value));
     }
@@ -575,7 +631,7 @@ function armCompareTimeout() {
   compareTimeout=setTimeout(()=>stopComparison('Error: comparison worker timed out','error'),15000);
 }
 function startComparison() {
-  if(mainBusy()||comparisonBusy())return;
+  if(mainBusy()||comparisonBusy()||evaluationBusy())return;
   const c=batchConfig(), {seed,trials,horizon,mode}=c;
   if(!Number.isInteger(seed)||seed<0||seed>4294967295||!Number.isInteger(trials)||trials<2||trials>100||!Number.isInteger(horizon)||horizon<1||horizon>100||!comparisonModes(env()).includes(mode)||!validBanditParams(c,env())) {
     compareStatus(env().bandit?'Error: enter a valid base seed (0–4294967295), 2–100 trials, 1–100 Decisions and Comparison epsilon 0–1.':'Error: enter a valid base seed (0–4294967295), 2–100 trials and 1–100 Decisions.','error');return;
@@ -632,17 +688,130 @@ if($('compare-run')){
     download(`rl-lab-comparison-${run.config.environment}-seed-${run.config.seed}.json`,JSON.stringify({schemaVersion:1,kind:'rl-lab-comparison',...run},null,2)+'\n');
   });
 }
+// Frozen evaluation has its own worker job, snapshot and export. The shared
+// control lock permits at most one active simulation/comparison/evaluation.
+function evalConfig(){
+  return {environment:'context-study-v1',mode:$('eval-policy').value,trainSeed:readNumeric('eval-train-seed'),
+    trainHorizon:readNumeric('eval-train-horizon'),epsilon:readNumeric('eval-epsilon'),evalSeed:readNumeric('eval-seed'),
+    evalHorizon:readNumeric('eval-horizon'),trials:readNumeric('eval-trials')};
+}
+function killEvaluation(){
+  clearTimeout(evalTimeout);evalTimeout=null;
+  if(evalWorker)evalWorker.terminate();
+  evalWorker=null;evalSerial++;
+}
+function evalStatus(text,state){
+  evalPhase=state;$('eval-status').textContent=text;syncControls();
+}
+function renderEvaluation(){
+  if(!$('eval-run'))return;
+  const summary=evaluation?.summary,config=evaluation?.config,training=evaluation?.training,model=getEnvironment('context-study-v1');
+  $('eval-n').textContent=evaluation?.rows.length??'—';
+  for(const [key,id] of [['mean','eval-mean'],['min','eval-min'],['max','eval-max']])$(id).textContent=displayNumber(summary?.[key]);
+  $('eval-regret-mean').textContent=displayNumber(summary?.regret?.mean);
+  $('eval-regret-range').textContent=summary?.regret?`${displayNumber(summary.regret.min)}–${displayNumber(summary.regret.max)}`:'—';
+  const current=evalConfig(),prior=config&&!Object.keys(current).every(key=>config[key]===current[key]);
+  $('eval-config').textContent=config?`${prior?'Previous evaluation — settings changed. ':''}${policyLabel({...config,epsilon:config.epsilon})} · training setup seed ${config.trainSeed}, ${config.trainHorizon} decisions, ε=${config.epsilon} · holdout base seed ${config.evalSeed}, ${config.evalHorizon} decisions, ${config.trials} requested trials`:'';
+  if(!evaluation)writeDetails('eval-training',[['Training','No evaluation yet.']]);
+  else if(!evaluation.holdoutSeeds)writeDetails('eval-training',[['Training','Waiting for WebAssembly training/setup.']]);
+  else{
+    const details=training?[
+      ['Training seed',training.seed],['Training decisions',training.steps],['Training total reward',training.totalReward],
+      ['Training expected regret',displayNumber(training.regret)],
+      ['New training counts',countLabel(training.contextCounts[0],model)],['New training reward sums',countLabel(training.contextRewardSums[0],model)],
+      ['Practised training counts',countLabel(training.contextCounts[1],model)],['Practised training reward sums',countLabel(training.contextRewardSums[1],model)]
+    ]:[['Training','None — prepared baseline; no policy fitted.']];
+    if(evaluation.policyActions){
+      details.push(['Frozen policy — New',model.actions[evaluation.policyActions[0]]],['Frozen policy — Practised',model.actions[evaluation.policyActions[1]]]);
+    }else details.push(['Frozen policy','Uniform random; no learning or estimate updates in holdout.']);
+    writeDetails('eval-training',details);
+  }
+  const body=$('eval-results').tBodies[0];body.replaceChildren();
+  for(const row of evaluation?.rows??[]){
+    const tr=body.insertRow(),th=createCell('th',row.seed);th.scope='row';tr.append(th);
+    for(const value of [row.totalReward,displayNumber(row.regret),row.steps,countLabel(row.contextCounts[0],model),countLabel(row.contextCounts[1],model)])tr.append(createCell('td',value));
+  }
+  $('eval-export').disabled=!evaluation?.holdoutSeeds;
+}
+function resetEvaluation(){
+  killEvaluation();evalPhase='idle';evaluation=null;
+  if($('eval-run')){$('eval-status').textContent='Ready for a frozen-policy evaluation.';renderEvaluation();}
+  syncControls();
+}
+function stopEvaluation(message,state='cancelled'){
+  killEvaluation();
+  if(evaluation){evaluation.stopReason=state;evaluation.summary=null;}
+  renderEvaluation();evalStatus(`${message} — completed holdout rows retained; no aggregate for a partial batch.`,state);
+}
+function armEvaluationTimeout(){
+  clearTimeout(evalTimeout);
+  evalTimeout=setTimeout(()=>stopEvaluation('Error: evaluation worker timed out','error'),15000);
+}
+function startEvaluation(){
+  if(mainBusy()||comparisonBusy()||evaluationBusy()||!env().context)return;
+  const c=evalConfig();
+  const seed=n=>Number.isInteger(n)&&n>=0&&n<=4294967295;
+  const horizon=n=>Number.isInteger(n)&&n>=1&&n<=100;
+  if(!comparisonModes(env()).includes(c.mode)||!seed(c.trainSeed)||!seed(c.evalSeed)||!horizon(c.trainHorizon)||!horizon(c.evalHorizon)||!Number.isInteger(c.trials)||c.trials<2||c.trials>100||!Number.isFinite(c.epsilon)||c.epsilon<0||c.epsilon>1){
+    evalStatus('Error: enter valid seeds, 1–100 decisions, 2–100 trials and training epsilon 0–1.','error');return;
+  }
+  if(c.trainSeed===c.evalSeed){evalStatus('Error: choose a different holdout base seed from the training seed.','error');return;}
+  killEvaluation();
+  evaluation={config:c,training:null,policyActions:null,holdoutSeeds:null,rows:[],summary:null,backend:null,engineVersion:null,stopReason:'partial'};
+  renderEvaluation();evalStatus('Loading WebAssembly training and evaluation…','loading');
+  const id=evalSerial;
+  try{
+    evalWorker=new Worker(new URL('worker.mjs',import.meta.url),{type:'module'});
+    evalWorker.onmessage=({data})=>{
+      if(id!==evalSerial||data.runId!==id)return;
+      if(data.type==='error'){stopEvaluation('Error: '+data.message,'error');return;}
+      if(data.type==='evaluationReady'){
+        Object.assign(evaluation,{config:data.config,training:data.training,policyActions:data.policyActions,holdoutSeeds:data.holdoutSeeds,backend:data.backend,engineVersion:data.engineVersion});
+        renderEvaluation();evalStatus('Running held-out evaluation · training/setup complete, policy frozen.','running');armEvaluationTimeout();
+      }else if(data.type==='evaluationProgress'){
+        evaluation.rows.push(data.row);renderEvaluation();
+        if(evalPhase==='running')evalStatus(`Running held-out evaluation · ${data.completed} of ${c.trials} trials`,'running');
+        if(evalPhase!=='paused')armEvaluationTimeout();
+      }else if(data.type==='evaluationPaused'){
+        clearTimeout(evalTimeout);evalStatus(`Paused evaluation · ${data.completed} of ${c.trials} trials`,'paused');
+      }else if(data.type==='evaluationResumed'){
+        evalStatus(`Running held-out evaluation · ${data.completed} of ${c.trials} trials`,'running');armEvaluationTimeout();
+      }else if(data.type==='evaluationComplete'){
+        Object.assign(evaluation,{config:data.config,training:data.training,policyActions:data.policyActions,holdoutSeeds:data.holdoutSeeds,rows:data.rows,summary:data.summary,backend:data.backend,engineVersion:data.engineVersion,stopReason:'complete'});
+        killEvaluation();renderEvaluation();evalStatus('Evaluation complete — actual held-out runs; frozen policy not updated.','complete');
+      }else stopEvaluation('Error: unexpected evaluation response','error');
+    };
+    evalWorker.onerror=event=>{event.preventDefault();if(id===evalSerial)stopEvaluation('Error: evaluation worker failed','error');};
+    evalWorker.postMessage({type:'evaluateContext',runId:id,...c});armEvaluationTimeout();
+  }catch{stopEvaluation('Error: could not start evaluation worker','error');}
+}
+if($('eval-run')){
+  for(const id of ['eval-policy','eval-train-seed','eval-train-horizon','eval-epsilon','eval-seed','eval-horizon','eval-trials'])$(id).addEventListener(id==='eval-policy'?'change':'input',renderEvaluation);
+  $('eval-run').addEventListener('click',startEvaluation);
+  $('eval-pause').addEventListener('click',()=>{
+    if(!evalWorker)return;evalStatus('Pausing evaluation…','pausing');evalWorker.postMessage({type:'pauseEvaluation',runId:evalSerial});armEvaluationTimeout();
+  });
+  $('eval-resume').addEventListener('click',()=>{
+    if(!evalWorker)return;evalStatus('Resuming evaluation…','resuming');evalWorker.postMessage({type:'resumeEvaluation',runId:evalSerial});armEvaluationTimeout();
+  });
+  $('eval-cancel').addEventListener('click',()=>stopEvaluation('Evaluation cancelled'));
+  $('eval-export').addEventListener('click',()=>{
+    if(!evaluation?.holdoutSeeds)return;
+    download(`rl-lab-evaluation-seed-${evaluation.config.evalSeed}.json`,JSON.stringify({schemaVersion:1,kind:'rl-lab-frozen-evaluation',...evaluation},null,2)+'\n');
+  });
+}
 window.addEventListener('pagehide',()=>{
   const wasActive=Boolean(worker);
   killWorker(); killCalculator();
   renderCalculation();
   if($('returns-status'))$('returns-status').textContent=trace.length?'Open Returns to calculate from the trace.':'Make a decision to calculate a return.';
   if (comparisonBusy()) stopComparison('Cancelled by navigation');
+  if(evaluationBusy())stopEvaluation('Cancelled by navigation');
   if (wasActive) {
     stopReason='navigation';
-    status('Cancelled by navigation — received decisions are retained. Run or Step starts a fresh experiment.','cancelled');
+    renderContext(trace.at(-1)?.nextObservation,env());status(`Cancelled by navigation — received decisions are retained. ${freshActionPrompt()}`,'cancelled');
   }
 });
 window.addEventListener('pageshow',event=>{if(event.persisted)requestReturns();});
 $('setup').disabled=false; if($('gamma')) $('gamma').disabled=false; $('startup-help').hidden=true;
-resetToolDefaults();render();status('Ready to start.','idle');
+resetToolDefaults();render();renderEvaluation();status(startPrompt(),'idle');

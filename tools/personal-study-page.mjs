@@ -105,9 +105,9 @@ export function personalStudyBody(base='../../'){
           <div><span>Scored outcomes</span><strong id="personal-scored-count">0</strong></div>
           <div><span>Pending recall</span><strong id="personal-pending-count">0</strong></div>
         </div>
-        <p class="hint">Descriptive evidence only. A single score gives no evidence of variation, and a small sample need not represent future outcomes. Choices are self-selected or may be overridden; these counts do not establish which activity caused better learning.</p>
+        <p class="hint">Pending and skipped recall counts are shown separately from scored outcomes on the selected scale. Descriptive evidence only. A single score gives no evidence of variation, and a small sample need not represent future outcomes. Choices are self-selected or may be overridden; these counts do not establish which activity caused better learning.</p>
         <p class="hint">Scroll the table sideways if columns are out of view.</p>
-        <div class="table-wrap" tabindex="0" role="region" aria-label="Observed outcomes by familiarity"><table id="personal-estimates"><caption>Recorded scores by familiarity and activity</caption><thead><tr><th scope="col">Familiarity</th><th scope="col">Activity</th><th scope="col">Performed</th><th scope="col">Scored (n)</th><th scope="col">Mean</th><th scope="col">Observed min–max</th></tr></thead><tbody></tbody></table></div>
+        <div class="table-wrap" tabindex="0" role="region" aria-label="Observed outcomes by familiarity"><table id="personal-estimates"><caption>Recorded scores by familiarity and activity</caption><thead><tr><th scope="col">Familiarity</th><th scope="col">Activity</th><th scope="col">Performed</th><th scope="col">Scored (n)</th><th scope="col">Mean</th><th scope="col">Observed min–max</th><th scope="col">Unscored</th><th scope="col">Pending recall</th><th scope="col">Skipped recall</th></tr></thead><tbody></tbody></table></div>
       </section>
       <section class="personal-section" aria-labelledby="pending-heading">
         <h2 id="pending-heading">Pending recall feedback</h2>
