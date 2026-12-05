@@ -2,12 +2,14 @@
 #include "study.h"
 #include "bandit.h"
 #include "mdp.h"
+#include "control.h"
 
 static uint32_t env_rng, action_rng, horizon, steps, counts[2];
 static int32_t sums[2];
 static int environment, position, energy;
 static int blocked, sent, energy_used, charged;
 static int energy_quarter, energy_harvested;
+static int detour_quarter, detour_crossed;
 static int terminated;
 static int bandit_drift, bandit_changed;
 static double bandit_epsilon;
@@ -27,6 +29,8 @@ static FrozenContextPolicy frozen;
 static int last_reward, last_action;
 static char source[RL_SOURCE_MAX];
 static uint32_t source_length, error_at;
+static int expression_scope;
+static double q_inputs[8],q_result;
 
 static uint32_t draw(uint32_t *state) {
     /* Unsigned arithmetic wraps modulo 2^32, independent of host byte order. */
@@ -39,7 +43,7 @@ int rl_reset(uint32_t seed, uint32_t limit) {
 }
 
 static int reset_common(uint32_t seed, uint32_t limit, int env) {
-    if (limit == 0 || limit > RL_HORIZON_MAX || env < STUDY || env > ENERGY_MDP) return RL_CONFIG;
+    if (limit == 0 || limit > RL_HORIZON_MAX || env < STUDY || env > DETOUR_ROUTE) return RL_CONFIG;
     environment = env;
     env_rng = seed;
     action_rng = seed ^ UINT32_C(0x9e3779b9);
@@ -50,9 +54,10 @@ static int reset_common(uint32_t seed, uint32_t limit, int env) {
     position = 0;
     energy = 1;
     terminated = blocked = sent = energy_used = charged = 0;
-    energy_harvested = -1;
+    energy_harvested = detour_crossed = -1;
     last_reward = last_action = -1;
     source_length = 0;
+    expression_scope = 0;
     error_at = 0;
     bandit_drift = bandit_changed = 0;
     bandit_epsilon = 0.2;
@@ -121,6 +126,16 @@ int rl_reset_energy(uint32_t seed, uint32_t limit, int start, int quarter) {
     return RL_OK;
 }
 int rl_energy_harvested(void) { return energy_harvested; }
+int rl_reset_detour(uint32_t seed,uint32_t limit,int quarter){
+    if(quarter<0||quarter>4)return RL_CONFIG;
+    int rc=reset_common(seed,limit,DETOUR_ROUTE);
+    if(rc)return rc;
+    detour_quarter=quarter;
+    env_rng=bandit_mix32(seed^UINT32_C(0xa341316c));action_rng=bandit_mix32(seed^UINT32_C(0xc8013ea4));
+    frozen.valid=0;return RL_OK;
+}
+int rl_detour_crossed(void){return detour_crossed;}
+int rl_detour_mask(int a){return !rl_terminated()&&!rl_truncated()&&detour_allowed(position,a);}
 uint32_t rl_steps(void) { return steps; }
 int rl_last_reward(void) { return last_reward; }
 int rl_last_action(void) { return last_action; }
@@ -266,6 +281,11 @@ static double atom(parser *p) {
             c = peek(p);
         } while (letter(c) || digit(c));
         uint32_t end = p->pos;
+        if(expression_scope==1){
+            const char *names[]={"q","reward","alpha","gamma","nextMax","nextPolicy","terminated","truncated"};
+            for(int i=0;i<8;i++)if(equal_word(start,end,names[i]))return q_inputs[i];
+            fail(p,RL_SYNTAX);return 0;
+        }
         if (equal_word(start, end, "steps")) return steps;
         if (equal_word(start, end, "lastReward")) return last_reward;
         if (equal_word(start, end, "count0")) return counts[0];
@@ -337,8 +357,8 @@ static int evaluate(int validate, double *result) {
     if (peek(&p) != -1) fail(&p, RL_SYNTAX);
     return p.error;
 }
-int rl_prepare_source(uint32_t length) {
-    if (environment != STUDY) return RL_CONFIG;
+static int prepare_expression(uint32_t length,int scope){
+    expression_scope=scope;
     source_length = 0;
     if (!length || length > RL_SOURCE_MAX) return RL_SOURCE_LENGTH;
     source_length = length;
@@ -348,11 +368,37 @@ int rl_prepare_source(uint32_t length) {
     return status;
 }
 
+int rl_prepare_source(uint32_t length){
+    if(environment!=STUDY)return RL_CONFIG;
+    return prepare_expression(length,0);
+}
+int rl_q_prepare_source(uint32_t length){return prepare_expression(length,1);}
+int rl_q_eval(double q,double reward,double alpha,double gamma,double next_max,double next_policy,int term,int trunc){
+    if(expression_scope!=1||!source_length)return RL_SOURCE_LENGTH;
+    if(!(q>=-1000.0&&q<=1000.0&&next_max>=-1000.0&&next_max<=1000.0&&
+         next_policy>=-1000.0&&next_policy<=1000.0&&reward>=-10.0&&reward<=10.0&&
+         alpha>=0.0&&alpha<=1.0&&gamma>=0.0&&gamma<=1.0)||
+       (term!=0&&term!=1)||(trunc!=0&&trunc!=1)||(term&&trunc)||
+       (term&&(next_max!=0.0||next_policy!=0.0)))return RL_MATH_INPUT;
+    q_inputs[0]=q;q_inputs[1]=reward;q_inputs[2]=alpha;q_inputs[3]=gamma;
+    q_inputs[4]=next_max;q_inputs[5]=next_policy;q_inputs[6]=term;q_inputs[7]=trunc;
+    double value;int rc=evaluate(0,&value);
+    if(rc)return rc;
+    if(!(value>=-1000.0&&value<=1000.0))return RL_Q_OUTPUT;
+    q_result=value;return RL_OK;
+}
+double rl_q_result(void){return q_result;}
 int rl_step(int mode, int manual_action) {
     if (rl_terminated() || rl_truncated()) return RL_DONE;
     if (environment != STUDY && (mode == LEARNER || mode == CODE)) return RL_CONFIG;
     int a;
-    if (environment == ENERGY_MDP) {
+    if(environment==DETOUR_ROUTE){
+        if(mode!=MANUAL&&mode!=FIXED&&mode!=RANDOM&&mode!=FIXED_DETOUR)return RL_CONFIG;
+        if(mode==MANUAL&&!detour_allowed(position,manual_action))return RL_ACTION;
+        (void)bandit_draw(&action_rng);
+        int uniform=(int)(bandit_draw(&action_rng)>>31);
+        a=mode==MANUAL?manual_action:mode==FIXED_DETOUR&&position==0?1:mode==RANDOM&&detour_allowed(position,1)?uniform:0;
+    } else if (environment == ENERGY_MDP) {
         if (mode != MANUAL && mode != FIXED && mode != RANDOM && mode != HARVEST_SERVE) return RL_CONFIG;
         if (mode == MANUAL && !mdp_allowed(energy, manual_action)) return RL_ACTION;
         (void)bandit_draw(&action_rng);
@@ -396,7 +442,7 @@ int rl_step(int mode, int manual_action) {
             else a = sums[1] * (int32_t)counts[0] > sums[0] * (int32_t)counts[1] ? 1 : 0;
             break;
         case CODE: {
-            if (!source_length) return RL_SOURCE_LENGTH;
+            if (!source_length || expression_scope!=0) return RL_SOURCE_LENGTH;
             double value;
             int status = evaluate(0, &value);
             if (status) return status;
@@ -439,6 +485,13 @@ int rl_step(int mode, int manual_action) {
             }
             terminated = steps == 1; /* End after second opportunity. */
             break;
+        case DETOUR_ROUTE:{
+            int old=position;
+            detour_transition(detour_quarter,old,a,bandit_draw(&env_rng),&position,&reward);
+            detour_crossed=old==1&&a==0?position==3:-1;
+            terminated=position==3;
+            break;
+        }
         case ENERGY_MDP: {
             int old = energy;
             energy = mdp_next(energy_quarter, old, a, bandit_draw(&env_rng));

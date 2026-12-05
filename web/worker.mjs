@@ -1,14 +1,16 @@
 /* Versioned study/route/battery/bandit protocol. All model transitions and math run in WASM. */
 const MODES = new Map([['manual', 0], ['fixed', 1], ['random', 2], ['learner', 3], ['code', 4],
   ['uniform', 5], ['greedy', 6], ['epsilon', 7], ['optimistic', 8], ['ucb', 9],
-  ['pooled-epsilon', 10], ['contextual-epsilon', 11], ['harvest-serve', 12]]);
+  ['pooled-epsilon', 10], ['contextual-epsilon', 11], ['harvest-serve', 12], ['fixed-detour', 13], ['aggressive', 14], ['threshold', 15], ['wait', 16]]);
 const ENVIRONMENTS = new Map([['study-v1', 0], ['delivery-v1', 1], ['battery-v1', 2],
-  ['bandit-study-v1', 3], ['bandit-device-v1', 4], ['context-study-v1', 5], ['energy-mdp-v1', 6]]);
+  ['bandit-study-v1', 3], ['bandit-device-v1', 4], ['context-study-v1', 5], ['energy-mdp-v1', 6], ['detour-route-v1', 7], ['moisture-tokens-v1', 8]]);
 const BANDIT_MODES = new Set(['manual', 'fixed', 'uniform', 'greedy', 'epsilon', 'optimistic', 'ucb']);
 const CONTEXT_MODES = new Set(['manual', 'fixed', 'uniform', 'pooled-epsilon', 'contextual-epsilon']);
 const CONTEXT_SCOPES = ['none', 'pooled', 'context'];
 const BANDIT_REASONS = ['', 'manual', 'fixed', 'uniform', 'greedy', 'epsilon-explore',
   'epsilon-exploit', 'optimistic-unseen', 'optimistic-greedy', 'ucb-unseen', 'ucb-score', 'cold-start'];
+const isDetour = environment => environment === 'detour-route-v1';
+const isRoom = environment => environment === 'moisture-tokens-v1';
 const isEnergy = environment => environment === 'energy-mdp-v1';
 const isContext = environment => environment === 'context-study-v1';
 const isBandit = environment => environment === 'bandit-study-v1' || environment === 'bandit-device-v1' || isContext(environment);
@@ -28,7 +30,8 @@ const ERRORS = [
   'Division or remainder by zero.',
   'Remainder (%) requires integer operands.',
   'The code expression must return exactly 0 or 1.',
-  'Invalid return calculation or repeated experiment data.'
+  'Invalid return calculation, numeric fixture or repeated experiment data.',
+  'The update expression result must be finite and between -1000 and 1000.'
 ];
 
 let generation = 0;
@@ -45,7 +48,16 @@ function check(rc, wasm) {
   }
   throw new Error(message);
 }
-function snapshot(wasm, environment) {
+function snapshot(wasm, environment, config) {
+  if (isRoom(environment)) {
+    const stat = i => wasm.rl_room_stat(i);
+    const state = config.observationMode === 'coarse'
+      ? { present: stat(0) > 0, energy: stat(1), time: stat(2) }
+      : { moisture: stat(0), energy: stat(1), time: stat(2) };
+    return { steps: stat(2), lastReward: wasm.rl_room_metric(0), counts: pair(wasm.rl_room_count),
+      means: pair(wasm.rl_room_mean), totalReward: wasm.rl_room_metric(1),
+      state, actionMask: pair(wasm.rl_room_mask).map(Boolean) };
+  }
   const observation = {
     steps: wasm.rl_steps(),
     lastReward: wasm.rl_last_reward(),
@@ -65,12 +77,12 @@ function snapshot(wasm, environment) {
       observation.contextSD = nullableMatrix(wasm.rl_context_sd);
     }
   } else if (environment !== 'study-v1') {
-    observation.state = environment === 'delivery-v1'
+    observation.state = environment === 'delivery-v1' || isDetour(environment)
       ? { position: wasm.rl_position() }
       : isEnergy(environment) ? { energy: wasm.rl_energy() }
         : { energy: wasm.rl_energy(), slot: wasm.rl_slot() };
     const canAct = !(wasm.rl_terminated() || wasm.rl_truncated());
-    observation.actionMask = [canAct, canAct];
+    observation.actionMask = isDetour(environment) ? pair(wasm.rl_detour_mask).map(Boolean) : [canAct, canAct];
   }
   return observation;
 }
@@ -80,7 +92,11 @@ function validate(message) {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new Error('Seed must be an integer from 0 to 4294967295.');
   if (!Number.isInteger(horizon) || horizon < 1 || horizon > 100) throw new Error('Horizon must be an integer from 1 to 100.');
   if (!MODES.has(mode)) throw new Error('Unknown decision mode.');
-  if (isEnergy(environment)) {
+  if (isRoom(environment)) {
+    if (!['manual', 'aggressive', 'threshold', 'wait', 'random'].includes(mode)) throw new Error('Unknown moisture-token mode.');
+  } else if (isDetour(environment)) {
+    if (!['manual', 'fixed', 'random', 'fixed-detour'].includes(mode)) throw new Error('Unknown detour-route mode.');
+  } else if (isEnergy(environment)) {
     if (!['manual', 'fixed', 'random', 'harvest-serve'].includes(mode)) throw new Error('Unknown energy-model mode.');
   } else if (isContext(environment)) {
     if (!CONTEXT_MODES.has(mode)) throw new Error('Unknown mode for this contextual bandit.');
@@ -93,6 +109,23 @@ function validate(message) {
     throw new Error('Source is limited to 256 ASCII characters.');
   }
   const config = { environment, seed, mode, source, horizon };
+  if (isDetour(environment)) {
+    const { crossProbability = 0.75 } = message;
+    requireCross(crossProbability);
+    config.crossProbability = crossProbability;
+  } else if (isRoom(environment)) {
+    const { initialMoisture = 3, initialEnergy = 3, observationMode = 'full', guard = false,
+      rewardMode = 'proxy', penalty = 0, shapingGamma = 1 } = message;
+    if (![0, 1, 2, 3].includes(initialMoisture) || ![0, 1, 2, 3].includes(initialEnergy))
+      throw new Error('Initial moisture and energy must be whole tokens from 0 to 3.');
+    if (!['full', 'coarse'].includes(observationMode)) throw new Error('Unknown observation mode.');
+    if (observationMode === 'coarse' && mode === 'threshold') throw new Error('Threshold needs the full moisture observation.');
+    if (typeof guard !== 'boolean' || !ROOM_REWARDS.has(rewardMode)) throw new Error('Invalid guard or reward mode.');
+    if (typeof penalty !== 'number' || !Number.isFinite(penalty) || penalty < 0 || penalty > 2)
+      throw new Error('Penalty must be a number from 0 to 2.');
+    requireUnit(shapingGamma, 'Shaping discount');
+    Object.assign(config, { initialMoisture, initialEnergy, observationMode, guard, rewardMode, penalty, shapingGamma });
+  }
   if (isEnergy(environment)) {
     const { startLevel = 1, harvestProbability = 0.5 } = message;
     if (![1, 2].includes(startLevel)) throw new Error('Start level must be 1 or 2.');
@@ -137,8 +170,14 @@ async function initialize(message) {
     const wasm = await loadEngine();
     if (token !== generation) return;
     const env = ENVIRONMENTS.get(config.environment);
-    check(isEnergy(config.environment)
-      ? wasm.rl_reset_energy(config.seed, config.horizon, config.startLevel, config.harvestProbability * 4)
+    check(isRoom(config.environment)
+      ? wasm.rl_room_reset(config.seed, config.horizon, config.initialMoisture, config.initialEnergy,
+          Number(config.observationMode === 'coarse'), Number(config.guard), ROOM_REWARDS.get(config.rewardMode),
+          config.penalty, config.shapingGamma)
+      : isDetour(config.environment)
+        ? wasm.rl_reset_detour(config.seed, config.horizon, config.crossProbability * 4)
+        : isEnergy(config.environment)
+          ? wasm.rl_reset_energy(config.seed, config.horizon, config.startLevel, config.harvestProbability * 4)
       : isContext(config.environment)
         ? wasm.rl_reset_context(config.seed, config.horizon, config.epsilon)
       : isBandit(config.environment)
@@ -151,7 +190,7 @@ async function initialize(message) {
     }
     active = { kind: 'run', runId: message.runId, wasm, config };
     send('ready', message.runId, { backend: BACKEND, engineVersion: config.environment,
-      observation: snapshot(wasm, config.environment), config });
+      observation: snapshot(wasm, config.environment, config), config });
   } catch (error) {
     if (token === generation) sendError(message.runId, error);
   }
@@ -163,23 +202,33 @@ function step(message) {
   const { environment } = config;
   try {
     if (config.mode === 'manual' && message.action !== 0 && message.action !== 1) throw new Error('Choose action 0 or 1.');
-    const observation = snapshot(wasm, environment);
-    check(wasm.rl_step(MODES.get(config.mode), config.mode === 'manual' ? message.action : 0), wasm);
-    const nextObservation = snapshot(wasm, environment);
+    const observation = snapshot(wasm, environment, config);
+    check(isRoom(environment) ? wasm.rl_room_step(MODES.get(config.mode), config.mode === 'manual' ? message.action : 0)
+      : wasm.rl_step(MODES.get(config.mode), config.mode === 'manual' ? message.action : 0), wasm);
+    const nextObservation = snapshot(wasm, environment, config);
     const transition = {
       step: nextObservation.steps,
       observation,
-      action: wasm.rl_last_action(),
+      action: isRoom(environment) ? wasm.rl_room_stat(3) : wasm.rl_last_action(),
       reward: nextObservation.lastReward,
       nextObservation,
-      terminated: Boolean(wasm.rl_terminated()),
-      truncated: Boolean(wasm.rl_truncated()),
+      terminated: Boolean(isRoom(environment) ? wasm.rl_room_stat(4) : wasm.rl_terminated()),
+      truncated: Boolean(isRoom(environment) ? wasm.rl_room_stat(5) : wasm.rl_truncated()),
       actionSource: config.mode
     };
     if (environment === 'delivery-v1') {
       transition.info = { delivered: transition.terminated, blocked: Boolean(wasm.rl_blocked()) };
     } else if (environment === 'battery-v1') {
       transition.info = { sent: Boolean(wasm.rl_sent()), energyUsed: wasm.rl_energy_used(), charged: wasm.rl_charged() };
+    } else if (isDetour(environment)) {
+      const crossed = wasm.rl_detour_crossed();
+      transition.info = { crossed: crossed < 0 ? null : Boolean(crossed) };
+    } else if (isRoom(environment)) {
+      const stat = i => wasm.rl_room_stat(i), metric = i => wasm.rl_room_metric(i);
+      transition.info = { oracle: { beforeMoisture: stat(6), afterMoisture: stat(0),
+        inBand: Boolean(stat(7)), lowViolation: Boolean(stat(8)), bandSteps: stat(9), energyUsed: stat(10),
+        lowViolations: stat(11) }, rewardBreakdown: { base: metric(2), penalty: metric(3), shaping: metric(4),
+          phiBefore: metric(5), phiAfter: metric(6) } };
     } else if (isEnergy(environment)) {
       const harvested = wasm.rl_energy_harvested();
       transition.info = { harvested: harvested < 0 ? null : Boolean(harvested) };
@@ -209,23 +258,33 @@ function step(message) {
 async function calculateReturns(message) {
   const token = newJob();
   try {
-    const { rewards, gamma } = message;
+    const { rewards, gamma, environment } = message;
+    const real = isDetour(environment) || isRoom(environment);
     if (typeof gamma !== 'number' || !Number.isFinite(gamma) || gamma < 0 || gamma > 1) {
       throw new Error('Discount (gamma) must be a number from 0 to 1.');
     }
     if (!Array.isArray(rewards) || rewards.length < 1 || rewards.length > 100 ||
-        !Array.from(rewards).every(r => Number.isInteger(r) && r >= -1 && r <= 5)) {
-      throw new Error('Return calculation requires 1–100 recorded integer rewards from -1 to 5.');
+        !Array.from(rewards).every(r => real ? typeof r === 'number' && Number.isFinite(r) && r >= -10 && r <= 10
+          : Number.isInteger(r) && r >= -1 && r <= 5)) {
+      throw new Error(real ? 'Return calculation requires 1–100 finite recorded rewards from -10 to 10.'
+        : 'Return calculation requires 1–100 recorded integer rewards from -1 to 5.');
     }
     const wasm = await loadEngine();
     if (token !== generation) return;
-    new Int32Array(wasm.memory.buffer, wasm.rl_values_ptr(), rewards.length).set(rewards);
-    check(wasm.rl_calculate_returns(rewards.length, gamma), wasm);
+    if (real) {
+      new Float64Array(wasm.memory.buffer, wasm.rl_real_rewards_ptr(), rewards.length).set(rewards);
+      check(wasm.rl_real_returns(rewards.length, gamma), wasm);
+    } else {
+      new Int32Array(wasm.memory.buffer, wasm.rl_values_ptr(), rewards.length).set(rewards);
+      check(wasm.rl_calculate_returns(rewards.length, gamma), wasm);
+    }
     const terms = rewards.map((reward, index) => ({
-      index, reward, weight: wasm.rl_term_weight(index), contribution: wasm.rl_term_contribution(index)
+      index, reward, weight: real ? wasm.rl_real_return_weight(index) : wasm.rl_term_weight(index),
+      contribution: real ? wasm.rl_real_return_term(index) : wasm.rl_term_contribution(index)
     }));
-    send('returns', message.runId, { backend: BACKEND, engineVersion: 'returns-v1', gamma, terms,
-      total: wasm.rl_discounted_total(), undiscountedTotal: wasm.rl_undiscounted_total() });
+    send('returns', message.runId, { backend: BACKEND, engineVersion: real ? 'returns-real-v1' : 'returns-v1', gamma, terms,
+      total: real ? wasm.rl_real_return_total(1) : wasm.rl_discounted_total(),
+      undiscountedTotal: real ? wasm.rl_real_return_total(0) : wasm.rl_undiscounted_total() });
   } catch (error) {
     if (token === generation) sendError(message.runId, error);
   }
@@ -268,6 +327,10 @@ function scheduleRepeat(job) {
   repeatTimer = setTimeout(() => {
     repeatTimer = null;
     if (repeatJob !== job || job.paused) return;
+    if (job.kind === 'tabularEvaluation') {
+      advanceTabularJob(job);
+      return;
+    }
     if (job.kind === 'learningCompare' || job.kind === 'learningEvaluation') {
       advanceLearningJob(job);
       return;
@@ -307,7 +370,8 @@ async function repeat(message) {
   try {
     const { environment, seed, mode, horizon, schedule, epsilon } = validate(message);
     const { trials } = message;
-    if (isEnergy(environment)) throw new Error('Use the dedicated prediction comparison or frozen evaluation for this model.');
+    if (isEnergy(environment) || isDetour(environment) || isRoom(environment))
+      throw new Error('Use this model’s dedicated experiment controls.');
     if (isBandit(environment)) {
       if (mode === 'manual') throw new Error('Repeated bandit trials require an automatic policy, not Manual.');
     } else if (mode !== 'fixed' && mode !== 'random') throw new Error('Repeated trials require Fixed or Random mode.');
@@ -625,6 +689,150 @@ function advanceLearningJob(job) {
   } catch (error) { repeatJob = null; sendError(runId, error); }
 }
 
+
+/* Stochastic detour control: every chosen cell is updated by executing the
+ * supplied bounded WASM expression. Reference target and actual result are
+ * distinct evidence, even when the source intentionally changes the update. */
+const DETOUR = 'detour-route-v1';
+const ROOM_REWARDS = new Map([['proxy',0],['sparse',1],['dense',2],['shaped',3]]);
+const TAB_ALGORITHMS = new Map([['sarsa',0],['q-learning',1]]);
+const TAB_POLICIES = new Map([['learned',0],['forward',1],['detour',2]]);
+const TAB_DEFAULT = algorithm => 'q + alpha * (reward + gamma * ' + (algorithm === 'sarsa' ? 'nextPolicy' : 'nextMax') + ' - q)';
+function requireCross(p) {
+  if (![0,0.25,0.5,0.75,1].includes(p)) throw new Error('Crossing probability must be 0, 0.25, 0.5, 0.75 or 1.');
+}
+function requireSource(source) {
+  if (typeof source !== 'string' || source.length < 1 || source.length > 256 ||
+      /[^\x09\x0a\x0d\x20-\x7e]/u.test(source)) throw new Error('Update expression requires 1–256 ASCII characters.');
+}
+function prepareQ(wasm,source) {
+  const bytes = new TextEncoder().encode(source);
+  new Uint8Array(wasm.memory.buffer,wasm.rl_source_ptr(),bytes.length).set(bytes);
+  check(wasm.rl_q_prepare_source(bytes.length),wasm);
+}
+function tabConfig(message) {
+  const {algorithm,seed,episodes,horizon,gamma=0.9,alpha=0.5,epsilon=0.4,crossProbability=0.75} = message;
+  const source = message.source ?? TAB_DEFAULT(algorithm);
+  if (!TAB_ALGORITHMS.has(algorithm)) throw new Error('Unknown tabular algorithm.');
+  requireSeed(seed);requireBudget(episodes,'Episodes');requireBudget(horizon,'Decisions per episode');
+  requireUnit(gamma,'Discount');requireUnit(alpha,'Learning rate');requireUnit(epsilon,'Epsilon');
+  requireCross(crossProbability);requireSource(source);
+  return {environment:DETOUR,algorithm,seed,episodes,horizon,gamma,alpha,epsilon,crossProbability,source};
+}
+function tabArgs(c) {
+  return [TAB_ALGORITHMS.get(c.algorithm),c.seed,c.episodes,c.horizon,c.crossProbability*4,c.gamma,c.alpha,c.epsilon];
+}
+const routeMatrix = getter => [[getter(0,0),getter(0,1)],[getter(1,0),getter(1,1)],[getter(2,0),null],[null,null]];
+const routePolicy = getter => [getter(0),getter(1),getter(2),null];
+function tabSnapshot(wasm) {
+  const stat = i => wasm.rl_tabular_stat(i);
+  return {qValues:routeMatrix(wasm.rl_tabular_q),qCounts:routeMatrix(wasm.rl_tabular_count),
+    policy:routePolicy(wasm.rl_tabular_policy),episode:stat(0),episodeStep:stat(1),state:stat(2),
+    completed:stat(3),truncated:stat(4),decisions:stat(5),episodesFinished:stat(6),done:Boolean(stat(7))};
+}
+function curveRow(wasm,i) {
+  const r = f => wasm.rl_tabular_curve(i,f);
+  return {episode:r(0),seed:r(1),decisions:r(2),steps:r(3),totalReward:r(4),
+    discountedReturn:r(5),terminated:Boolean(r(6)),truncated:Boolean(r(7))};
+}
+async function initTabular(message) {
+  const token = newJob();
+  try {
+    const config = tabConfig(message);
+    const wasm = await loadEngine();
+    if (token !== generation) return;
+    prepareQ(wasm,config.source);
+    check(wasm.rl_tabular_reset(...tabArgs(config)),wasm);
+    active = {kind:'tabular',runId:message.runId,config,wasm};
+    send('tabularReady',message.runId,{backend:BACKEND,engineVersion:DETOUR,config,snapshot:tabSnapshot(wasm)});
+  } catch(error) {if(token===generation)sendError(message.runId,error);}
+}
+function tabularStep(message) {
+  if(!active||active.kind!=='tabular'||active.runId!==message.runId)return;
+  const {wasm,config}=active;
+  try {
+    check(wasm.rl_tabular_step(),wasm);
+    const snapshot=tabSnapshot(wasm), t=i=>wasm.rl_tabular_transition(i),u=i=>wasm.rl_tabular_update(i);
+    const reason = n => n<0?null:n?'epsilon-explore':'epsilon-exploit';
+    const transition={episode:snapshot.episode,episodeSeed:wasm.rl_tabular_episode_seed()>>>0,step:snapshot.episodeStep,
+      state:t(0),action:t(1),reward:t(2),nextState:t(3),terminated:Boolean(t(4)),truncated:Boolean(t(5)),
+      reason:reason(t(6)),nextAction:nullable(t(7)),nextReason:reason(t(8)),
+      nextActionStatus:t(4)?'none':t(5)?'cutoff-proposal':'scheduled'};
+    const nextQValues=transition.terminated?[null,null]:[wasm.rl_tabular_next_q(0),
+      transition.nextState===2?null:wasm.rl_tabular_next_q(1)];
+    const update={state:transition.state,action:transition.action,qBefore:u(0),alpha:u(1),gamma:u(2),reward:u(3),
+      nextQValues,nextPolicy:u(4),nextMax:u(5),terminated:transition.terminated,truncated:transition.truncated,
+      target:u(6),tdError:u(7),referenceNewValue:u(8),newValue:u(9),countBefore:u(10),countAfter:u(11)};
+    const episodeResult=transition.terminated||transition.truncated?curveRow(wasm,wasm.rl_tabular_curve_count()-1):null;
+    send('tabularTrace',message.runId,{backend:BACKEND,engineVersion:DETOUR,transition,update,snapshot,episodeResult});
+  } catch(error) {sendError(message.runId,error);}
+}
+async function tabularFixture(message) {
+  const token = newJob();
+  try {
+    const {source,inputs}=message;
+    requireSource(source);
+    if (!inputs||typeof inputs!=='object') throw new Error('Supply numeric fixture inputs.');
+    const {q,reward,alpha,gamma,nextMax,nextPolicy,terminated,truncated}=inputs;
+    if (![q,reward,alpha,gamma,nextMax,nextPolicy].every(v=>typeof v==='number'&&Number.isFinite(v)) ||
+        ![0,1].includes(terminated)||![0,1].includes(truncated)) throw new Error('Supply finite numeric inputs and flags 0/1.');
+    const wasm=await loadEngine();
+    if(token!==generation)return;
+    prepareQ(wasm,source);
+    check(wasm.rl_q_eval(q,reward,alpha,gamma,nextMax,nextPolicy,terminated,truncated),wasm);
+    send('tabularFixtureResult',message.runId,{backend:BACKEND,engineVersion:DETOUR,source,
+      inputs:{q,reward,alpha,gamma,nextMax,nextPolicy,terminated,truncated},result:wasm.rl_q_result()});
+  } catch(error){if(token===generation)sendError(message.runId,error);}
+}
+async function evaluateTabular(message) {
+  const token=newJob();
+  try {
+    const {policy,trainSeed,trainEpisodes,trainHorizon,evalSeed,evalEpisodes,evalHorizon}=message;
+    if(!TAB_POLICIES.has(policy))throw new Error('Choose Learned, Forward or Detour policy.');
+    const c=tabConfig({...message,seed:trainSeed,episodes:trainEpisodes,horizon:trainHorizon});
+    const evalCrossProbability=message.evalCrossProbability??c.crossProbability;
+    requireCross(evalCrossProbability);requireSeed(evalSeed);requireBudget(evalEpisodes,'Evaluation episodes',2);
+    requireBudget(evalHorizon,'Evaluation decisions per episode');
+    if(trainSeed===evalSeed)throw new Error('Training and evaluation base seeds must differ.');
+    const {seed:_seed,episodes:_episodes,horizon:_horizon,...common}=c;
+    const config={...common,policy,trainSeed,trainEpisodes,trainHorizon,evalSeed,evalEpisodes,evalHorizon,evalCrossProbability};
+    const job={kind:'tabularEvaluation',runId:message.runId,config,rows:[],paused:false,wasm:null,total:evalEpisodes};
+    repeatJob=job;
+    const wasm=await loadEngine();
+    if(token!==generation)return;
+    const trainSeeds=Array.from({length:trainEpisodes},(_,i)=>wasm.rl_repeat_seed(trainSeed,i)>>>0);
+    const evalSeeds=Array.from({length:evalEpisodes},(_,i)=>wasm.rl_repeat_seed(evalSeed,i)>>>0);
+    const trainingSet=new Set([trainSeed,...trainSeeds]);
+    if(evalSeeds.some(seed=>trainingSet.has(seed)))throw new Error('Generated training and evaluation seeds overlap. Choose a different evaluation base seed.');
+    if(policy==='learned')prepareQ(wasm,config.source);
+    check(wasm.rl_tabular_fit(TAB_POLICIES.get(policy),...tabArgs(c)),wasm);
+    const policyMap=routePolicy(wasm.rl_tabular_fit_policy);
+    const training=policy==='learned'?{qValues:routeMatrix(wasm.rl_tabular_fit_q),qCounts:routeMatrix(wasm.rl_tabular_fit_count),
+      policy:policyMap,completed:wasm.rl_tabular_stat(3),truncated:wasm.rl_tabular_stat(4),decisions:wasm.rl_tabular_stat(5),
+      curve:Array.from({length:wasm.rl_tabular_curve_count()},(_,i)=>curveRow(wasm,i))}:null;
+    Object.assign(job,{wasm,trainSeeds,evalSeeds,policyMap,training});
+    send('tabularEvaluationReady',message.runId,{backend:BACKEND,engineVersion:DETOUR,config,training,policy:policyMap,trainSeeds,evalSeeds});
+    scheduleRepeat(job);
+  }catch(error){if(token===generation){repeatJob=null;sendError(message.runId,error);}}
+}
+function advanceTabularJob(job){
+  const {wasm,config,rows,runId}=job;
+  try{
+    const seed=job.evalSeeds[rows.length];
+    check(wasm.rl_tabular_eval(seed,config.evalHorizon,config.evalCrossProbability*4),wasm);
+    const s=i=>wasm.rl_tabular_eval_stat(i);
+    const row={seed,steps:s(0),totalReward:s(1),discountedReturn:s(2),terminated:Boolean(s(3)),truncated:Boolean(s(4))};
+    rows.push(row);
+    const meta={backend:BACKEND,engineVersion:DETOUR,config};
+    send('tabularEvaluationProgress',runId,{...meta,completed:rows.length,trials:job.total,row});
+    if(rows.length===job.total){
+      send('tabularEvaluationComplete',runId,{...meta,training:job.training,policy:job.policyMap,
+        trainSeeds:job.trainSeeds,evalSeeds:job.evalSeeds,rows,summary:floatSummary(wasm,rows.map(r=>r.discountedReturn))});
+      repeatJob=null;
+    }else scheduleRepeat(job);
+  }catch(error){repeatJob=null;sendError(runId,error);}
+}
+
 self.addEventListener('message', ({ data }) => {
   if (!data || !['string', 'number'].includes(typeof data.runId)) return;
   if (data.type === 'init') void initialize(data);
@@ -632,6 +840,12 @@ self.addEventListener('message', ({ data }) => {
   else if (data.type === 'calculateReturns') void calculateReturns(data);
   else if (data.type === 'repeat') void repeat(data);
   else if (data.type === 'evaluateContext') void evaluateContext(data);
+  else if (data.type === 'initTabular') void initTabular(data);
+  else if (data.type === 'tabularStep') tabularStep(data);
+  else if (data.type === 'tabularFixture') void tabularFixture(data);
+  else if (data.type === 'evaluateTabular') void evaluateTabular(data);
+  else if (data.type === 'pauseTabularEvaluation') controlRepeat(data,true,'tabularEvaluation');
+  else if (data.type === 'resumeTabularEvaluation') controlRepeat(data,false,'tabularEvaluation');
   else if (data.type === 'initPlan') void initPlan(data);
   else if (data.type === 'planStep') planStep(data);
   else if (data.type === 'initLearning') void initLearning(data);

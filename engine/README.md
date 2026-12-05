@@ -26,7 +26,7 @@ and shows an error.
 For a native replay of the editable example:
 
 ```sh
-cc -std=c11 -O2 -ffp-contract=off engine/study.c engine/bandit.c engine/mdp.c engine/native.c -o /tmp/rl-study
+cc -std=c11 -O2 -ffp-contract=off engine/study.c engine/bandit.c engine/mdp.c engine/control.c engine/native.c -o /tmp/rl-study
 /tmp/rl-study 1 8 4 'steps % 2'
 /tmp/rl-study 1 8 4 '0'
 ```
@@ -61,6 +61,12 @@ Other native examples:
 /tmp/rl-study --learn 0 9 1 100 1 2 0.5 0.5 0.2
 /tmp/rl-study --learn 2 9 2 2 1 2 0.5 0.5 0.2
 /tmp/rl-study --control-eval 0 9 40 100 1 2 0.5 0.2 42 4 100 2
+/tmp/rl-study --detour 16 3 3 1 ''
+/tmp/rl-study --fixture 'q+alpha*(reward+gamma*nextMax-q)' .5 -1 .5 .9 3 1 0 0
+/tmp/rl-study --tabular 1 16 5 3 3 .9 .5 .4 'q+alpha*(reward+gamma*nextMax-q)'
+/tmp/rl-study --tabular-eval 0 1 16 5 3 3 .9 .5 .4 'q+alpha*(reward+gamma*nextMax-q)' 42 4 3 2
+/tmp/rl-study --room 1 4 3 3 0 0 0 .5 1 14 ''
+/tmp/rl-study --real-returns .5 '2,2,1.5,-.5'
 ```
 
 For `--bandit`, arguments are ENV SEED HORIZON MODE DRIFT EPSILON ACTIONS;
@@ -105,6 +111,29 @@ For the energy MDP, the native commands are:
   policy 0 learned frozen, 1 fixed Serve, 2 Harvest-at-1 / Serve-at-2.
   Evaluated seed list and fitting snapshot appear before raw held-out
   episodes and summary.
+
+For Chapters 7–8 the additional native commands are:
+
+- `--detour SEED HORIZON QUARTER MODE ACTIONS`: route sample. QUARTER
+  represents crossing probability / 4. Modes 0 Manual, 1 always Forward,
+  2 uniform random legal, 13 Detour at Depot then Forward.
+- `--fixture SOURCE Q REWARD ALPHA GAMMA NEXT_MAX NEXT_POLICY TERM TRUNC`:
+  execute the bounded numeric expression with the provided inputs, not a
+  simulation. TERM and TRUNC are numeric flags (0/1).
+- `--tabular ALGORITHM SEED EPISODES HORIZON QUARTER GAMMA ALPHA EPSILON SOURCE`:
+  algorithm 0 SARSA / 1 Q-learning reference, bounded source executes
+  on every chosen-cell update. Outputs initial Q and actual per-step trace.
+- `--tabular-eval POLICY ALGORITHM TRAIN_SEED TRAIN_EPISODES TRAIN_HORIZON QUARTER GAMMA ALPHA EPSILON SOURCE EVAL_BASE EVAL_EPISODES EVAL_HORIZON EVAL_QUARTER`:
+  policy 0 learned frozen, 1 always Forward, 2 Detour at Depot. Output
+  contains actual fitting data and episode curve (null for baselines),
+  seed lists, raw held-out outcomes and discounted-return summary.
+- `--room SEED HORIZON MOISTURE ENERGY COARSE GUARD REWARD_MODE PENALTY GAMMA MODE ACTIONS`:
+  moisture/energy 0–3; COARSE/GUARD 0/1; reward mode 0 proxy, 1 sparse,
+  2 dense, 3 shaped sparse; mode 0 Manual, 2 uniform legal, 14 aggressive,
+  15 threshold (full observation only), 16 Wait.
+- `--real-returns GAMMA REWARD_CSV`: genuine calculation over supplied
+  real-valued rewards, not a new rollout. This is the extended return
+  path for detour-route and moisture-token rewards.
 
 ## Study model contract (study-v1)
 
@@ -700,7 +729,187 @@ seeds in the same synthetic model, not proof of out-of-distribution
 or physical performance. Do not require learned policies to beat a
 simple baseline.
 
-## Supported editable language (study-v1 only)
+## Stochastic detour route (detour-route-v1, Chapter 7)
+
+A tiny original route with positions Depot 0, Junction 1, Sheltered detour
+2, and Goal 3 (natural terminal). Forward=0 and Detour=1 are permitted at
+Depot and Junction. Only Forward is allowed in Sheltered detour; Goal has
+no actions. Invalid actions do not produce transitions, consume randomness,
+or update a cell.
+
+| State / action | Next state / reward |
+| --- | --- |
+| Depot / Forward | Junction / -1 |
+| Depot / Detour | Sheltered detour / -2 |
+| Junction / Forward | Goal / +4 with probability p; Sheltered detour / -3 otherwise |
+| Junction / Detour | Sheltered detour / -2 |
+| Sheltered detour / Forward | Goal / +4 |
+
+The abstract reward points describe this fictional route, not real navigation
+recommendations. Crossing p is an exact quarter choice 0, .25, .5, .75 or 1.
+Gamma, alpha and epsilon are finite numbers in [0,1]. The route is acyclic,
+so gamma=1 is allowed for finite route returns. Every sampled transition
+consumes one environment draw, even when deterministic, for a stable paired
+draw schedule. Each policy choice consumes two policy draws (branch and
+uniform action); if only Forward is permitted the uniform draw maps to
+Forward. The episode seed and stream conventions match Chapter 6. Generic
+manual/fixed/random route trials use the declared seed directly; tabular
+training uses the mixed episode seed list.
+
+### Actual SARSA and Q-learning updates
+
+Both tabular modes initialize Q to zero and count to zero, which is an
+initial estimate, not an observation. The displayed state/action table uses
+null for illegal and terminal cells. Epsilon-greedy behavior chooses a
+uniform allowed action on the exploration branch (which can be the
+greedy action), otherwise the maximum legal Q; ties choose lower index.
+The actual current action is cached. For a nonterminal transition, sample
+the next behavior choice once from the **pre-update** table, cache it and
+execute that exact choice on the next transition in the episode. This also
+makes the SARSA target visible: reward + gamma × Q(next, next action).
+Q-learning instead uses reward + gamma × maximum legal Q(next, a).
+Illegal cells do not enter that maximum, even if every legal Q is negative.
+The reference TD error is target−old Q; the reference update is
+old Q + alpha × error.
+
+A true terminal transition has zero continuation and no next action;
+its immediate reward still counts. If the external horizon truncates a
+nonterminal transition, both reference targets bootstrap from that next
+state. The sampled continuation action in the trace is marked a **cutoff
+proposal** and is not executed or carried into a new episode. A planned
+action in a running episode is marked scheduled until the following
+transition actually executes it.
+
+### Genuine editable expression — implementation track
+
+The supplied runner, model and policy are inspectable in `study.c`,
+`control.c` and `bandit.c`. The learner-editable arithmetic expression is
+the complete update program for the selected numeric Q cell, not arbitrary
+JavaScript, Rust or C compilation. The same bounded interpreter previously
+used in study-v1 has a separate variable scope:
+
+```text
+q + alpha * (reward + gamma * nextMax - q)
+```
+
+For SARSA the prepared expression uses `nextPolicy` in place of `nextMax`.
+Supported variables: `q` (old chosen cell), `reward`, `alpha`, `gamma`,
+`nextMax` (max legal pre-update value), `nextPolicy` (sampled next action's
+pre-update value), `terminated` and `truncated` (numeric flags 0/1).
+No variables from the study action expression, no assignments, functions,
+loops, host calls or hidden state access. Terminal continuation inputs
+are both zero; flags cannot both be one. Arithmetic operators/precedence
+and source/nesting restrictions are the same interpreter as below.
+Inputs are finite; Q and continuation values and actual expression output
+are bounded to [-1000,1000]. Runtime evaluation errors reject the attempted
+transition before its staged RNG, state, count, or Q updates are committed.
+There is no arbitrary code execution sandbox claim.
+
+On every training step the WASM interpreter actually evaluates the current
+source over those concrete inputs, and the chosen Q cell is assigned that
+result. The reference algorithm's target/error/update fields remain separate
+from the executed expression result: intentionally changed source need not
+implement canonical SARSA or Q-learning. No syntax parsing of special
+constant names as a substitute for execution. A standalone numeric fixture
+uses the same WASM evaluator but is explicitly a calculation, not a sampled
+route transition.
+
+Independent fixture: q=.5, reward=-1, alpha=.5, gamma=.9, nextMax=3,
+nextPolicy=1, nonterminal. Q-learning reference result 1.1, SARSA .2;
+immediate-only expression `q + alpha*(reward-q)` gives -.25. True terminal
+q=1, reward=4, alpha=.5, continuations0 yields 2.5. The cutoff version
+with genuine continuation values must not be treated as terminal.
+
+Seed 16, 5 episodes, horizon3, crossing=.75, gamma=.9, alpha=.5, epsilon=.4:
+both reference algorithms share first seven transitions. At episode3 step1
+the old Depot/Forward Q=-.5, immediate reward=-1, next Forward Q=2; normal
+update .15, immediate-only update -.75. At episode4 step1 Junction's sampled
+next Detour Q=0 but max Forward=.4, so SARSA new -.425 vs Q-learning -.245.
+The following actual decision executes that cached Detour. These are
+independently calculated fixtures that engine/browser tests verify, not
+preplayed visual outputs.
+
+### Training curves and frozen evaluation
+
+Each actual complete or truncated training episode records its seed,
+actual decisions and cumulative decisions, total reward, discounted
+return and stop flags. These are genuine training observations; no
+fabricated checkpoints or smoothing. Frozen evaluation explicitly
+retrains from the declared source/config, freezes fitted Q/counts and
+greedy map, and evaluates with no exploration or update. Untrained
+baselines Forward and Detour-at-Depot have null training data. Complete
+mixed training/held-out seed lists must not intersect; equal base seeds
+are rejected, as is an actual holdout seed equal to the training base.
+Evaluation horizons/seeds are matched across policies. A separate
+evaluation crossing probability is allowed and recorded as an explicit
+model distribution shift, not silently used during training. Raw rows
+record finite discounted return, total reward, steps and flags. WASM
+summarizes mean/min/max. Different methods are not required to beat
+baselines and finite training traces do not establish convergence.
+
+## Moisture-token objectives and constraints (moisture-tokens-v1, Chapter 8)
+
+This abstract deterministic room model has moisture tokens m in [0,3],
+energy tokens e in [0,3], and completed opportunities t. The task naturally
+ends at t=4; earlier external cutoff is truncation. The modeled target band
+is moisture tokens 1–2, not measured relative humidity percentages.
+No physical device, appliance control, real building/health or safety claim.
+
+Dry (0) consumes one token of energy and lowers moisture by one, floored
+at zero. Wait (1) changes neither. Dry is hard-prohibited at e=0.
+Optional guard additionally prohibits Dry when m≤1, independently of
+reward. Wait is always allowed before the endpoint. An illegal manual
+action is rejected without advancing time, drawing, or assigning reward.
+The aggressive simulated policy chooses Dry whenever allowed, otherwise
+Wait; threshold chooses Dry only when m>2 and permitted; Wait and uniform
+legal are simple baselines. Threshold requires full moisture observation.
+The guard does not restore already low initial moisture or guarantee
+minimum energy use.
+
+Independent outcome metrics count after-action steps in band, low
+violations m<1, energy used and final moisture. They are not inferred from
+reward. Reward modes:
+
+- Proxy: +2 per Dry, zero Wait, optionally subtract finite penalty
+  lambda in [0,2] for every low after-action state. A penalty changes reward,
+  never the action mask.
+- Sparse final: +1 only at natural endpoint if final moisture is in band,
+  otherwise 0 (an earlier cutoff has no terminal success reward).
+- Dense in-band: +1 at each in-band after-action step, a different objective
+  from final success.
+- Potential-shaped sparse: sparse base plus gamma × phi(next)−phi(before),
+  where phi is negative distance in tokens to the band (0 in band, −1
+  outside) and natural terminal potential is 0. With matching shaping
+  discount and discounted-return calculation, the shaped return of a
+  complete episode differs from the sparse return by −phi(start); truncated
+  prefixes retain their nonterminal potential and need not have this
+  constant difference. Always expose base/penalty/shaping terms explicitly.
+
+At default m=3,e=3, aggressive actions Dry×3,Wait produce moisture
+[2,1,0,0], proxy rewards [2,2,2,0] total6, band steps2, energy3, low
+violations2. Threshold Dry,Wait×3 gives proxy2, band4, energy1, low
+violations0. Penalty .5 leaves aggressive violations despite total5.
+Hard guard gives [2,1,1,1], proxy4, band4, energy2, no low violation
+from this initial state. These are hand-checkable model predictions,
+not real measurements.
+
+Coarse observation exposes only moisture present (m>0), remaining energy,
+and time. Actual true moisture and independent outcomes are separately
+labelled teaching-oracle fields, not input to the coarse policy.
+Initial m=1 and m=3 with same e,t and guard off both give identical coarse
+observation and permitted actions; Dry produces m=0 vs m=2, opposite band
+outcomes. With guard on, the mask itself may reveal extra information,
+so do not claim those masks remain identical. The simulation illustrates
+state aliasing; it does not solve partial-observation control or recommend
+deployment.
+
+The extended return helper accepts 1–100 finite reward values in [-10,10],
+including detour costs and fractional shaping/penalty values. It computes
+actual retrospective weighted terms and sums in WASM, not another run.
+The old integer-reward return contract remains unchanged for earlier
+models.
+
+## Supported arithmetic interpreter (study-v1 action scope)
 
 The expression is the **complete learner program** for a policy decision.
 The supplied engine takes the current observation, evaluates the expression,
@@ -746,7 +955,10 @@ endpoints, true prepared contexts, frozen held-out maps and unchanged fitted
 state, overlap rejection, explicit energy transition masks and row sums,
 planning residuals and independent solved values, synchronous sweeps and
 exact PI evaluation, MC first/every and TD immediate/cutoff targets,
-frozen MC-control policy and disjoint episode-seed lists, native/WASM
+frozen MC-control policy and disjoint episode-seed lists, actual editable
+Q expression fixtures and atomic errors, cached SARSA continuation vs
+legal max, frozen tabular evaluation/curves, moisture proxy/reward shaping
+and independent constraints/alias, extended real returns, native/WASM
 parity, invalid input and atomic error recovery, RNG stream separation
 and memory/import bounds. A separate Node-thread protocol
 test exercises the production worker's actual WASM loading and outputs,
@@ -754,7 +966,7 @@ stale run IDs, sparse input rejection, pause/resume and host termination;
 browser QA separately verifies browser controls and browser asset loading.
 Independent reviewers calculate expected fixtures separately.
 
-The Chapter 5–6 x86-64 Linux build produced 20,992 bytes of WASM (8,272 bytes
+The Chapter 7–8 x86-64 Linux build produced 30,488 bytes of WASM (11,460 bytes
 when gzipped with `gzip -9c`); toolchain and browser application sizes are
 not included. Native/WASM traces match exact integer fields and observed
 means on the tested fixtures, and returns using the same C evaluation order.
