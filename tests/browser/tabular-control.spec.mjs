@@ -314,10 +314,11 @@ test('WASM arithmetic fixture verifies hand targets, alpha boundaries and a wron
    else await input.fill(String(value));
   }
   await button(page,'Run fixture').click();
+  await expect(field(page,'tab-fixture-status')).toContainText(/complete|calculated/i);
   await expect(button(page,'Export fixture')).toBeEnabled();
   const result=await archive(page,'Export fixture');
-  expect(result).toMatchObject({schemaVersion:1,kind:'rl-lab-tabular-fixture',backend:'WebAssembly',source,inputs});
-  numeric(result.result,expected);return result;
+  expect(result).toMatchObject({schemaVersion:1,kind:'rl-lab-tabular-fixture',backend:'WebAssembly',config:{source,inputs},initial:{source,inputs}});
+  numeric(result.initial.result,expected);return result;
  }
  await fixture(FULL_Q,values,1.1);
  await fixture(FULL_SARSA,values,.2);
