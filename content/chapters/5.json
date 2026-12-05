@@ -75,7 +75,7 @@
       "instructions": [
         "Set Starting energy 1, Mode Fixed (always Serve), Decisions 8 and Harvest probability 0.5. Reset and Run. Read the actual rewards and terminal flag.",
         "Change Starting energy to 2, Reset and Run. Compare the rewards with your hand calculation using gamma 0.5. The model is deterministic under Serve.",
-        "Open Planning. Select Discount (gamma) 0.5 and Policy iteration in Planning algorithm. Set Initial policy at level 1 and Initial policy at level 2 both to Serve. Select Reset planning, Prepare planning and Plan step.",
+        "Open Planning. Select Planning discount (gamma) 0.5 and Policy iteration in Planning algorithm. Set Initial policy at level 1 and Initial policy at level 2 both to Serve. Select Reset planning, Prepare planning and Plan step.",
         "Inspect Values and policy: Value after is the evaluated state value for the policy just evaluated. Compare those values with the deterministic returns from levels 1 and 2. Inspect level 0: it has no future actions. This is a known-model policy evaluation, not a sample mean from the trajectory."
       ],
       "interpretation": [
@@ -128,7 +128,7 @@
       ],
       "prediction": "Using the Serve continuation table, compute the expected backup for Harvest at energy level 1 (reward 0, next level 2 or 0, each probability 0.5). Compare with Serve at level 1. Which candidate is larger?",
       "instructions": [
-        "Set Harvest probability 0.5 and open Planning. Choose Policy iteration in Planning algorithm, Discount (gamma) 0.5, and set both Initial policy fields (levels 1 and 2) to Serve. Select Reset planning, Prepare planning and Plan step to evaluate that policy.",
+        "Set Harvest probability 0.5 and open Planning. Choose Policy iteration in Planning algorithm, Planning discount (gamma) 0.5, and set both Initial policy fields (levels 1 and 2) to Serve. Select Reset planning, Prepare planning and Plan step to evaluate that policy.",
         "Open Bellman backups. Inspect the candidates for level 1. Compare the displayed next-state values, probabilities, weighted contributions and summed backup for Harvest with your calculation. Read the Serve candidate.",
         "Compare the level 2 candidates in Values and policy. The continuation table represents following the evaluated Serve policy after whichever first action you are considering."
       ],
@@ -181,7 +181,7 @@
       ],
       "prediction": "Starting with the first sweep's values [0,2,2], calculate the next Serve backup at level 2 with gamma 0.5. Which value changes on that second sweep? How could you tell when the table stops changing?",
       "instructions": [
-        "Open Planning. Set Harvest probability 0.5, Discount (gamma) 0.5 and Planning algorithm Value iteration. Select Reset planning, then Prepare planning; confirm the starting values are zero.",
+        "Open Planning. Set Harvest probability 0.5, Planning discount (gamma) 0.5 and Planning algorithm Value iteration. Select Reset planning, then Prepare planning; confirm the starting values are zero.",
         "Select Plan step for one synchronous sweep. Inspect Values and policy, Value before and Value after, and Residual. Select Plan step again and compare with your prediction. Select Plan step a third time and inspect the residual and candidate action choices.",
         "Inspect whether convergence has been reported at the displayed tolerance after the third step. With these settings it has finished, so Run planning is no longer needed. Verify that the largest legal backups indicate Serve at both levels; compare with the simple always-Serve rule. To run the automatic solver separately, select Reset planning, Prepare planning and Run planning."
       ],
@@ -191,7 +191,7 @@
       ],
       "change": [
         "Change Harvest probability to 1, retain planning gamma 0.5, and select Reset planning, Prepare planning and Run planning. Does the preferred policy change?",
-        "Now keep Harvest probability 1 and change the Planning Discount (gamma) to 0.9. Reset planning, Prepare planning and Run planning. Compare the values and greedy choices with the previous setting. If the solver stops at its cap, inspect the residual rather than assuming convergence.",
+        "Now keep Harvest probability 1 and change Planning discount (gamma) to 0.9. Reset planning, Prepare planning and Run planning. Compare the values and greedy choices with the previous setting. If the solver stops at its cap, inspect the residual rather than assuming convergence.",
         "Run a sampled trajectory separately: Mode Harvest-serve, Starting energy 1, Harvest probability 1 and Decisions 4. Reset and Run. The route can cycle without depletion; its external cutoff does not make it a natural terminal episode. Open Returns and use Discount (gamma) 0.9 to inspect the finite prefix return."
       ],
       "exercise": "At p=1, gamma=0.9, a policy Harvests at level 1 and Serves at level 2. Starting level 1, write the first four rewards and their discounted sum (gamma powers 1,0.9,0.81,0.729). Why can the value table still be finite even if that policy continues, and why is the four-step sample sum not the same as the model's entire expected return?",
@@ -236,7 +236,7 @@
       ],
       "prediction": "With the evaluated value at level 1 around 0.571, consider changing its action to Serve (reward 2, then terminal). Which first action has the larger expected backup? Will the current fixed policy already be stable?",
       "instructions": [
-        "Open Planning. Set Harvest probability 0.5, Discount (gamma) 0.5 and Planning algorithm Policy iteration. Choose Harvest for Initial policy at level 1 and Serve for Initial policy at level 2. Select Reset planning and Prepare planning.",
+        "Open Planning. Set Harvest probability 0.5, Planning discount (gamma) 0.5 and Planning algorithm Policy iteration. Choose Harvest for Initial policy at level 1 and Serve for Initial policy at level 2. Select Reset planning and Prepare planning.",
         "Select Plan step. Inspect Values and policy: Value after is the value table for Policy before, which this step evaluated. Policy after is the improved mapping, not yet evaluated until another step. Compare the Harvest Q and Serve Q backups and Evaluation residual with Optimality residual. Did the level-1 action change?",
         "Select Plan step again to evaluate the improved policy. Inspect the values, policy stability and residuals. Compare the final policy with the one obtained by value iteration."
       ],
@@ -245,7 +245,7 @@
         "The improved policy has values [0,2,3] and remains unchanged on the next improvement. Its evaluated equations and greedy backups agree. Value iteration and policy iteration reached the same optimal policy under the supplied model, but they proceeded differently: value sweeps improve guesses, while policy iteration evaluates a current policy then changes its choices."
       ],
       "change": [
-        "Change Planning algorithm to Value iteration, retaining Harvest probability 0.5 and Discount (gamma) 0.5. Reset planning, Prepare planning and Run planning, then compare the final values and choices with policy iteration.",
+        "Change Planning algorithm to Value iteration, retaining Harvest probability 0.5 and Planning discount (gamma) 0.5. Reset planning, Prepare planning and Run planning, then compare the final values and choices with policy iteration.",
         "Explain which intermediate calculations differ. Compare the actual stopping reason or residuals; a solver that has not reached tolerance is not evidence of a completed solution."
       ],
       "exercise": "Using the original evaluated Harvest/Serve table V1=4/7,V2=16/7, calculate the Serve and Harvest backups at level 2 with p=0.5,gamma=0.5. Which should policy improvement choose? Why is a simple rule reasonable here, and what assumption could make planning with this model misleading outside the simulation?",
