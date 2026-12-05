@@ -1,0 +1,22 @@
+# Keep all trial settings and the metric the same across policies.
+CROSSING = CROSSING_VALUE
+SEEDS = list(range(73, 81))
+LIMIT = 3
+GAMMA = 0.9
+POLICIES = ("Always Forward", "Detour at Depot", "Uniform legal")
+
+# RUN_EXPERIMENT
+print("Gymnasium", gym.__version__, "NumPy", np.__version__)
+print("crossing chance", CROSSING, "limit", LIMIT, "gamma", GAMMA)
+for policy in POLICIES:
+    describe(policy, evaluate(policy, CROSSING, SEEDS, LIMIT, GAMMA))
+
+# Known-model planning, not sampled training and not another trial.
+# For this complete three-step route these are all deterministic paths.
+expected_forward = CROSSING * (-1+GAMMA*4) + (1-CROSSING)*(-1-GAMMA*3+GAMMA**2*4)
+expected_detour = -2+GAMMA*4
+expected_junction_detour = -1-GAMMA*2+GAMMA**2*4
+options = {"Always Forward": expected_forward, "Detour at Depot": expected_detour,
+           "Detour at Junction": expected_junction_detour}
+print("Model expectations (not trial observations):", {k: round(v,4) for k,v in options.items()})
+print("Known-model planner chooses:", max(options, key=options.get))

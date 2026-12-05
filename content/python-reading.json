@@ -1,0 +1,49 @@
+{
+  "title": "Read this Python",
+  "intro": "An optional, short reading guide for the first code-first lesson. You do not need to memorize or understand every line of the environment class before trying the algorithm. Start with the editable settings and the function named in your lesson.",
+  "sections": [
+    {
+      "title": "Imports, names and numbers",
+      "paragraphs": [
+        "An import makes library features available. The statement import numpy as np gives NumPy the short name np, so np.array creates a NumPy array. An assignment stores a value in a name: alpha = 0.5 names the learning rate. A # comment explains something to the reader; Python ignores the rest of that line.",
+        "The lesson's runner already loads its pinned local libraries. You do not need to install them or import the same library twice."
+      ],
+      "code": "import numpy as np\nalpha = 0.5  # learning rate\nq = np.array([0.25, 0.8, 9.0])"
+    },
+    {
+      "title": "Functions, indentation and return",
+      "paragraphs": [
+        "def introduces a named function with parameters in parentheses. Lines indented under it form its body. Use four spaces to indent a new level and keep sibling lines aligned. A return line gives a result back to the caller; it does not print anything by itself.",
+        "The definition below does not calculate a particular result until double_points is called. The caller can store the returned value or print it."
+      ],
+      "code": "def double_points(points):\n    return 2 * points\n\nresult = double_points(3)\nprint(result)",
+      "expected": "If you execute this snippet, the printed result is 6."
+    },
+    {
+      "title": "NumPy masks: choose from permitted actions",
+      "paragraphs": [
+        "The three entries in values are estimates for actions with indices 0, 1 and 2. A boolean mask says which actions are permitted: True allows an entry and False excludes it. values[allowed] selects only the entries at True positions. np.max then finds the largest selected value; action 2's larger estimate is irrelevant because it is not permitted.",
+        "np.flatnonzero(allowed) returns the original permitted indices. If an algorithm uses np.argmax on a filtered array, that result is an index into the filtered array, not necessarily the original action index. When no actions are permitted (for example after a natural terminal state), do not take the maximum of an empty array."
+      ],
+      "code": "values = np.array([0.25, 0.8, 9.0])\nallowed = np.array([True, True, False])\nprint(values[allowed])\nprint(np.max(values[allowed]))",
+      "expected": "With the earlier NumPy import, the selected values are [0.25 0.8 ] and their maximum is 0.8."
+    },
+    {
+      "title": "Print, assertions and a complete tiny program",
+      "paragraphs": [
+        "print shows a value in Program output. assert checks that a condition is True; otherwise it stops the program with an AssertionError. np.isclose checks numeric equality within a small tolerance. A passing assertion is evidence about that particular check, not proof that every algorithm decision is correct.",
+        "This is a standalone example. It demonstrates one legal-action calculation, not a training run. The if branch handles an empty mask; the later return applies only when the branch did not return first."
+      ],
+      "code": "import numpy as np\n\ndef best_value(values, allowed):\n    if not np.any(allowed):\n        return 0.0\n    return np.max(values[allowed])\n\nq = np.array([0.25, 0.8, 9.0])\nmask = np.array([True, True, False])\nanswer = best_value(q, mask)\nprint(answer)\nassert np.isclose(answer, 0.8)\nprint('Check passed')",
+      "expected": "Predicted output: 0.8, then Check passed. Change the last False to True and the maximum becomes 9.0; the old assertion then fails. The actual runner displays the actual result and any error."
+    },
+    {
+      "title": "Try a program without losing your drafts",
+      "paragraphs": [
+        "Return to the lesson. Select Starter in Source draft, read the named settings and function, then choose Run code. Wait for the local runtime to load and read Program output. The source is not executed simply because the page opened.",
+        "Starter and Own exercise are separate editable drafts; switching between them does not erase your saved edits. Reveal reference opens a separate read-only solution. If you want to try the complete tiny example above, use Own exercise and first open Source and run details, then Download source to keep any edits you want to preserve. Replace the selected text with the complete example and Run code.",
+        "Restore draft, in Source and run details, means replace only the selected editable draft with its original lesson version after confirmation. It is not an undo command for a custom saved draft. You can paste the contents of a previously downloaded Python file to recover that custom version. Run code again to execute the restored version; earlier output is marked stale when you change the source."
+      ]
+    }
+  ]
+}

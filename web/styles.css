@@ -79,3 +79,5 @@ details{border-top:1px solid var(--line);margin-top:1rem;padding:.75rem 0;overfl
 .workbench[data-environment="moisture-tokens-v1"] #timeline{min-width:44rem}
 #tab-trace{min-width:50rem}
 .workbench[data-environment="detour-route-v1"] #timeline,.workbench[data-environment="moisture-tokens-v1"] #timeline{min-width:53rem}
+.python-reference-code{max-width:100%;overflow:auto;white-space:pre;padding:.8rem;border:1px solid var(--line);border-radius:.4rem;background:var(--surface);color:var(--ink);font-size:.9rem;line-height:1.6}
+.python-reference-code code{overflow-wrap:normal}

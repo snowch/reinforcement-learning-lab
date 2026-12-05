@@ -1,0 +1,41 @@
+def train(episodes, target, crossing, seed, limit, gamma, alpha, epsilon, decision_budget=None):
+    q = np.zeros((4, 2))
+    visits = np.zeros((4, 2), dtype=int)
+    policy_rng = np.random.default_rng(seed + 100000)
+    env = make_env(crossing, limit)
+    curve = []
+    decisions = 0
+    snapshots = {}
+    for episode in range(1, episodes+1):
+        state, info = env.reset(seed=seed + episode - 1)
+        total = discounted = 0.0
+        for t in range(limit):
+            action, _ = choose(q[state], info["action_mask"], epsilon, policy_rng)
+            next_state, reward, terminated, truncated, next_info = env.step(action)
+            next_max = 0.0 if terminated else np.max(q[next_state][next_info["action_mask"]])
+            old = q[state, action]
+            q[state, action] += alpha * (target(reward, terminated, next_max, gamma) - old)
+            visits[state, action] += 1
+            decisions += 1
+            total += reward
+            discounted += gamma ** t * reward
+            state, info = next_state, next_info
+            budget_stop = decision_budget is not None and decisions >= decision_budget
+            if terminated or truncated or budget_stop:
+                break
+        curve.append(dict(episode=episode, seed=seed+episode-1, decisions=decisions, total=total,
+                          discounted=discounted, terminated=terminated, truncated=truncated,
+                          budget_stop=budget_stop))
+        snapshots[episode] = q.copy()
+        if budget_stop:
+            break
+    env.close()
+    return q, visits, curve, snapshots
+
+
+def freeze(q):
+    actions = []
+    for state in range(3):
+        legal = np.flatnonzero(allowed(state))
+        actions.append(int(legal[np.argmax(q[state, legal])]))
+    return tuple(actions)

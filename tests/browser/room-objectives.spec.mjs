@@ -38,7 +38,13 @@ const field=(p,id)=>p.locator('#'+id);
 const label=(p,name)=>p.getByLabel(name,{exact:true});
 async function expand(p,id){const d=field(p,id);await expect(d).toBeVisible();if(!await d.evaluate(e=>e.open))await d.locator(':scope > summary').click();}
 async function openLesson(p,slug){await p.goto('lessons/'+slug+'/');await expect(button(p,'Reset')).toBeEnabled();}
-async function archive(p,label){const pending=p.waitForEvent('download');await button(p,label).click();return JSON.parse(await readFile(await(await pending).path(),'utf8'));}
+async function archive(p,label){
+ await expect(button(p,label)).toBeEnabled();
+ // Wait for the real browser download, with its own finite diagnostic budget;
+ // do not let a missing event silently consume the whole scenario timeout.
+ const [download]=await Promise.all([p.waitForEvent('download',{timeout:15_000}),button(p,label).click()]);
+ return JSON.parse(await readFile(await download.path(),'utf8'));
+}
 
 async function configure(p,{start=3,energy=3,horizon=4,guard=false,coarse=false,rewardMode='proxy',penalty=0,gamma=1,mode='manual'}={}){
  await label(p,'Seed').fill('9');await label(p,'Decisions').fill(String(horizon));
@@ -104,25 +110,37 @@ test('maximal dry-count proxy loses on independent room-token objective; thresho
  await testInfo.attach('proxy-versus-quality.json',{body:JSON.stringify({aggressive:a,threshold:b,wait:w},null,2),contentType:'application/json'});
 });
 
-test('sparse, dense and potential-shaped rewards depend on actual timing; gamma weighting uses the executed trace',async({page},testInfo)=>{
+// Each reward design has a complete same-page early/late comparison and
+// genuine exports. Separate scenarios bound the browser work and identify
+// the exact reward design/timing if a worker or browser download fails.
+const timingFixtures=[
+ {rewardMode:'sparse',expected:{early:.125,late:.125}},
+ {rewardMode:'dense',expected:{early:1.875,late:.375}},
+ {rewardMode:'shaped',expected:{early:1.125,late:1.125}},
+];
+for(const {rewardMode,expected} of timingFixtures){
+ test(`${rewardMode} reward early versus late actual execution and gamma weighting match independent returns`,async({page},testInfo)=>{
+  await openLesson(page,'reward-when-progress-happens');
+  const early=[0,1,1,1],late=[1,1,0,1],archives={};
+  for(const [name,actions] of [['early',early],['late',late]]){
+   await test.step(`${rewardMode} / ${name}: run, download and verify`,async()=>{
+    const gamma=.5,a=await execute(page,{mode:'manual',rewardMode,gamma,actions}),r=roomReference({actions,rewardMode,gamma});
+    checkRoom(a,r);
+    await expand(page,'returns-panel');await field(page,'gamma').fill(String(gamma));
+    await expect.poll(async()=>Number(await field(page,'discounted-return').textContent())).toBeCloseTo(r.discounted,8);
+    expect(r.discounted).toBe(expected[name]);
+    archives[rewardMode+'-'+name]=a;
+   });
+  }
+  await testInfo.attach('actual-reward-trajectories.json',{body:JSON.stringify(archives,null,2),contentType:'application/json'});
+ });
+}
+test('potential-shaped actual cutoff preserves the nonterminal endpoint rather than declaring natural completion',async({page},testInfo)=>{
  await openLesson(page,'reward-when-progress-happens');
- const early=[0,1,1,1],late=[1,1,0,1],archives={};
- for(const rewardMode of ['sparse','dense','shaped'])for(const [name,actions] of [['early',early],['late',late]]){
-  const gamma=.5,a=await execute(page,{mode:'manual',rewardMode,gamma,actions}),r=roomReference({actions,rewardMode,gamma});
-  checkRoom(a,r);await expand(page,'returns-panel');await field(page,'gamma').fill(String(gamma));
-  await expect.poll(async()=>Number(await field(page,'discounted-return').textContent())).toBeCloseTo(r.discounted,8);
-  archives[rewardMode+'-'+name]=a;
- }
- expect(roomReference({actions:early,rewardMode:'sparse',gamma:.5}).discounted).toBe(.125);
- expect(roomReference({actions:late,rewardMode:'sparse',gamma:.5}).discounted).toBe(.125);
- expect(roomReference({actions:early,rewardMode:'dense',gamma:.5}).discounted).toBe(1.875);
- expect(roomReference({actions:late,rewardMode:'dense',gamma:.5}).discounted).toBe(.375);
- expect(roomReference({actions:early,rewardMode:'shaped',gamma:.5}).discounted).toBe(1.125);
- expect(roomReference({actions:late,rewardMode:'shaped',gamma:.5}).discounted).toBe(1.125);
  const cut=await execute(page,{mode:'manual',rewardMode:'shaped',gamma:.5,horizon:2,actions:[1,1]});
  checkRoom(cut,roomReference({actions:[1,1],rewardMode:'shaped',gamma:.5,horizon:2}));
  expect(cut.transitions.at(-1)).toMatchObject({terminated:false,truncated:true});
- await testInfo.attach('actual-reward-trajectories.json',{body:JSON.stringify(archives,null,2),contentType:'application/json'});
+ await testInfo.attach('actual-shaped-cutoff.json',{body:JSON.stringify(cut,null,2),contentType:'application/json'});
 });
 
 test('soft penalty leaves violating action legal; hard guard masks it without manufacturing a transition',async({page},testInfo)=>{

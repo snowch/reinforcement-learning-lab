@@ -1,0 +1,202 @@
+{
+  "chapter": 9,
+  "title": "Experimental method and generalization",
+  "lessons": [
+    {
+      "id": "choose-a-fair-baseline",
+      "title": "Choose a fair baseline",
+      "summary": "Compare real sampled outcomes with simple fixed rules, random choices and a supplied-model plan.",
+      "prerequisites": [
+        "when-observations-hide-state"
+      ],
+      "objective": "Specify a fair comparison and explain when a rule is sufficient.",
+      "intro": [
+        "Before asking whether a learner works, decide what it must improve upon. A baseline is a reference policy. Choose a credible simple alternative, not just a deliberately bad one. For a room, a threshold rule based on a measured condition may already be adequate; for a known tiny route, plan directly from the transition model (Chapter 5).",
+        "Use the Chapter 7 route again: Forward costs 1 from Depot, then a crossing succeeds with chance p and reward +4 or fails with reward −3 before one sheltered move worth +4. Detour from Depot costs 2 and then reaches Goal with +4. Detour from Junction costs 2 before the sheltered move. Gymnasium stops on Goal or the three-decision limit. Compare the same start, p, limit, seed list and gamma across policies; the Uniform legal baseline uses its own policy random stream.",
+        "The primary metric is discounted return, with gamma=.9; also inspect undiscounted total, decisions and terminal status. Matching environment seeds makes comparisons repeatable on paired generated cases, not a promise of identical trajectories. Different seeds provide different trials, not proof of independent representative samples."
+      ],
+      "workedExample": [
+        "Forward on success gives −1+.9×4=2.6. On failure it gives −1−.9×3+.9²×4=−.46. Its known-model expectation at p=.75 is .75×2.6+.25×(−.46)=1.835. Detour gives −2+.9×4=1.6. These are calculations, not sampled outcomes."
+      ],
+      "prediction": "If the crossing becomes less reliable, does the Detour rule’s return change? Predict which policy the known-model planner will choose at p=.25.",
+      "instructions": [
+        "Select Starter and Run code. The settings at the top of Python source declare all eight seed scenarios and three policy names. Leave supplied model and helpers unchanged.",
+        "In Program output compare mean/min/max discounted for Always Forward, Detour at Depot and Uniform legal. For the same seed76 compare each path’s return and decisions. At the bottom check the separately calculated model expectations and planner choice."
+      ],
+      "interpretation": [
+        "The actual paired run at p=.75 gives Forward 1.835 mean discounted, Detour 1.6 and Uniform 1.705. Here the prescribed eight trials happen to agree with the known-model Forward expectation; this need not occur. Some Goal arrivals have both Gymnasium stopping flags true when arrival coincides with the limit.",
+        "The exact model planner compares the three relevant deterministic policy maps. When the model is known and small, this may make experience-based learning unnecessary. A fixed rule may be easier to inspect and maintain. A good comparison includes complexity, cost and independent task metrics, not just average reward."
+      ],
+      "change": [
+        "Change CROSSING from 0.75 to 0.25 and Run code. Keep seeds, policies, discount and limit fixed. Inspect sampled outcomes and known-model expectations again. Restore Starter by changing it back or opening Source and run details and selecting Restore draft."
+      ],
+      "exercise": "Select Own exercise. Set CROSSING to 0.25 and run. State the mean comparison and known-model planner choice. If these rates were uncertain measured estimates rather than known simulation settings, what further evidence would you request?",
+      "feedback": "The Detour rule remains 1.6; sampled Forward is .6875 on these seeds. The planner estimates Forward .305, Detour 1.6 and Junction Detour .44, so chooses Depot Detour. Both sampled and analytical comparisons favor Detour here, not for every possible p. Real-world rate estimates require relevant data with uncertainty and testing against unseen conditions.",
+      "takeaway": "Choose the simplest policy that meets the defined requirements and use the same evidence protocol for every candidate.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-09/choose-a-fair-baseline/starter.py",
+        "exercise": "examples/chapter-09/choose-a-fair-baseline/exercise.py",
+        "reference": "examples/chapter-09/choose-a-fair-baseline/reference.py"
+      }
+    },
+    {
+      "id": "train-then-evaluate",
+      "title": "Train, select, then test",
+      "summary": "Keep learning, policy selection and final frozen evaluation separate.",
+      "prerequisites": [
+        "choose-a-fair-baseline"
+      ],
+      "objective": "Identify which seed set may influence the final policy and verify that evaluation does not update training.",
+      "intro": [
+        "During training, exploration and Q updates change the behavior. A training curve is the sequence of actual episode returns against the number of episodes or decisions used. It is not a test of the final frozen policy. A checkpoint is a saved copy of the Q table after a declared training episode.",
+        "Validation is a development set used to choose a checkpoint; final holdout is a separate test set not used to choose the policy or tune settings. A frozen policy here is a tuple of action indices at Depot, Junction and Shelter; 0 means Forward, 1 means Detour. No Q updates and no exploratory choices occur during frozen testing. An unused seed from the same model tests new draws, whereas changing crossing probability tests a different simulated distribution.",
+        "The supplied code uses Chapter 7 Q-learning and chooses among checkpoints 5, 20 and 40 using mean validation discounted return, ties to earliest. Seed16 starts a 40-episode training budget (seed16 through55); validation uses190 through197; final holdout73 through80. The horizon is at most three decisions each episode; the code prints actual cumulative training decisions because episode lengths can differ."
+      ],
+      "workedExample": [
+        "Suppose validation means at checkpoints5,20,40 are 1.6,1.7,1.7. The declared rule selects20. Do not check the holdout to choose40 instead. A changed choice means the old test set has become part of development."
+      ],
+      "prediction": "If you change only HOLDOUT_CROSSING, should the selected checkpoint or fitted action map change? Why?",
+      "instructions": [
+        "Run Starter. In Program output inspect the training curve (one row per episode) and the final cumulative decisions. Then inspect the three validation means and Selected checkpoint and frozen map.",
+        "Compare the frozen test policy on the final holdout with the Always Forward and Detour baselines. Look for Training Q and visits unchanged by evaluation. The program checks disjoint seed sets and unchanged arrays."
+      ],
+      "interpretation": [
+        "For these prepared Python seeds all three checkpoint maps happen to agree. Validation ties, so selects checkpoint5, even though 40 episodes were trained to compare candidates. The final holdout mean is 1.835, tying Forward. A later checkpoint is not necessarily better. The validation data informed the choice and is not an untouched test.",
+        "The map may choose an action at a state that was not frequently visited; a test from Depot only covers states reached under that policy. Do not claim general optimality. If you inspect final results and tune further, keep another fresh final test for the new question."
+      ],
+      "change": [
+        "Before rerunning predict how the frozen policy will fare if the crossing rate changes. Change only HOLDOUT_CROSSING to .25; compare validation/checkpoint with the new frozen holdout and baseline means. This is a declared sensitivity analysis, not a new untouched test after developing on the original results."
+      ],
+      "exercise": "Select Own exercise, set HOLDOUT_CROSSING to .25, run and explain why the holdout changes while training and selection do not. Propose a new disjoint final seed set for a later modified algorithm.",
+      "feedback": "Training and validation use TRAIN_CROSSING=.75 throughout. Selection stays checkpoint5/Forward, while final mean drops to .6875 and Detour remains 1.6. For a future independent check, predeclare e.g. seeds300–307, not any earlier training, validation or test seeds. In a real decision problem also hold out distinct plausible scenarios, not just random-number seeds.",
+      "takeaway": "Freeze before testing, spend a declared training budget, and keep the evidence used to develop decisions separate from the evidence used to assess them.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-09/train-then-evaluate/starter.py",
+        "exercise": "examples/chapter-09/train-then-evaluate/exercise.py",
+        "reference": "examples/chapter-09/train-then-evaluate/reference.py"
+      }
+    },
+    {
+      "id": "measure-variation-and-effects",
+      "title": "Measure variation and practical effect",
+      "summary": "Use paired raw outcomes, a descriptive effect and calibrated language rather than a single winning score.",
+      "prerequisites": [
+        "train-then-evaluate"
+      ],
+      "objective": "Calculate a paired effect, report spread, and distinguish observed frequency from a model probability.",
+      "intro": [
+        "An effect size describes how much a candidate differs from a baseline. Here each difference is Forward discounted return minus Detour discounted return on the same seed. Use those raw paired differences to report mean difference, count of wins/ties/losses and range. One positive mean does not guarantee improvement for every scenario.",
+        "Sample standard deviation (SD) measures spread around the mean in the same units as the observations; it uses squared deviations divided by n−1 before taking their square root. The observed range and SD are descriptive, not a confidence interval for the underlying effect. A confidence interval would require a stated sampling and statistical procedure. Distinct seeded simulations alone do not establish those assumptions.",
+        "Calibration asks whether predicted probabilities match frequencies among comparable events. Here we know p from a synthetic model and can compare it with the observed fraction of successful crossing attempts, never counting a route that avoids the crossing as a failure. Q estimates discounted return, not success probability."
+      ],
+      "workedExample": [
+        "If differences are 1,1,−2, their mean is0 and range −2 to1, despite two wins out of three. A rare large loss can offset frequent small wins."
+      ],
+      "prediction": "At gamma=.9 the failed Forward route gives −.46; Detour gives1.6. Calculate the difference on that seed. If there are three successful Forward crossings (each gives2.6) and one failure, predict the mean paired difference.",
+      "instructions": [
+        "Select Starter and Run code. Find the four raw seed pairs and check their difference column. Compare your arithmetic with paired mean difference and observed min/max.",
+        "Read wins/ties/losses, sample SD and successes/attempts. Does this sample establish that Forward always wins? Does it establish calibration of a real crossing model?"
+      ],
+      "interpretation": [
+        "The prescribed four seeds give differences [1,1,1,−2.06]; mean .235, observed min/max −2.06 and1, SD1.53, and three wins with one loss. This is synthetic realized evidence, not a statistical guarantee. Three successes over four attempts agree numerically with the supplied .75 chance.",
+        "A larger set of predeclared cases reduces dependence on any single case, but its sample mean or frequency need not move closer to the expected value on each addition. A practical recommendation also needs a threshold for acceptable losses/variance and a check of relevant independent outcomes."
+      ],
+      "change": [
+        "Change TRIALS at the top from4 to12 and Run code. Same base seed; includes first four and eight further cases, not selected for favorable results. Inspect raw differences and mean/frequency."
+      ],
+      "exercise": "Select Own exercise, use TRIALS=12, run. Does the average effect still favor Forward? Does the observed frequency move closer to the known rate? Explain why this does not establish that a rule is universally better.",
+      "feedback": "Twelve cases give 8 wins and4 losses, mean −.02, min/max −2.06 to1, SD about1.5066 and crossing frequency8/12≈.6667, farther from .75 than the four-case sample. Effect and frequency vary with the finite sample; the known model expectation is unchanged. Report raw data, conditions and descriptive variation rather than a guarantee.",
+      "takeaway": "Report the size and spread of differences, and distinguish model expectations, sampled observations and evidence about real situations.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-09/measure-variation-and-effects/starter.py",
+        "exercise": "examples/chapter-09/measure-variation-and-effects/exercise.py",
+        "reference": "examples/chapter-09/measure-variation-and-effects/reference.py"
+      }
+    },
+    {
+      "id": "ablate-and-reproduce",
+      "title": "Ablate one component and reproduce",
+      "summary": "Compare actual edited update code at equal interaction budgets and preserve evidence.",
+      "prerequisites": [
+        "measure-variation-and-effects"
+      ],
+      "objective": "Isolate one component in a fair test and reproduce its execution from exported source and settings.",
+      "intro": [
+        "An ablation removes one component to investigate its contribution. It is not a fresh algorithm comparison where everything changes at once. Here use the exact Q-learning target and a modified target that omits future value. The modified target is no longer Q-learning. Keep seed, environment, horizon, epsilon, alpha, gamma, holdout seeds and training interaction budget identical.",
+        "Each training run stops after exactly 48 decisions. The code also allows at most48 episodes (a sufficient cap since each episode has at least one decision). The final training row may be a partial episode if the budget ends before Goal or the horizon; budget stop marks that final row independently of Gymnasium flags. At an external budget cutoff with a nonterminal next state, the full target still uses continuation.",
+        "A reproducible record needs the executed source, model and dependency versions, seeds/settings, actual training curve and raw evaluation outcomes. Repeating within the same implementation demonstrates reproducibility for that configuration; it does not prove correctness or performance on different libraries and scenarios."
+      ],
+      "workedExample": [
+        "Old Q=.5, reward=−1, alpha=.5, gamma=.9 and legal next maximum3. Full target −1+.9×3=1.7 gives updated Q1.1. Removing continuation gives target−1 and updated Q−.25. These arithmetic predictions precede actual training."
+      ],
+      "prediction": "Can two different learned Q tables lead to the same greedy map and test performance? Predict whether removing continuation necessarily changes the final score.",
+      "instructions": [
+        "Select Starter. Inspect full_target and ablation_target near the top; Run code. Compare both training curves by cumulative decisions and inspect the two frozen maps, Q rows and holdout raw outcomes. Do not mistake the budget stop for a natural terminal.",
+        "Check the actual fixture updates 1.1 and −.25, and the message that repeating the full run matches. Experiment manifest prints recorded settings, raw data, Q, visits and maps as JSON.",
+        "Open Source and run details. Download run preserves the actual last run’s source and output. Download source saves the selected draft. Keep these together if you want to audit the comparison later."
+      ],
+      "interpretation": [
+        "For the prepared case both frozen maps choose Forward, and holdout outcomes agree. The arithmetic update difference is still real; equal final scores do not establish continuation is unimportant on other tasks. Examine the actual Q rows alongside the legal masks. Zero in an unavailable column is merely initialization; the policy cannot use that action. Both variants were allowed exactly48 training decisions; their policies can nonetheless visit different states and consume random draws differently.",
+        "Even a deterministic repeat and passing fixture are not enough to prove overall scientific conclusions. A code change should have an independently reasoned expected effect on small examples, then be evaluated under multiple predeclared seeds and plausible assumptions."
+      ],
+      "change": [
+        "Change TRAIN_SEED to 96 (disjoint from unchanged holdout73–80) and Run code. Compare the two variants again; inspect actual cumulative decisions and both final maps rather than expecting the same ranking."
+      ],
+      "exercise": "Select Own exercise and Run code; its incorrect ablation keeps the full continuation term and the actual assertion fails. Repair only ablation_target to remove continuation and run again. Reveal reference to compare if needed, then select Own exercise again before Download source to preserve your repaired program.",
+      "feedback": "Replace ablation_target’s return line with return reward. It gives −.25 in the fixed calculation instead of1.1 and passes the arithmetic check. Report both learned results even if they tie. Use Download run to retain the repaired executed source, configuration and raw results, and repeat the exact source within the same environment to compare outputs.",
+      "takeaway": "Ablation tests a mechanism; matched budgets, an explicit fixture and reproducible source separate evidence from a lucky result.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-09/ablate-and-reproduce/starter.py",
+        "exercise": "examples/chapter-09/ablate-and-reproduce/exercise.py",
+        "reference": "examples/chapter-09/ablate-and-reproduce/reference.py"
+      }
+    },
+    {
+      "id": "limits-of-old-logs",
+      "title": "Recognize the limits of old logs",
+      "summary": "Inspect actual synthetic logged choices, missing action coverage, confounding and drift.",
+      "prerequisites": [
+        "ablate-and-reproduce"
+      ],
+      "objective": "Find unsupported context/action cells and explain why logged feedback alone cannot identify arbitrary policy outcomes.",
+      "intro": [
+        "Offline logs record what happened under earlier decisions, not what would have happened for every possible action. A context can influence both the chosen action and the outcome; this can produce confounding, a misleading association between activity and reward. Even observed context may omit other relevant conditions. Chapter 4’s personal tool records only the activity actually performed and real feedback, not counterfactuals.",
+        "This program generates a fictional study journal with actual Gymnasium steps and NumPy random draws. The stationary success chances are New: Recall .25, Explain .75; Practised: Recall .75, Explain .25. The Selective policy always chooses Explain for New and Recall for Practised; the Uniform policy is a separate simulated collection with random decisions. Context and environment draws have distinct streams; neither policy observes unchosen outcomes. The two collections use the same declared context and environment seeds but different behavior, not two statistically independent samples.",
+        "Coverage means having evidence for the relevant context/action combinations. No observed reward in a cell means unknown, not zero. A logging policy with random assignment may improve coverage, but finite data and missing context still limit conclusions. Drift means rates change over the time of collection; pooling early and later feedback can hide that change."
+      ],
+      "workedExample": [
+        "Imagine an observational log: New/Recall 0 successes out of2, New/Explain 2 of8; Practised/Recall 6 of8, Practised/Explain 2 of2. Pooled Recall is6/10=.6 and Explain4/10=.4; within each context Explain has a higher observed rate. Different proportions of familiar items reverse the pooled comparison. These illustrative counts are not the simulated program output."
+      ],
+      "prediction": "Which context/action cells must be missing from the Selective journal? Could it directly evaluate a policy that always chooses Recall?",
+      "instructions": [
+        "Run Starter. Inspect the actual raw Selective records and the four context/activity n and mean rows. Find the unsupported context for Always Recall and Always Explain.",
+        "Inspect Uniform’s separately collected simulated records and cell counts. Compare pooled and context means. Each row contains only the action taken and its observed reward; no reward for an unchosen action is invented."
+      ],
+      "interpretation": [
+        "The Selective log lacks New/Recall and Practised/Explain. The real simulation could run a new policy directly because its fictional rates and transitions are specified. An old personal log alone cannot fill those missing cells. Uniform visits all four here but even complete finite coverage is not proof that association is causal or the estimates precise.",
+        "The Uniform collection is a separate experiment, not additional counterfactual columns in Selective. Do not use the known simulated probabilities as if they were already measured human outcomes. If recorded data are insufficient, a better collection plan or a simple manually chosen rule may be the right next step."
+      ],
+      "change": [
+        "Change DRIFT_AFTER from None to8 and run. The supplied rates reverse after decision8; same seed/settings otherwise. Compare each journal’s first-half and second-half feedback means and the pooled values; no old data automatically becomes fresh evidence."
+      ],
+      "exercise": "Select Own exercise, set DRIFT_AFTER=8 and run. Explain which coverage gap remains after drift, how pooling can obscure change, and what predeclared evidence would be needed to compare a different policy in a real voluntary study.",
+      "feedback": "Selective still produces no New/Recall or Practised/Explain records; its observed first-half mean .75 becomes .375 in the second half after drift in this run. Uniform covers all four cells but a finite historical association is not a causal estimate for a new policy under changing rates. A voluntary randomized schedule among approved activities, consistent delayed outcomes, stated contexts, actual choices/overrides and time-separated evaluation can help, without inventing missing rewards. No personal data is needed for this lesson.",
+      "takeaway": "When the evidence cannot support a policy comparison, say so; choose a better experiment or avoid learning from the inadequate log.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-09/limits-of-old-logs/starter.py",
+        "exercise": "examples/chapter-09/limits-of-old-logs/exercise.py",
+        "reference": "examples/chapter-09/limits-of-old-logs/reference.py"
+      }
+    }
+  ]
+}
