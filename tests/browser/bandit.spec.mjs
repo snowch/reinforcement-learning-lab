@@ -222,6 +222,7 @@ async function compare(page, {model,schedule='stationary',mode,epsilon=.2,horizo
     const cells = compareRows(page).nth(i).locator('th,td');
     for (const [j,value] of [row.seed,row.totalReward,horizon,'Truncated',row.regret].entries())
       await expect(cells.nth(j)).toHaveText(String(value));
+    await expect(cells.nth(5)).toHaveText(names[model].map((name,i)=>name+': '+row.counts[i]).join(' · '));
   }
   await expect(page.locator('#compare-n')).toHaveText(String(n));
   for(const key of ['mean','min','max']){
@@ -400,7 +401,14 @@ test('device policy comparison exposes distinct pre/post periods and no fabricat
     &&row.first20Reward+row.laterReward===row.totalReward))).toBe(true);
   for(const record of records) expect(record.rows.map(r=>r.seed)).toEqual(records[0].rows.map(r=>r.seed));
   await disclosure(page,/^Period breakdown$/);
-  await expect(page.locator('#period-results tbody tr')).toHaveCount(4);
+  const periodRows=page.locator('#period-results tbody tr');
+  await expect(periodRows).toHaveCount(4);
+  const countText=counts=>names[config.model].map((name,i)=>name+': '+counts[i]).join(' · ');
+  for(const [i,row] of records.at(-1).rows.entries()){
+    const cells=periodRows.nth(i).locator('th,td');
+    for(const [j,value] of [row.seed,countText(row.first20Counts),row.first20Reward,countText(row.laterCounts),row.laterReward].entries())
+      await expect(cells.nth(j)).toHaveText(String(value));
+  }
   // Change schedule without restoring the preset: retain the four drift
   // batches, then run all four stationary counterparts as taught.
   await page.getByRole('combobox',{name:'Reward schedule',exact:true}).selectOption('stationary');
