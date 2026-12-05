@@ -56,3 +56,11 @@ details{border-top:1px solid var(--line);margin-top:1rem;padding:.75rem 0;overfl
 .eval-table-wrap{max-height:28rem;overflow:auto}
 #eval-results thead{position:sticky;top:0}
 #eval-results tbody th,#context-results tbody th,#history-results th:nth-child(5),#history-results td:nth-child(5){white-space:nowrap;overflow-wrap:normal}
+.sequential-table-wrap{max-height:26rem;overflow:auto}
+.sequential-table-wrap table{min-width:32rem}
+.sequential-table-wrap thead{position:sticky;top:0}
+.sequential-table-wrap tbody th{white-space:nowrap;overflow-wrap:normal}
+#plan-values,#plan-backups,#learn-values,#learn-updates,#learn-trajectory,#prediction-results{min-width:45rem}
+#learn-inspector,#learn-oracle-values,#control-eval-training{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.5rem}
+#learn-inspector dd,#learn-oracle-values dd,#control-eval-training dd{overflow-wrap:anywhere}
+@media(max-width:32rem){#planning-panel .metrics strong,#learning-panel .metrics strong,#prediction-panel .metrics strong,#control-eval-panel .metrics strong{font-size:1.27rem;overflow-wrap:anywhere}}

@@ -1,8 +1,9 @@
 import { mkdir, readFile, writeFile, copyFile, readdir, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { sequentialToolsBody } from './sequential-tools-page.mjs';
 import { personalStudyBody, personalStudyAssets } from './personal-study-page.mjs';
-import { environments, defaultEnvironment, getEnvironment, modeLabel, comparisonModes, defaultBanditParams, validBanditParams } from '../web/environments.mjs';
+import { environments, defaultEnvironment, getEnvironment, modeLabel, comparisonModes, defaultBanditParams, validBanditParams, defaultEnergyParams, validEnergyParams } from '../web/environments.mjs';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const out = path.join(root, 'dist');
 const get = async (file) => JSON.parse(await readFile(path.join(root, file), 'utf8'));
@@ -13,16 +14,32 @@ const check = (condition, message) => { if (!condition) throw new Error(message)
 const nonempty = x => typeof x === 'string' && x.trim().length > 0;
 const strArray = x => Array.isArray(x) && x.length > 0 && x.every(nonempty);
 const slug = x => typeof x === 'string' && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(x);
-const allowedTools = ['returns','comparison','evaluation'];
+const allowedTools = ['returns','comparison','evaluation','planning','learning','prediction-comparison','control-evaluation'];
 function validatePreset(p, id) {
   check(p && Number.isInteger(p.seed) && p.seed>=0 && p.seed<=4294967295, `${id}: invalid seed`);
   const env=getEnvironment(p.environment);
+  check(env && validEnergyParams(p,env), `${id}: invalid energy model parameters`);
   check(env && validBanditParams(p,env), `${id}: invalid bandit parameters`);
   check(env && env.modes.includes(p.mode), `${id}: invalid mode`);
   check((p.source===undefined && p.mode!=='code') || nonempty(p.source) && p.source.length<=256, `${id}: invalid source`);
   check(p.horizon===undefined || Number.isInteger(p.horizon) && p.horizon>=1 && p.horizon<=100, `${id}: invalid horizon`);
+  check(!p.tools?.includes('prediction-comparison')||p.tools.includes('learning'),`${id}: prediction comparison requires learning settings`);
+  check(!p.tools?.some(tool=>['planning','learning','prediction-comparison','control-evaluation'].includes(tool))||env.energy,`${id}: sequential tools require energy-mdp-v1`);
   check(!p.tools?.includes('evaluation')||env.context, `${id}: frozen evaluation requires context-study-v1`);
   check(p.tools===undefined || Array.isArray(p.tools) && p.tools.every(tool=>allowedTools.includes(tool)), `${id}: invalid tools`);
+  const unit=(value,max)=>typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=max;
+  const budget=value=>Number.isInteger(value)&&value>=1&&value<=100;
+  if(p.planning!==undefined){
+    const config=p.planning;
+    check(config&&typeof config==='object'&&['value-iteration','policy-iteration'].includes(config.algorithm)&&unit(config.gamma,.95)&&
+      (config.initialPolicy===undefined||Array.isArray(config.initialPolicy)&&config.initialPolicy.length===2&&config.initialPolicy.every(action=>action===0||action===1)),`${id}: invalid planning preset`);
+  }
+  if(p.learning!==undefined){
+    const config=p.learning;
+    check(config&&typeof config==='object'&&['mc-first','mc-every','td0','mc-control'].includes(config.algorithm)&&
+      Number.isInteger(config.seed)&&config.seed>=0&&config.seed<=4294967295&&budget(config.episodes)&&budget(config.horizon)&&unit(config.gamma,.95)&&
+      (config.alpha===undefined||unit(config.alpha,1))&&(config.epsilon===undefined||unit(config.epsilon,1)),`${id}: invalid learning preset`);
+  }
 }
 const home = await get('content/home.json');
 const reference = await get('content/reference.json');
@@ -91,7 +108,7 @@ const option = (value,label)=>`<option value="${h(value)}">${h(label)}</option>`
 function workbench(id,preset,base) {
   const env=getEnvironment(preset.environment);
   const playground=id==='playground';
-  const initial={environment:defaultEnvironment,horizon:env.horizon,source:'steps % 2',...(env.bandit?defaultBanditParams:{}),...preset};
+  const initial={environment:defaultEnvironment,horizon:env.horizon,source:'steps % 2',...(env.bandit?defaultBanditParams:{}),...(env.energy?defaultEnergyParams:{}),...preset};
   const toolVisible=tool=>playground || initial.tools?.includes(tool);
   return `<section class="workbench" id="experiment" data-lab-id="${h(id)}" data-environment="${h(initial.environment)}" data-bandit="${Boolean(env.bandit)}" data-preset="${h(JSON.stringify(initial))}" aria-labelledby="workbench-heading">
     <div class="workbench-title"><span class="eyebrow">Interactive experiment</span><h2 id="workbench-heading">${h(env.title)}</h2>
@@ -102,6 +119,8 @@ function workbench(id,preset,base) {
         <div class="field"><label for="seed">Seed</label><input id="seed" type="number" inputmode="numeric" min="0" max="4294967295" step="1" value="${initial.seed}"></div>
         <div class="field"><label for="horizon">Decisions</label><input id="horizon" type="number" inputmode="numeric" min="1" max="100" step="1" value="${initial.horizon}"></div>
         <div class="field"><label for="mode">Mode</label><select id="mode">${env.modes.map(mode=>option(mode,modeLabel(mode,env))).join('')}</select></div>
+        <div class="field" id="energy-start-field" hidden><label for="energy-start">Starting energy</label><select id="energy-start">${option(1,'1 (available)')}${option(2,'2 (full)')}</select></div>
+        <div class="field" id="harvest-probability-field" hidden><label for="harvest-probability">Harvest probability</label><select id="harvest-probability">${[0,.25,.5,.75,1].map(value=>option(value,String(value))).join('')}</select></div>
         <div class="field" id="schedule-field" hidden><label for="schedule">Reward schedule</label><select id="schedule">${option('stationary','Stationary')}${option('drift','Drift after 20 decisions')}</select></div>
         <div class="field" id="epsilon-field" hidden><label for="epsilon">Epsilon</label><input id="epsilon" type="number" inputmode="decimal" min="0" max="1" step="any" value="${initial.epsilon??0.2}"></div>
         <div class="field context-observation" id="context-observation" hidden><span class="hint">Current context</span><strong id="current-context">Prepare experiment to observe the first context.</strong></div>
@@ -213,6 +232,7 @@ function workbench(id,preset,base) {
       <div class="table-wrap eval-table-wrap" tabindex="0" role="region" aria-label="Held-out trials"><table id="eval-results"><caption>Frozen-policy trial results</caption><thead><tr><th scope="col">Seed</th><th scope="col">Total reward</th><th scope="col">Expected regret</th><th scope="col">Decisions</th><th scope="col">New counts</th><th scope="col">Practised counts</th></tr></thead><tbody></tbody></table></div>
       <button id="eval-export" disabled>Export evaluation</button>
     </details>`:''}
+    ${sequentialToolsBody(initial,playground)}
     <details><summary>Tools — save, import or restore</summary>
       <p>Experiment setup is kept on this device, if storage is available. Results are never regenerated on reload. No personal records are collected by these simulations.</p>
       <p id="storage-status" class="hint"></p>
@@ -264,10 +284,10 @@ await page('tools/study-experiment',chrome('My study experiment','../../',person
 await page('reference',chrome(reference.title,'../',`<div class="reading"><h1>${h(reference.title)}</h1><p>${h(reference.intro)}</p><dl class="glossary">${reference.terms.map(t=>`<dt>${h(t.term)}</dt><dd>${h(t.definition)}</dd>`).join('')}</dl></div>`));
 await page('getting-started',chrome('Getting started','../',`<div class="reading"><h1>Getting started</h1><p>You only need a browser. The study simulation runs locally in a WebAssembly engine inside a worker. Start with the guided lesson before exploring the playground independently.</p><p><a class="button-link primary" href="${lessonLink('../',lessons[0])}">Open the first lesson</a></p><p><a href="../using-the-workbench/">Learn how to use the controls</a>.</p></div>`));
 await page('using-the-workbench',chrome('Using the workbench','../',`<div class="reading"><h1>Using the workbench</h1><p>Each decision is one simulated action. In Manual mode, choose an available action. Contextual models require Prepare experiment first: the worker reveals the actual current context before any choice, without taking a step. Step asks the engine for one decision, then stops. Run continues until the model ends or reaches the selected decision limit (in Manual mode, it repeats the selected action).</p><h2>Control a run</h2><p>Pause stops scheduling new decisions; an already requested decision may finish first. Resume continues. Cancel stops the worker and retains decisions already received. Reset clears the trace while retaining your setup; it does not run automatically.</p><h2>Change and replay</h2><p>Edits to the setup end the current worker. Prior results are marked stale until you run the new setup. Use the same seed and the same actions for a repeatable trial. After a completed trial, Run or Step starts another trial in the ordinary models. In a contextual model, use Prepare experiment again before choosing.</p><h2>Inspect and save</h2><p>The decision timeline and inspection panels show the values returned by actual engine execution. Export run saves its configuration, source and decisions in a JSON file. Import run previews the configuration; Use imported configuration opens an independent tab-only draft. The original draft is preserved. Manual choices can be repeated using the exported timeline.</p><h2>Implementation scope</h2><p>Code mode executes a bounded arithmetic expression rather than general-purpose JavaScript or Python. The environment, action choice and expression are executed by the WebAssembly engine. There are no arbitrary host calls or loops. Other modes use prepared rules; editing configuration is not code execution. Returns computes mathematical weights from the executed rewards; Compare seeds runs fresh simulator trials, with a shared maximum decision limit and reproducible mixed seeds.</p><p>Offline installation is not included in this initial slice. An initial connection is needed to obtain the page and engine.</p><p><a href="../playground/">Open the playground</a></p></div>`));
-for(const name of ['styles.css','workbench.mjs','worker.mjs','favicon.svg','environments.mjs','lesson-note.mjs',...personalStudyAssets]) await copyFile(path.join(root,'web',name),path.join(out,'assets',name));
+for(const name of ['styles.css','workbench.mjs','worker.mjs','favicon.svg','environments.mjs','sequential-tools.mjs','lesson-note.mjs',...personalStudyAssets]) await copyFile(path.join(root,'web',name),path.join(out,'assets',name));
 await copyFile(path.join(root,'engine/engine.wasm'),path.join(out,'assets/engine.wasm'));
 await mkdir(path.join(out,'source'),{recursive:true});
-const sourceFiles=['study.c','study.h','bandit.c','bandit.h','native.c','README.md','build.mjs','test.mjs','test-worker-host.mjs','package.json','package-lock.json'];
+const sourceFiles=['study.c','study.h','bandit.c','bandit.h','mdp.c','mdp.h','native.c','README.md','build.mjs','test.mjs','test-worker-host.mjs','package.json','package-lock.json'];
 for (const name of sourceFiles) await copyFile(path.join(root,'engine',name),path.join(out,'source',name));
 for(const name of personalStudyAssets)await copyFile(path.join(root,'web',name),path.join(out,'source',name));
 await copyFile(path.join(root,'tools/personal-study-page.mjs'),path.join(out,'source/personal-study-page.mjs'));
