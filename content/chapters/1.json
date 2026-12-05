@@ -1,0 +1,132 @@
+{
+  "chapter": 1,
+  "title": "Agent–environment loop",
+  "lessons": [
+    {
+      "id": "one-delivery-step",
+      "title": "One step of a delivery",
+      "summary": "Move along a tiny delivery route and inspect exactly what changes after a decision.",
+      "prerequisites": [
+        "rules-predictions-learners"
+      ],
+      "objective": "Describe one executed transition using the observation before the action, the action, its reward, the observation afterwards and the two stopping flags.",
+      "intro": [
+        "A courier needs to deliver something to a customer. You can choose a movement, see the result and then decide what to do next. The decision-maker is called the agent. The surroundings and their rules are called the environment. They determine what happens after an action.",
+        "Our invented route has three positions: Depot (0), Junction (1) and Customer (2). Move toward customer advances one position; Move toward depot goes back one position, or stays at Depot if you are already there. Each attempt costs 1 reward point for effort. Arrival at Customer earns a bonus of 5 points, on top of the effort cost. These are model points, not money or physical distance.",
+        "The model starts at Depot. Its route state is the current position, which determines what a chosen movement does. The runner also counts completed decisions to enforce a limit. An observation is the information available to the agent: here those values are visible, but in other environments some state may be hidden. One movement, with its feedback and new observation, is a transition. Terminated says whether you reached the natural endpoint (Customer). Truncated says whether the chosen decision limit stopped the route before that endpoint."
+      ],
+      "workedExample": [
+        "Imagine a different route with a movement cost of 2 and an arrival bonus of 7. A movement into its destination would earn a net reward of 7 − 2 = 5, because both parts belong to the same transition. That is a hand calculation, not a result from the route below."
+      ],
+      "prediction": "You are at Depot. Predict the position and reward after moving toward the customer once. Will either stopping flag say Yes?",
+      "instructions": [
+        "Use Manual in Mode and 4 in Decisions. Press Reset so the model returns to Depot.",
+        "Select Move toward customer in Action and press Step. Open Inspect the last transition. Compare Previous position, Action, Reward, Position after, Terminated and Truncated with your prediction.",
+        "Without resetting, leave the same Action selected and press Step again. Inspect the same fields. Has the route stopped? Read both rows in the Decision timeline, including their rewards."
+      ],
+      "interpretation": [
+        "The new position and reward belong to the action just taken. The first move costs one point without an arrival bonus. The second move arrives at Customer and earns 5 − 1 = 4 points. The last transition is still part of the route; being terminated does not remove its reward.",
+        "We often write (s, a, r, s′, terminated, truncated) for a transition: starting state, action, reward, next state (read s-prime), and the two stopping flags. If only part of the state is visible, the record instead contains observations. In this workbench, read the position as the route state and the decision count as context for the cutoff."
+      ],
+      "change": [
+        "Press Reset. Select Move toward depot and Step from Depot. Inspect Previous position and Position after. Record the reward; staying in the same place is still a transition because you tried an action and used one decision.",
+        "Keep the same route and move toward Customer next. Compare the decision count and position with your first experiment."
+      ],
+      "exercise": "Start again from Depot in Manual mode, with Decisions 4. Take one move toward Customer, then one toward Depot. Before looking at the inspector, write the second transition as starting position, action name, reward, next position and both stopping flags. Include the decision count used to determine whether the limit has been reached. Check your description against the actual last transition.",
+      "feedback": "Before the second decision you are at Junction (1), with one decision completed. The chosen action is Move toward depot. It earns −1 (effort, no bonus) and returns to Depot (0) with two decisions completed. Terminated and Truncated are both No because Customer was not reached and two is below the limit of four. This records a real path through an invented model, rather than a claim about a real courier.",
+      "takeaway": "One decision changes the state and produces one reward. Next you will compare whole routes and distinguish reaching the goal from running out of decisions.",
+      "preset": {
+        "environment": "delivery-v1",
+        "seed": 1,
+        "horizon": 4,
+        "mode": "manual",
+        "source": "steps % 2",
+        "tools": []
+      }
+    },
+    {
+      "id": "routes-and-policies",
+      "title": "Routes, rules and stopping points",
+      "summary": "Compare manual, fixed and random movement, then stop a delivery before it reaches the customer.",
+      "prerequisites": [
+        "one-delivery-step"
+      ],
+      "objective": "Use the actual stopping flags to distinguish a natural endpoint from a decision limit, and implement a simple policy with manual choices.",
+      "intro": [
+        "A delivery takes a sequence of decisions. A policy tells the agent which action to choose. You can follow a rule manually or let the computer follow one for you. A fixed policy need not learn: in this model Fixed always selects Move toward customer. Random chooses either movement with equal chance using an apparently random number; neither automatic mode learns from reward.",
+        "An episode is an interaction sequence from its start to a natural end, such as reaching Customer. We can also record just part of one if we set a limit. The horizon is the maximum number of decisions allowed in a trial; it is set by Decisions. A route may end earlier than its horizon. When a move reaches Customer exactly at the limit, we classify the end as natural (Terminated Yes, Truncated No)."
+      ],
+      "workedExample": [
+        "Think of a library courier allowed at most three movements. If the courier reaches the destination on movement two, the third movement is unnecessary. If three movements pass without reaching it, the attempt has stopped without reaching the goal. The two situations should not be confused."
+      ],
+      "prediction": "A four-movement route reaches Customer on its final allowed move. Predict which stopping flag identifies this outcome. Does setting Decisions to four force every policy to take four movements?",
+      "instructions": [
+        "Use Seed 1, Decisions 4 and Manual mode. Press Reset. Step through Move toward customer, Move toward depot, Move toward customer, Move toward customer, selecting the appropriate Action before each Step.",
+        "Read the Decision timeline and final Total reward. Open Inspect the last transition and check Terminated and Truncated. Compare the final position with your prediction.",
+        "Select Fixed in Mode. Keep Seed and Decisions, then Reset and Run. Compare Decisions made, Total reward and the stopping flags with the manual route.",
+        "Set Decisions to 8 and Mode to Random. Reset and Run. Inspect the recorded actions, positions and stopping flags. You are now seeing one random-policy route; its particular path is not guaranteed for another seed."
+      ],
+      "interpretation": [
+        "The fixed policy takes two moves and arrives, even when four are allowed. The manual detour uses more effort to reach the same goal. Their rewards are not just a score for arrival: they include each movement's cost. Reaching Customer on the last allowed move is a natural end; the model gives termination priority over truncation.",
+        "Random can move forward, backtrack or attempt a move that leaves the position unchanged. The sequence is repeatable for the same seed but is only one sample of the random policy. We will compare many such trials in Chapter 2."
+      ],
+      "change": [
+        "Set Decisions to 1 and Mode to Fixed. Reset and Run. Open Inspect the last transition and check Position after, Terminated and Truncated. Did the courier reach Customer?",
+        "Set Decisions to 2, keeping the fixed policy and seed. Reset and Run to see what happens when the direct route fits the horizon."
+      ],
+      "exercise": "Construct a rule for Manual mode that sends the courier directly to Customer from Depot. Set Decisions to 4, Reset and apply your rule with Step until the run stops. Write the rule in words and compare the recorded number of decisions and total reward with Fixed. Then imagine your rule were evaluated with Decisions 1; which flag and position would indicate an incomplete route?",
+      "feedback": "A suitable rule is: if the position is Depot or Junction, choose Move toward customer; stop at Customer. Its two rewards are −1 and +4, giving total 3. This matches Fixed. A horizon of 1 permits just the first move, so the position would be Junction and Truncated Yes, Terminated No. This known route needs neither exploration nor learning to find its direct path.",
+      "takeaway": "A policy defines choices, while stopping rules define how much of their consequences we observe. Next, see how an action changes the value of a later opportunity.",
+      "preset": {
+        "environment": "delivery-v1",
+        "seed": 1,
+        "horizon": 4,
+        "mode": "manual",
+        "source": "steps % 2",
+        "tools": []
+      }
+    },
+    {
+      "id": "save-energy-for-later",
+      "title": "Save energy for a later choice",
+      "summary": "Use a tiny battery model to investigate why maximising the next reward can be a poor long-term strategy.",
+      "prerequisites": [
+        "routes-and-policies"
+      ],
+      "objective": "Use battery transition evidence to explain why a smaller immediate reward can produce a greater total reward.",
+      "intro": [
+        "Some choices leave fewer resources for later. Imagine a small sensor that can either charge its battery or request to send a message. Our synthetic model starts with 1 energy unit and can store at most 2. The units are abstract; this is not an electrical model or a controller for real hardware.",
+        "There are two opportunities, indexed 0 (first) and 1 (second). The state includes the stored energy and the opportunity index, so the next action's effect depends on both. During opportunity 0, Request send costs 1 energy unit and earns 2 reward points if the battery has enough energy. During opportunity 1, it costs 2 units and earns 5 points if there is enough energy. If there is not enough, the request earns 0 and consumes no energy. It is allowed to request a send, but the model will not let it spend energy it does not have.",
+        "Charge adds 1 energy unit up to the capacity of 2 and earns 0 points. One action consumes one opportunity. The model's natural episode ends after opportunity 1; if your Decisions limit stops it earlier, the trial is truncated. For this experiment the objective is to collect the most reward points over both opportunities, not necessarily on the next action."
+      ],
+      "workedExample": [
+        "Suppose another model has a full battery of capacity 3. Charging by 1 cannot raise the stored energy above 3. That limit constrains what happens even though the charge action can be selected."
+      ],
+      "prediction": "At the first opportunity, would sending or charging give a larger immediate reward? Which first choice would you expect to allow a valuable send at the second opportunity? Make a prediction about the two whole action sequences.",
+      "instructions": [
+        "Use Manual mode and Decisions 2, then Reset. Select Request send in Action and press Step. Open Inspect the last transition. Read Previous energy, Energy after, Previous opportunity, Reward and Opportunity after.",
+        "Leave Request send selected and press Step again. Compare the reward, energy and Terminated flag with the first step. Record the final Total reward.",
+        "Reset. Select Charge and Step, then select Request send and Step. Inspect both steps in the Decision timeline. Compare the first reward, stored energy after the first action and final Total reward with the previous sequence."
+      ],
+      "interpretation": [
+        "The first successful send earns 2 but uses the only stored energy unit. That leaves insufficient energy to send at the second opportunity. Charging first earns nothing immediately, but creates an opportunity to use 2 units for 5 points later. Thus the choice changes not just the current reward but the state that the next decision starts from.",
+        "The reward measures successful simulated messages with different values. It is not a measure of the battery's health, nor a recommendation about a real sensor. A rule that always chooses the next highest reward can miss desirable delayed results."
+      ],
+      "change": [
+        "Keep the charge-then-send idea but change Decisions from 2 to 1. Reset and choose Charge, then Step. Open Inspect the last transition. Read the stopping flags, energy and opportunity. You see the zero immediate reward for charging, but not the subsequent send: the horizon cut the trial short.",
+        "Restore Decisions to 2. You can repeat the patient policy to see its second reward again."
+      ],
+      "exercise": "Using Decisions 2 and Manual mode, try a policy of charging on both opportunities. Predict the final energy and total reward, then check the timeline and inspector. Why does maximising stored energy not necessarily maximise the reward defined here? Describe one everyday decision in which delaying a small benefit enables a later choice, and identify what resource is carried forward.",
+      "feedback": "Two charges give rewards 0 and 0. The battery reaches 2 units on the first charge and remains capped at 2 on the second. Stored energy is not itself rewarded here. Charging twice misses the second send worth 5. The principle transfers, for example, to a simple fictional device keeping one limited time slot available for a later useful task: spending the resource now changes whether that later choice is possible. A good objective and a plausible model are both needed before applying a policy.",
+      "takeaway": "A later opportunity can depend on the earlier action. Chapter 2 will formalise the cumulative objective and examine the effect of weighting later rewards.",
+      "preset": {
+        "environment": "battery-v1",
+        "seed": 1,
+        "horizon": 2,
+        "mode": "manual",
+        "source": "steps % 2",
+        "tools": []
+      }
+    }
+  ]
+}

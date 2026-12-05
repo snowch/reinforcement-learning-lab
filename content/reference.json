@@ -1,6 +1,6 @@
 {
   "title": "Decision-making reference",
-  "intro": "Return here when you meet a term in the experiments. The examples refer to the synthetic study session, not to measurements of real human learning.",
+  "intro": "Return here when you meet a term in the experiments. Examples refer to synthetic study, delivery and energy models, not measurements of real people, devices or journeys.",
   "terms": [
     {
       "term": "Observation",
@@ -49,6 +49,82 @@
     {
       "term": "Simulation",
       "definition": "An executable model built from assumptions about a situation. Its results describe what happened in that model and need separate evidence before they can support claims about real situations."
+    },
+    {
+      "term": "Agent",
+      "definition": "The decision-maker that chooses an action using the information it has available. A person can act manually through a lab interface, or a policy can select actions automatically."
+    },
+    {
+      "term": "Environment",
+      "definition": "The model's surroundings and rules for what happens in response to an action, including the next observation, reward and stopping conditions."
+    },
+    {
+      "term": "State",
+      "definition": "The information a model uses to describe its present situation and the possible outcomes of a choice. The delivery route state is its position; the energy model state includes stored energy and opportunity index. The agent's observation may expose all or only part of the state. A trial's imposed cutoff may also depend on the runner's decision count."
+    },
+    {
+      "term": "Transition",
+      "definition": "One action and its outcome, connecting the previous to the next observation or state, along with reward and stopping information."
+    },
+    {
+      "term": "Termination",
+      "definition": "A natural end defined by the environment, such as arriving at Customer or completing the second energy opportunity. The terminal transition's reward is included in the trace and return."
+    },
+    {
+      "term": "Truncation",
+      "definition": "Stopping a trajectory at an imposed cutoff before its natural end, such as exhausting a decision budget without reaching a destination."
+    },
+    {
+      "term": "Episode",
+      "definition": "An interaction sequence from a starting state to its natural end. A recorded run may be stopped earlier at an imposed limit."
+    },
+    {
+      "term": "Horizon",
+      "definition": "The specified maximum number of future decisions considered or allowed in a trial. A trajectory may end earlier if the environment terminates."
+    },
+    {
+      "term": "Trajectory",
+      "definition": "The ordered sequence of transitions in a recorded run, including actions, rewards and observations."
+    },
+    {
+      "term": "Return",
+      "definition": "The sum of rewards along a sequence of decisions, optionally weighted by a discount. An undiscounted return includes every reward at its full value."
+    },
+    {
+      "term": "Discount factor (gamma)",
+      "definition": "A number γ from 0 to 1 that multiplies the reward weight for each additional decision after the start. The first weight is always 1; later weights are γ, γ × γ and so on."
+    },
+    {
+      "term": "Probability",
+      "definition": "A numerical description of how likely an outcome is, from 0 (impossible) to 1 (certain) in the model. A probability of 0.75 corresponds to 75%."
+    },
+    {
+      "term": "Expectation",
+      "definition": "A mathematical average of possible numerical outcomes weighted by their probabilities. It need not equal any individual observed outcome."
+    },
+    {
+      "term": "Sample",
+      "definition": "A finite set of collected observations, such as returns from a specified set of seeded trials. Its mean describes the observed values rather than guaranteeing the model's expectation."
+    },
+    {
+      "term": "Range",
+      "definition": "The maximum minus the minimum of a set of observations. It describes the gap between the most extreme measured values."
+    },
+    {
+      "term": "Deterministic",
+      "definition": "Under specified state and action, the model's transition rules produce the same outcome each time. A deterministic environment can still have a random action-selection policy."
+    },
+    {
+      "term": "Training",
+      "definition": "Using experience to change the parameters or decisions of a learning policy. Running a fixed or random policy need not train anything."
+    },
+    {
+      "term": "Evaluation",
+      "definition": "Measuring how a policy performs under stated conditions. When comparing a trained policy, use separate evaluation cases and do not update it from those measurements."
+    },
+    {
+      "term": "Held-out test cases",
+      "definition": "Scenarios or trials set aside before choosing or changing the policy, used to evaluate behaviour on cases not already used to design or train it."
     }
   ]
 }
