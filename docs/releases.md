@@ -53,3 +53,11 @@ The current release is determined by the actual published site and manifest, not
 
 - [PR #27](https://github.com/snowch/reinforcement-learning-lab/pull/27), exact approved head `c121e9e679bbd06a5fde62145537562eece003a0`, main `fb76ba38d1de7f04045aac7f193f9cf80a9a2ed7`. [Exact PR CI](https://github.com/snowch/reinforcement-learning-lab/actions/runs/47535020996) 456 browser cases and [main deployment](https://github.com/snowch/reinforcement-learning-lab/actions/runs/47535941393) success. Independent public QA24/24, full four-width learner review and all154 asset lengths/hashes and 42 MIME/CORS checks. 39 lessons and optional Read this Python reference.
 - [Public QA](https://github.com/snowch/reinforcement-learning-lab/pull/27#issuecomment-7440249301), [public learner review](https://github.com/snowch/reinforcement-learning-lab/pull/27#issuecomment-7440558448).
+
+## 0.8.0 — Chapters 3–4 code-first retrofit (published)
+
+- [PR31](https://github.com/snowch/reinforcement-learning-lab/pull/31), exact approved head `9f511217046eee7630ad60bc8f80b025a9033f42`, main `307ec491f973c05909376b4c97c62997f634ebc4`. [Exact CI](https://github.com/snowch/reinforcement-learning-lab/actions/runs/47559525936) 516 browser cases and [main deployment](https://github.com/snowch/reinforcement-learning-lab/actions/runs/47560683462) passed. Seven converted primary lessons, 21 actual Python source drafts, 183 public assets exact and independent public QA44/44. See [public learner review](https://github.com/snowch/reinforcement-learning-lab/pull/31#issuecomment-7444305291).
+
+## 0.9.0 — Chapters 5–6 code-first retrofit (published)
+
+- [PR32](https://github.com/snowch/reinforcement-learning-lab/pull/32), exact approved head `9287ada95ddc212eb6c3e28f259c53cd71d2b310`, main `4ee8e51b6fee03316286094559827d0d69b79e25`. [Exact CI](https://github.com/snowch/reinforcement-learning-lab/actions/runs/47560709748) 570 browser cases and [main deployment](https://github.com/snowch/reinforcement-learning-lab/actions/runs/47561921492) passed. Nine converted primary lessons, 27 actual Python source drafts, all 219 public assets exact and independent public QA44/44. See [public learner review](https://github.com/snowch/reinforcement-learning-lab/pull/32#issuecomment-7444481459). Original native inspectors and personal tool preserved.
