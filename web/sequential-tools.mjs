@@ -143,7 +143,7 @@ const definitions=[
 ];
 
 export function mountSequentialTools({onChange,labId,enabled=false}){
-  let visible=enabled,otherBusy=false;
+  let visible=enabled,otherBusy=false,tabOnly=false,originalSettings=null;
   const jobs=[];
   const notify=()=>{onChange();sync();};
   const conflict=job=>!visible||otherBusy||jobs.some(other=>other!==job&&other.busy());
@@ -178,6 +178,7 @@ export function mountSequentialTools({onChange,labId,enabled=false}){
       }catch{text(this.prefix+'-draft-status','Browser storage is unavailable; settings remain in this tab only.');}
     }
     saveSettings(){
+      if(tabOnly){text(this.prefix+'-draft-status','Imported settings remain in this tab only. Original local settings are preserved.');return;}
       try{localStorage.setItem(this.storageKey,JSON.stringify({version:1,fields:Object.fromEntries(this.def.fields.map(id=>[id,$(id).value]))}));text(this.prefix+'-draft-status','Settings saved locally.');}catch{text(this.prefix+'-draft-status','Could not save settings; this tab only. Export results before closing.');}
     }
     busy(){return activePhases.has(this.phase);}
@@ -317,7 +318,24 @@ export function mountSequentialTools({onChange,labId,enabled=false}){
   };
   for(const job of jobs)$(job.def.panel).hidden=!visible;
   sync();
+  function beginImportedDraft(){
+    if(tabOnly)return;
+    originalSettings=jobs.map(job=>({job,fields:job.def.fields.map(id=>[id,$(id).value]),status:$(job.prefix+'-draft-status').textContent}));
+    tabOnly=true;
+    for(const {job} of originalSettings)text(job.prefix+'-draft-status','Imported settings remain in this tab only. Original local settings are preserved.');
+  }
+  function endImportedDraft(){
+    if(!tabOnly)return;
+    tabOnly=false;
+    for(const saved of originalSettings??[]){
+      for(const [id,value] of saved.fields)$(id).value=value;
+      text(saved.job.prefix+'-draft-status',saved.status);
+      saved.job.reset();
+    }
+    originalSettings=null;sync();
+  }
   return {
+    beginImportedDraft,endImportedDraft,
     busy:()=>jobs.some(job=>job.busy()),
     syncBlocked:value=>{otherBusy=Boolean(value);sync();},
     selectEnvironment,

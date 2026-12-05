@@ -412,6 +412,7 @@ if ($('environment')) $('environment').addEventListener('change',()=>{
   const next=$('environment').value;
   // Stop prior model; do not migrate its local data into the new model.
   killWorker(); clearRun(); resetComparison();resetEvaluation();
+  sequentialTools?.endImportedDraft();
   importedDraft=false; imported=null; importSerial++; $('return-draft').hidden=true; $('import-preview').textContent='';
   setEnvironment(next); applyConfig(loadDraft()); resetToolDefaults();
   render(); status(env().context?'Ready to prepare in the selected environment.':'Ready to start in the selected environment.','idle');
@@ -471,7 +472,7 @@ $('import-run').addEventListener('change',async()=>{
 $('import-use').addEventListener('click',()=>{
   if (!imported||comparisonBusy()||evaluationBusy()||sequentialBusy()) return;
   killWorker(); clearRun(); resetComparison();resetEvaluation();
-  if(!importedDraft) importedFromEnvironment=selectedEnvironment;
+  if(!importedDraft){importedFromEnvironment=selectedEnvironment;sequentialTools?.beginImportedDraft();}
   importedDraft=true; applyConfig(imported); resetToolDefaults(); render();
   $('return-draft').hidden=false;
   $('import-preview').textContent='Imported configuration is open in a separate draft. No code has run.';
@@ -480,7 +481,7 @@ $('import-use').addEventListener('click',()=>{
   status(env().context?'Ready to prepare with the imported configuration.':'Ready to start with the imported configuration.','idle');
 });
 $('return-draft').addEventListener('click',()=>{
-  killWorker(); clearRun(); resetComparison();resetEvaluation(); importedDraft=false; setEnvironment(importedFromEnvironment); applyConfig(loadDraft()); resetToolDefaults(); render();
+  killWorker(); clearRun(); resetComparison();resetEvaluation(); sequentialTools?.endImportedDraft();importedDraft=false; setEnvironment(importedFromEnvironment); applyConfig(loadDraft()); resetToolDefaults(); render();
   $('return-draft').hidden=true;
   $('import-preview').textContent='Returned to the saved local draft.';
   status(`${startPrompt()} Saved setup restored.`,'idle');

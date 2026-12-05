@@ -36,7 +36,7 @@ export function sequentialToolsBody(preset,playground){
       ${table('plan-backups','Bellman backups',['Level','Action','Next level','Probability','Reward','Next value used','Weighted term','Candidate total'])}
     </details>
     <details><summary>Recent sweep residuals</summary><p>Last 12 actual sweeps shown; export includes every sweep.</p>${table('plan-history','Recent planning sweeps',['Sweep','Residual','Optimality residual','Evaluation residual','Outcome'])}</details>
-    ${action('plan-export','Export planning')}
+    ${action('plan-export','Export planning')}<p class="hint">This result archive preserves the actual configuration and evidence. Re-enter its settings or use the native replay source to reproduce it; Import run does not open these result archives.</p>
   </details>`:''}
   ${has('learning')?`<details id="learning-panel" hidden><summary>Learning from experience</summary>
     <p>Sample actual transitions, with the same starting energy and harvest probability as the setup above. Prediction uses the fixed Harvest-at-1, Serve-at-2 policy. Control chooses from its own state/action estimates. The learner does not receive the exact model or oracle values.</p>
@@ -59,7 +59,7 @@ export function sequentialToolsBody(preset,playground){
     ${table('learn-updates','Learning updates',['Step','Level','Action','Old value','Target','Error','Alpha','New value','Count before','Count after','Next value','Bootstrapped'])}
     <details id="learn-trajectory-panel"><summary>Episode trajectory</summary><p id="learn-trajectory-note" class="hint"></p>${table('learn-trajectory','Episode trajectory',['Step','Level','Action','Reward','Next level','Terminated','Truncated','Return-to-go','Eligible'])}</details>
     <details id="learn-oracle"><summary>Teaching oracle</summary><p>Exact values for the fixed prediction policy, supplied separately for checking error. They are never used by the sampled updates.</p><dl id="learn-oracle-values"><dt>Oracle</dt><dd>No prediction prepared yet.</dd></dl></details>
-    ${action('learn-export','Export learning')}
+    ${action('learn-export','Export learning')}<p class="hint">This result archive preserves the actual configuration and evidence. Re-enter its settings or use the native replay source to reproduce it; Import run does not open these result archives.</p>
   </details>`:''}
   ${has('prediction-comparison')?`<details id="prediction-panel" hidden><summary>Compare prediction seeds</summary>
     <p>Use the learning settings above (prediction algorithm, episodes, horizon, discount, rate, starting level and harvest probability), replacing Training seed with the same explicit seed list for each method. Compare error against the exact fixed-policy teaching oracle, not policy performance.</p>
@@ -69,7 +69,7 @@ export function sequentialToolsBody(preset,playground){
     <p class="status" id="prediction-status" role="status">Ready to compare prediction seeds.</p><p id="prediction-config" class="hint"></p><p id="prediction-draft-status" class="hint"></p>
     <div class="metrics comparison-metrics" role="group" aria-label="Prediction error summary">${metric('prediction-n','Runs')}${metric('prediction-mean','Mean absolute error')}${metric('prediction-min','Minimum error')}${metric('prediction-max','Maximum error')}</div>
     ${table('prediction-results','Actual prediction results',['Seed','V1','V1 updates','V2','V2 updates','Completed episodes','Truncated episodes','Decisions','Mean absolute error'])}
-    ${action('prediction-export','Export prediction comparison')}
+    ${action('prediction-export','Export prediction comparison')}<p class="hint">This result archive preserves the actual configuration and evidence. Re-enter its settings or use the native replay source to reproduce it; Import run does not open these result archives.</p>
     <details id="prediction-history-panel"><summary>Completed prediction comparisons</summary><p>Up to six batches stay in this workbench tab until restore, environment change or reload. Match seed list, episode budget, starting level, harvest probability and discount; method and its learning rate may differ.</p><label for="prediction-history-select">View prediction comparison</label><select id="prediction-history-select" disabled><option value="latest">Latest batch</option></select>
       ${table('prediction-history','Completed prediction comparisons',['Batch','Algorithm','Mean absolute error','Min–max','Settings'])}
     </details>
@@ -93,7 +93,7 @@ export function sequentialToolsBody(preset,playground){
     <h3>Training snapshot and frozen policy</h3><dl id="control-eval-training"><dt>Training</dt><dd>No evaluation yet.</dd></dl>
     <div class="metrics comparison-metrics" role="group" aria-label="Frozen control evaluation summary">${metric('control-eval-n','Holdout runs')}${metric('control-eval-mean','Mean discounted return')}${metric('control-eval-min','Minimum return')}${metric('control-eval-max','Maximum return')}</div>
     ${table('control-eval-results','Frozen control results',['Seed','Decisions','Total reward','Discounted return','Terminated','Truncated'])}
-    ${action('control-eval-export','Export control evaluation')}
+    ${action('control-eval-export','Export control evaluation')}<p class="hint">This result archive preserves the actual configuration and evidence. Re-enter its settings or use the native replay source to reproduce it; Import run does not open these result archives.</p>
   </details>`:''}
   `;
 }
