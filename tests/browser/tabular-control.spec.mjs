@@ -202,10 +202,26 @@ test('actual editable WASM update changes the trained cell and preserves separat
  expect(changed.traces[different].transition).toEqual(good.traces[different].transition);
  await field(page,'tab-draft').selectOption('reference');await expect(field(page,'tab-source')).toHaveValue(FULL_Q);
  await field(page,'tab-draft').selectOption('starter');
+ const distinctStarter='q + 0';
+ await field(page,'tab-source').fill(distinctStarter);
+ await field(page,'tab-algorithm').selectOption('sarsa');
+ await expect(field(page,'tab-source')).toHaveValue(FULL_SARSA);
+ await field(page,'tab-draft').selectOption('exercise');
+ await field(page,'tab-source').fill(FULL_SARSA);
+ await field(page,'tab-algorithm').selectOption('q-learning');
+ await expect(field(page,'tab-source')).toHaveValue(REWARD_ONLY);
+ await field(page,'tab-draft').selectOption('starter');await expect(field(page,'tab-source')).toHaveValue(distinctStarter);
  await field(page,'tab-draft').selectOption('exercise');await expect(field(page,'tab-source')).toHaveValue(REWARD_ONLY);
  await page.reload();await expect(button(page,'Reset')).toBeEnabled();await expand(page,'tabular-panel');
  await field(page,'tab-draft').selectOption('exercise');await expect(field(page,'tab-source')).toHaveValue(REWARD_ONLY);
  await expect(button(page,'Export tabular control')).toBeDisabled();
+ await field(page,'tab-draft').selectOption('starter');await expect(field(page,'tab-source')).toHaveValue(distinctStarter);
+ await field(page,'tab-algorithm').selectOption('sarsa');
+ await field(page,'tab-draft').selectOption('exercise');await expect(field(page,'tab-source')).toHaveValue(FULL_SARSA);
+ await field(page,'tab-algorithm').selectOption('q-learning');
+ await field(page,'tab-draft').selectOption('starter');await button(page,'Restore selected expression').click();
+ await expect(field(page,'tab-source')).toHaveValue(FULL_Q);
+ await field(page,'tab-draft').selectOption('exercise');await expect(field(page,'tab-source')).toHaveValue(REWARD_ONLY);
  await testInfo.attach('edited-update.json',{body:JSON.stringify({good:good.traces[different],changed:changed.traces[different]},null,2),contentType:'application/json'});
 });
 
@@ -277,6 +293,12 @@ test('frozen SARSA/Q policies and two simple baselines share holdout seeds and k
  expect(shifted.training).toEqual(summaries['q-learning'].training);expect(shifted.policy).toEqual(summaries['q-learning'].policy);
  checkEval(shifted,evaluateRoute(shifted.policy,{p:.25}));
  expect(shifted.evalSeeds).toEqual(forward.evalSeeds);
+ await expand(page,'tab-eval-history-panel');
+ await expect(field(page,'tab-eval-history').locator('tbody tr')).toHaveCount(5);
+ await field(page,'tab-eval-history-select').selectOption('1');
+ expect(await archive(page,'Export tabular evaluation')).toEqual(summaries.sarsa);
+ await field(page,'tab-eval-history-select').selectOption('latest');
+ expect(await archive(page,'Export tabular evaluation')).toEqual(shifted);
  await testInfo.attach('tabular-holdouts.json',{body:JSON.stringify({summaries,forward,detour,shifted},null,2),contentType:'application/json'});
 });
 
