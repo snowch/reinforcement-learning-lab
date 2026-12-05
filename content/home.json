@@ -1,8 +1,8 @@
 {
   "title": "Reinforcement Learning Lab",
   "intro": [
-    "Run a real Python/Gymnasium program, change a decision and inspect the actual result. Learn reinforcement learning from small decisions to modern algorithms.",
-    "No Python or machine-learning background is needed. The code runs on your device, without an account."
+    "Run real Python/Gymnasium code, change a decision and inspect the result. Learn reinforcement learning by doing.",
+    "No install, account or Python experience needed."
   ],
   "sections": [
     {

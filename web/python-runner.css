@@ -21,3 +21,5 @@
  .python-runner-compact .python-draft-controls>div{flex:1 1 8rem;min-width:0}
  .python-runner-compact .python-draft-controls button{padding:.45rem .65rem}
 }
+.python-runner-compact h2{font-size:1.3rem;margin:.1em 0 .35em}
+.python-runner-compact .python-draft-controls{margin-top:.4rem}

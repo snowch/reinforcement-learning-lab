@@ -35,6 +35,8 @@ test('opening compact presentation retains actual editor, safety, independent dr
   assert.match(html,/<textarea id="python-source" rows="8"[^>]* disabled>/);
   assert.match(html,/<button id="python-run"[^>]* disabled>Run code<\/button>/);
   assert.match(html,/value="reference" hidden disabled/);
+  assert.ok(html.indexOf('id="python-source"')<html.indexOf('id="python-draft"'));
   assert.ok(html.indexOf('id="python-source"')<html.indexOf('id="python-run"'));
   assert.ok(html.indexOf('id="python-run"')<html.indexOf('id="python-output"'));
+  assert.ok(html.indexOf('id="python-output"')<html.indexOf('id="python-draft"'));
 });

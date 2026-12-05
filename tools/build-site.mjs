@@ -340,7 +340,7 @@ for (const [i,lesson] of lessons.entries()) {
   <h2>Worked example</h2>${paragraphs(lesson.workedExample)}
   <h2>Predict and try</h2><p class="callout">${h(lesson.prediction)}</p>${list(lesson.instructions)}`}</div>
   ${activity}${standalone?`<script type="module" src="${base}assets/lesson-note.mjs"></script>`:''}
-  <div class="reading">${openingCode?`<h2>Understand the program</h2><p><strong>Learning objective:</strong> ${h(lesson.objective)}</p>${paragraphs(lesson.intro)}<h2>Worked example</h2>${paragraphs(lesson.workedExample)}<h2>Try and inspect</h2>${list(lesson.instructions)}`:''}<h2>Make sense of the result</h2>${paragraphs(lesson.interpretation)}
+  <div class="reading">${openingCode?`<h2>Understand the program</h2><p><strong>Before you start:</strong> Basic reading and arithmetic; no previous course lessons or Python installation.</p><p><strong>Learning objective:</strong> ${h(lesson.objective)}</p>${paragraphs(lesson.intro)}<h2>Worked example</h2>${paragraphs(lesson.workedExample)}<h2>Try and inspect</h2>${list(lesson.instructions)}`:''}<h2>Make sense of the result</h2>${paragraphs(lesson.interpretation)}
   <h2>Change one thing</h2>${list(lesson.change)}
   <h2>Check your understanding</h2><p>${h(lesson.exercise)}</p>
   <label for="mastery-note">Your own explanation (optional)</label><textarea id="mastery-note" data-lesson-id="${h(lesson.id)}" rows="4" maxlength="2000"></textarea>${standalone?'<p class="hint" id="mastery-note-status" role="status"></p>':''}
