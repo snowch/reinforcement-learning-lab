@@ -88,11 +88,11 @@ function workbench(id,preset,base) {
         <textarea id="source" rows="2" maxlength="256" spellcheck="false" autocomplete="off" autocapitalize="off" aria-describedby="source-help">${h(initial.source)}</textarea>
       </div>
     </fieldset>
-    <div class="actions" aria-label="Experiment controls">
+    <div class="actions" role="group" aria-label="Experiment controls">
       <button id="run" class="primary">Run</button><button id="step">Step</button><button id="pause" disabled>Pause</button><button id="resume" disabled>Resume</button><button id="cancel" disabled>Cancel</button><button id="reset">Reset</button>
     </div>
     <p class="status" id="run-status" role="status" aria-live="polite">Ready to start.</p>
-    <div class="metrics" aria-label="Latest reported results">
+    <div class="metrics" role="group" aria-label="Latest reported results">
       <div><span>Decisions made</span><strong id="steps-value">—</strong></div>
       <div><span>Total reward</span><strong id="reward-value">—</strong></div>
       <div><span>Latest reward</span><strong id="latest-reward">—</strong></div>
