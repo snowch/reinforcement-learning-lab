@@ -1,0 +1,17 @@
+SEED = 13
+DECISIONS = DECISIONS_VALUE
+
+
+def selective(t,c,count,sums,epsilon,rng):
+    return 1-c,"selective"
+
+# RUN_EXPERIMENT
+for name,policy in (("Selective",selective),("Uniform",uniform)):
+    print(name)
+    result=simulate(policy,SEED,DECISIONS,trace=True)
+    report(result)
+    missing = [CONTEXTS[c] for c in range(2) if result['count'][c,0]==0]
+    print("Always Recall missing context cells:",missing)
+    missing = [CONTEXTS[c] for c in range(2) if result['count'][c,1]==0]
+    print("Always Explain missing context cells:",missing)
+print("No observed sample means were calculated for empty cells.")

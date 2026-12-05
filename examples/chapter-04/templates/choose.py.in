@@ -1,0 +1,12 @@
+SEED = 13
+ACTIONS = ACTIONS_VALUE  # Recall=0, Explain=1
+
+
+def manual(t,c,count,sums,epsilon,rng):
+    return ACTIONS[t], "manual"
+
+# RUN_EXPERIMENT
+print("Context is observed before each action. Chosen feedback only:")
+r = simulate(manual,SEED,len(ACTIONS),trace=True)
+report(r)
+assert r['count'].sum()==len(ACTIONS) and r['sums'].sum()==r['total']

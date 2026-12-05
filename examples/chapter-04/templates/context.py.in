@@ -1,0 +1,81 @@
+# Complete synthetic model. The policy sees context before selecting an action.
+CONTEXTS = ("New", "Practised")
+ACTIVITIES = ("Recall", "Explain")
+
+
+def simulate(policy, seed, decisions, epsilon=.2, trace=False):
+    env_rng = np.random.default_rng(seed)
+    context_rng = np.random.default_rng(seed+200000)
+    policy_rng = np.random.default_rng(seed+100000)
+    count = np.zeros((2,2), dtype=int)
+    sums = np.zeros((2,2), dtype=int)
+    total = regret = 0.0
+    for t in range(decisions):
+        c = int(context_rng.integers(2))
+        a, reason = policy(t, c, count.copy(), sums.copy(), epsilon, policy_rng)
+        # Known rates are teaching/environment information, not policy inputs.
+        rates = np.array([.25,.75] if c==0 else [.75,.25])
+        reward = int(env_rng.random() < rates[a])
+        count[c,a] += 1
+        sums[c,a] += reward
+        total += reward
+        regret += max(rates)-rates[a]
+        if trace:
+            print(t+1, CONTEXTS[c], ACTIVITIES[a], reward, reason,
+                  "cell count", count[c,a], "mean", round(sums[c,a]/count[c,a],4))
+    return dict(count=count, sums=sums, total=int(total), regret=float(regret))
+
+
+def means(count, sums):
+    return np.divide(sums, count, out=np.zeros_like(sums,dtype=float), where=count>0)
+
+
+def report(result):
+    count, sums = result['count'], result['sums']
+    for c in range(2):
+        for a in range(2):
+            print(CONTEXTS[c], ACTIVITIES[a], "n", count[c,a], "mean",
+                  round(sums[c,a]/count[c,a],4) if count[c,a] else "unknown")
+    for a in range(2):
+        n, s = count[:,a].sum(), sums[:,a].sum()
+        print("Pooled", ACTIVITIES[a], "n", n, "mean", round(s/n,4) if n else "unknown")
+    print("Total reward", result['total'], "Expected regret (oracle)", result['regret'])
+
+
+def fixed(t,c,count,sums,epsilon,rng):
+    return 0,"fixed"
+
+
+def uniform(t,c,count,sums,epsilon,rng):
+    return int(rng.integers(2)),"uniform"
+
+
+def select(count,sums,epsilon,rng):
+    unseen = np.flatnonzero(count==0)
+    if len(unseen):
+        return int(unseen[0]),"cold start"
+    if rng.random()<epsilon:
+        return int(rng.integers(2)),"explore"
+    return int(np.argmax(means(count,sums))),"exploit"
+
+
+def pooled(t,c,count,sums,epsilon,rng):
+    return select(count.sum(axis=0),sums.sum(axis=0),epsilon,rng)
+
+
+def contextual(t,c,count,sums,epsilon,rng):
+    return select(count[c],sums[c],epsilon,rng)
+
+
+def freeze(result, use_context):
+    n,s = result['count'],result['sums']
+    if not use_context:
+        a = int(np.argmax(means(n.sum(axis=0),s.sum(axis=0))))
+        return (a,a)
+    return tuple(int(np.argmax(row)) for row in means(n,s))
+
+
+def frozen(mapping):
+    def policy(t,c,count,sums,epsilon,rng):
+        return mapping[c],"frozen"
+    return policy

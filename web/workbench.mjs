@@ -1,5 +1,5 @@
 import { mountSequentialTools } from './sequential-tools.mjs';
-import { defaultEnvironment, environmentOf, getEnvironment, modeLabel, modeDescription, formatState, comparisonModes, defaultBanditParams, validBanditParams, reasonLabel, usesEpsilon, contextLabel, defaultEnergyParams, validEnergyParams, defaultDetourParams, defaultRoomParams, validDetourParams, validRoomParams, requiresPreparation, observedStateFields } from './environments.mjs';
+import { defaultEnvironment, environmentOf, getEnvironment, modeLabel, modeDescription, formatState, comparisonModes, defaultBanditParams, validBanditParams, reasonLabel, usesEpsilon, contextLabel, defaultEnergyParams, validEnergyParams, defaultDetourParams, defaultRoomParams, validDetourParams, validRoomParams, requiresPreparation, observedStateFields, modelSourceFile } from './environments.mjs';
 const $ = id => document.getElementById(id);
 const lab = $('experiment');
 if (!lab) throw new Error('Missing experiment container');
@@ -93,6 +93,8 @@ function setEnvironment(id) {
   lab.dataset.bandit=String(Boolean(model.bandit));
   $('workbench-heading').textContent=model.title;
   $('model-description').textContent=model.description;
+  const modelSource=$('model-source-link');
+  if(modelSource)modelSource.setAttribute('href',modelSource.dataset.sourceRoot+modelSourceFile(model));
   $('mode').replaceChildren(...model.modes.map(mode=>new Option(modeLabel(mode,model),mode)));
   $('action').replaceChildren(...model.actions.map((name,i)=>new Option(name,String(i))));
   const learning=$('learning-inspection');

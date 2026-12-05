@@ -82,6 +82,7 @@ export const environments = Object.freeze({
 });
 export const getEnvironment = id => { const key=id ?? defaultEnvironment; return typeof key==='string' && Object.hasOwn(environments,key)?environments[key]:undefined; };
 export const environmentOf = config => config?.environment ?? defaultEnvironment;
+export const modelSourceFile = env => env.bandit?'bandit.c':env.energy?'mdp.c':env.detour||env.room?'control.c':'study.c';
 export function modeLabel(mode, env) {
   return {manual:'Manual — choose each action',fixed:`Fixed — always ${env.actions[env.fixedAction??0]}`,random:'Random','fixed-detour':'Fixed detour',aggressive:'Aggressive (dry whenever permitted)',threshold:'Threshold (dry above band)',wait:'Wait','harvest-serve':'Harvest-serve',uniform:'Uniform',greedy:'Greedy',epsilon:'Epsilon-greedy','pooled-epsilon':'Context-blind epsilon-greedy','contextual-epsilon':'Contextual epsilon-greedy',optimistic:'Optimistic',ucb:'UCB',learner:'Learner',code:'Code — expression'}[mode];
 }
@@ -103,7 +104,7 @@ export function modeDescription(mode, env) {
     optimistic:'Uses 1.1 as a selection estimate for unseen actions; observed actions use their actual mean reward. Ties select action 0.',
     ucb:'Chooses each unseen action first, then the highest observed mean plus a count-dependent bonus. Ties select action 0.',
     learner:'The learner tries each action once, then chooses the action with the highest observed mean reward.',
-    code:'Write an expression that returns an action from the current observations. Step evaluates it once per decision.',
+    code:'Write a bounded arithmetic expression (not Python) that returns an action from the current observations. Step evaluates it once per decision.',
   }[mode];
 }
 export function formatState(obs,env) {

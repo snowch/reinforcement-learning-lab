@@ -75,7 +75,7 @@ const status=p=>p.locator('#run-status');
 const timeline=p=>p.locator('#timeline tbody tr');
 const contextNames=['New topic','Practised topic'];
 const actionNames=['Recall from cue','Explain example'];
-async function lesson(p,id){await p.goto('lessons/'+id+'/');await expect(btn(p,'Prepare experiment')).toBeEnabled();}
+async function lesson(p,id){await p.goto('inspectors/'+id+'/');await expect(btn(p,'Prepare experiment')).toBeEnabled();}
 async function setup(p,{mode,seed,horizon,epsilon}){
  if(seed!==undefined)await p.getByLabel('Seed',{exact:true}).fill(String(seed));
  if(horizon!==undefined)await p.getByLabel('Decisions',{exact:true}).fill(String(horizon));

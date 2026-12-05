@@ -66,8 +66,8 @@ Only synthetic models may contain known counterfactual reward distributions. Act
 - Chapter 3: **published**. Merged at ef6009e (PR #20); deployed manifest and independent technical mobile smoke verified, live learner audit tracked separately.
 - Chapter 4 and Project A: **published**. Merged at 4115634 (PR #21); independent deployed learner and QA checks passed, issue #6 closed.
 - Chapters 5–6: **published**. Merged at 1682ce4 (PR #24); independent deployed learner and QA checks passed, issue #7 closed.
-- Chapters 7–8: **drafted**. Four code-first tabular-control lessons using actual editable Python/Gymnasium, and four concise genuine C/WASM objective/constraint/observation lessons. Awaiting integrated execution, independent review and deployment (#8, #25).
-- Chapter 9: **drafted**. Five code-first scientific-method lessons with complete standalone Gymnasium/NumPy examples; pending browser/independent review and deployment (#9).
+- Chapters 7–8: **published**. Four code-first Python/Gymnasium tabular-control lessons and four genuine C/WASM objective/constraint/observation lessons. PR #26 and public review passed, main 80c0ced, issue #8 closed.
+- Chapter 9: **published**. Five code-first scientific-method lessons with complete standalone Gymnasium/NumPy examples; PR #27 and public review passed, main fb76ba3, issue #9 closed.
 - Chapters 10–16 and projects B–E: **planned** only. None of these plans represent execution, completed material or published routes.
 
 Update readiness from exact-head evidence, not lesson counts or author assurance. Do not publish a complete-chapter claim until all authored content and workbench activities in that chapter are independently reviewed and deployed.

@@ -93,7 +93,7 @@ const names = {
   'bandit-device-v1': ['Compact preview', 'Full preview'],
 };
 async function openLesson(page, id) {
-  await page.goto('lessons/' + id + '/');
+  await page.goto('inspectors/' + id + '/');
   await expect(btn(page, 'Run')).toBeEnabled();
 }
 async function reset(page) {
