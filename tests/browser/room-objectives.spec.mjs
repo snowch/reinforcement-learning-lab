@@ -68,7 +68,14 @@ async function execute(p,{actions,...cfg}={}){
  }else{
   await button(p,'Run').click();await expect(field(p,'run-status')).toContainText(/Complete/);
  }
- return mainArchive(p);
+ const a=await mainArchive(p);
+ // Display must expose independent metrics from the actual oracle, not just
+ // the reward total or hidden archive data.
+ const o=a.transitions.at(-1).info.oracle;
+ await expect(field(p,'room-band-steps')).toHaveText(String(o.bandSteps));
+ await expect(field(p,'room-energy-used')).toHaveText(String(o.energyUsed));
+ await expect(field(p,'room-low-violations')).toHaveText(String(o.lowViolations));
+ return a;
 }
 function checkRoom(a,r){
  expect(a.transitions).toHaveLength(r.rows.length);
