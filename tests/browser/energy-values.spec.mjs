@@ -140,7 +140,7 @@ const energyNames=['Harvest','Serve'];
 const panel=(p,id)=>p.locator('#'+id);
 async function expand(p,id){
  const details=panel(p,id);await expect(details).toBeVisible();
- if(!await details.evaluate(el=>el.open))await details.locator('summary').click();
+ if(!await details.evaluate(el=>el.open))await details.locator(':scope > summary').click();
 }
 async function lesson(p,id){
  await p.goto('lessons/'+id+'/');await expect(button(p,'Reset')).toBeEnabled();
