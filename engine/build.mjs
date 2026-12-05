@@ -1,0 +1,18 @@
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const cwd = fileURLToPath(new URL('.', import.meta.url));
+const zig = fileURLToPath(new URL('./node_modules/@oven/zig-linux-x64/zig', import.meta.url));
+const exports = [
+  'reset', 'step', 'source_ptr', 'prepare_source', 'error_at', 'steps',
+  'last_reward', 'last_action', 'count', 'mean', 'total_reward', 'truncated'
+].map(name => '--export=rl_' + name);
+
+// Freestanding, zero imports, explicitly bounded one-page linear memory.
+execFileSync(zig, [
+  'build-exe', '-target', 'wasm32-freestanding', '-O', 'ReleaseSmall', '-fstrip',
+  '--stack', '16384', '--initial-memory=65536', '--max-memory=65536',
+  '--entry', 'rl_reset', ...exports,
+  '-cflags', '-std=c11', '-Wall', '-Wextra', '-Werror', '-ffp-contract=off',
+  '--', 'study.c', '-femit-bin=engine.wasm'
+], { cwd, stdio: 'inherit' });
