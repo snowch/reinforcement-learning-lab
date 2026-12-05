@@ -2,9 +2,12 @@ P, GAMMA, BASE_SEED = .5, .5, 2
 EPISODES, LIMIT = 1, 100
 
 
+RETURN_HELPER
+
+
 def selected_returns(rows, gamma, first_visit):
     """Choose which observed returns enter the estimate."""
-    seen = set()
+    seen = set()  # remember states already visited in this episode
     selected = []
     for row, observed in zip(rows, return_to_go(rows, gamma)):
         state = row[0]

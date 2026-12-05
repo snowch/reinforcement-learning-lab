@@ -1,4 +1,5 @@
 def return_to_go(rows, gamma):
+    # A row is (state, action, reward, next state, terminated, truncated).
     returns = np.zeros(len(rows))
     future = 0.0
     for i in range(len(rows) - 1, -1, -1):
@@ -11,7 +12,7 @@ def mc_predict(rows, values, counts, gamma, method):
     """Learns from actual complete episode only; no model probabilities."""
     if not rows[-1][4]:
         return []
-    seen, updates = set(), []
+    seen, updates = set(), []  # remember states already used this episode
     for row, observed in zip(rows, return_to_go(rows, gamma)):
         state = row[0]
         if method == "first" and state in seen:

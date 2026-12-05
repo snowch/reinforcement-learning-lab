@@ -39,6 +39,7 @@ def sample_step(state, action, p, rng, step, limit):
         reward = 0
     terminated = next_state == 0
     truncated = not terminated and step == limit
+    # The yielded tuple is the actual record; zero-based index 2 is reward.
     return (state, action, reward, next_state, terminated, truncated)
 
 
@@ -80,7 +81,9 @@ def candidates(values, p, gamma):
 
 
 def evaluate_policy(policy, p, gamma):
-    """Known-model equations V = r_pi + gamma * P_pi @ V."""
+    """Solve (I - gamma * T_pi) @ V = r_pi for levels 1 and 2."""
+    # T_pi is the fixed policy transition matrix, not scalar harvest P.
+    # Terminal level 0 has V=0, so it contributes no continuation column.
     matrix = np.eye(2)
     rewards = np.zeros(2)
     for s, action in enumerate(policy, 1):
@@ -95,6 +98,7 @@ def policy_name(policy):
     return [NAMES[int(a)] for a in policy]
 
 def return_to_go(rows, gamma):
+    # A row is (state, action, reward, next state, terminated, truncated).
     returns = np.zeros(len(rows))
     future = 0.0
     for i in range(len(rows) - 1, -1, -1):
@@ -107,7 +111,7 @@ def mc_predict(rows, values, counts, gamma, method):
     """Learns from actual complete episode only; no model probabilities."""
     if not rows[-1][4]:
         return []
-    seen, updates = set(), []
+    seen, updates = set(), []  # remember states already used this episode
     for row, observed in zip(rows, return_to_go(rows, gamma)):
         state = row[0]
         if method == "first" and state in seen:

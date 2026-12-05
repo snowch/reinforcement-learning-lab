@@ -3,11 +3,14 @@ EPISODES, LIMIT, EPSILON = 40, 100, .2
 HOLDOUT_SEEDS = list(range(1001, 1009))
 
 
+RETURN_HELPER
+
+
 def mc_control_update(rows, q, counts, gamma):
     """First visit of each state/action pair, complete episode only."""
     if not rows[-1][4]:
         return []
-    seen, updates = set(), []
+    seen, updates = set(), []  # remember state/action pairs already used
     for row, observed in zip(rows, return_to_go(rows, gamma)):
         state, action = row[:2]
         key = CONTROL_KEY

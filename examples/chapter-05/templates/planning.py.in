@@ -10,7 +10,9 @@ def candidates(values, p, gamma):
 
 
 def evaluate_policy(policy, p, gamma):
-    """Known-model equations V = r_pi + gamma * P_pi @ V."""
+    """Solve (I - gamma * T_pi) @ V = r_pi for levels 1 and 2."""
+    # T_pi is the fixed policy transition matrix, not scalar harvest P.
+    # Terminal level 0 has V=0, so it contributes no continuation column.
     matrix = np.eye(2)
     rewards = np.zeros(2)
     for s, action in enumerate(policy, 1):

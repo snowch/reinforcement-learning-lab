@@ -23,6 +23,7 @@ def sample_step(state, action, p, rng, step, limit):
         reward = 0
     terminated = next_state == 0
     truncated = not terminated and step == limit
+    # The yielded tuple is the actual record; zero-based index 2 is reward.
     return (state, action, reward, next_state, terminated, truncated)
 
 

@@ -9,11 +9,21 @@ EPISODES, LIMIT, EPSILON = 40, 100, .2
 HOLDOUT_SEEDS = list(range(1001, 1009))
 
 
+def return_to_go(rows, gamma):
+    # A row is (state, action, reward, next state, terminated, truncated).
+    returns = np.zeros(len(rows))
+    future = 0.0
+    for i in range(len(rows) - 1, -1, -1):
+        future = rows[i][2] + gamma * future
+        returns[i] = future
+    return returns
+
+
 def mc_control_update(rows, q, counts, gamma):
     """First visit of each state/action pair, complete episode only."""
     if not rows[-1][4]:
         return []
-    seen, updates = set(), []
+    seen, updates = set(), []  # remember state/action pairs already used
     for row, observed in zip(rows, return_to_go(rows, gamma)):
         state, action = row[:2]
         key = state  # TODO: use a state/action pair
@@ -43,6 +53,7 @@ def sample_step(state, action, p, rng, step, limit):
         reward = 0
     terminated = next_state == 0
     truncated = not terminated and step == limit
+    # The yielded tuple is the actual record; zero-based index 2 is reward.
     return (state, action, reward, next_state, terminated, truncated)
 
 
@@ -71,14 +82,6 @@ def fixed_harvest_serve(state):
 
 def always_serve(state):
     return SERVE
-
-def return_to_go(rows, gamma):
-    returns = np.zeros(len(rows))
-    future = 0.0
-    for i in range(len(rows) - 1, -1, -1):
-        future = rows[i][2] + gamma * future
-        returns[i] = future
-    return returns
 
 # Execute the experiment.
 # Hand trace revisits the state with a different action: both cells update.

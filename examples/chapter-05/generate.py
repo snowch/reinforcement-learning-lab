@@ -24,14 +24,14 @@ cases = [
     (5, "one-bellman-backup", "backup", {"TERM_EXPRESSION": ("prob * (reward + gamma * values[nxt])", "reward + gamma * values[nxt]  # TODO: weight by prob", "prob * (reward + gamma * values[nxt])")}, ""),
     (5, "iterate-values-and-policies", "vi", {"SWEEP_EXPRESSION": ("np.max(q, axis=1)", "np.min(q, axis=1)  # TODO: choose largest legal backup", "np.max(q, axis=1)")}, planning),
     (5, "evaluate-and-improve-policy", "pi", {"IMPROVE_EXPRESSION": ("np.argmax(q, axis=1)", "np.argmin(q, axis=1)  # TODO: improve greedily", "np.argmax(q, axis=1)")}, planning),
-    (6, "returns-from-experience", "mc", {"FIRST_VISIT_CONDITION": ("first_visit and state in seen", "False  # TODO: skip later visits in first-visit MC", "first_visit and state in seen")}, return_helper),
-    (6, "improve-from-sampled-episodes", "control", {"CONTROL_KEY": ("(state, action)", "state  # TODO: use a state/action pair", "(state, action)")}, return_helper),
+    (6, "returns-from-experience", "mc", {"FIRST_VISIT_CONDITION": ("first_visit and state in seen", "False  # TODO: skip later visits in first-visit MC", "first_visit and state in seen")}, ""),
+    (6, "improve-from-sampled-episodes", "control", {"CONTROL_KEY": ("(state, action)", "state  # TODO: use a state/action pair", "(state, action)")}, ""),
     (6, "update-before-episode-end", "td", {"TD_CONTINUATION": ("0.0 if terminated else values[next_state]", "0.0 if terminated or truncated else values[next_state]  # TODO: true terminal only", "0.0 if terminated else values[next_state]")}, ""),
     (6, "exact-vs-sampled-values", "compare", {"EPISODE_VALUE": (4, "4  # Try 40", 40)}, planning + "\n" + prediction),
 ]
 for chapter, slug, template, replacements, helpers in cases:
     for i, draft in enumerate(("starter", "exercise", "reference")):
-        body = read(chapter, template)
+        body = read(chapter, template).replace("RETURN_HELPER", return_helper.rstrip())
         for marker, alternatives in replacements.items():
             body = body.replace(marker, str(alternatives[i]))
         prefix, tail = body.split("# RUN_EXPERIMENT\n", 1)

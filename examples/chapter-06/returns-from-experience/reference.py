@@ -8,9 +8,19 @@ P, GAMMA, BASE_SEED = .5, .5, 2
 EPISODES, LIMIT = 1, 100
 
 
+def return_to_go(rows, gamma):
+    # A row is (state, action, reward, next state, terminated, truncated).
+    returns = np.zeros(len(rows))
+    future = 0.0
+    for i in range(len(rows) - 1, -1, -1):
+        future = rows[i][2] + gamma * future
+        returns[i] = future
+    return returns
+
+
 def selected_returns(rows, gamma, first_visit):
     """Choose which observed returns enter the estimate."""
-    seen = set()
+    seen = set()  # remember states already visited in this episode
     selected = []
     for row, observed in zip(rows, return_to_go(rows, gamma)):
         state = row[0]
@@ -38,6 +48,7 @@ def sample_step(state, action, p, rng, step, limit):
         reward = 0
     terminated = next_state == 0
     truncated = not terminated and step == limit
+    # The yielded tuple is the actual record; zero-based index 2 is reward.
     return (state, action, reward, next_state, terminated, truncated)
 
 
@@ -66,14 +77,6 @@ def fixed_harvest_serve(state):
 
 def always_serve(state):
     return SERVE
-
-def return_to_go(rows, gamma):
-    returns = np.zeros(len(rows))
-    future = 0.0
-    for i in range(len(rows) - 1, -1, -1):
-        future = rows[i][2] + gamma * future
-        returns[i] = future
-    return returns
 
 # Execute the experiment.
 fixture = [(1, HARVEST, 0, 2, False, False), (2, SERVE, 2, 1, False, False),
