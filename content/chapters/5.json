@@ -83,11 +83,11 @@
         "An action value Qπ(s,a) instead asks for the expected return if the first action is a, then the policy π is followed thereafter. A state's value follows its policy immediately; a candidate first action might not be the action that policy would choose. Next we will calculate such candidates using transition probabilities."
       ],
       "change": [
-        "Keep Harvest probability 0.5, set Starting energy 1 and Mode Harvest-serve, then Reset and Run. Open Returns and calculate the sampled discounted return at Discount (gamma) 0.5.",
-        "Change only Seed, Reset and Run another trajectory. Does a trajectory's observed return have to equal a stochastic policy's expected return? The model calculation for this rule will be investigated later."
+        "Use Seed 9, Harvest probability 0.5 and Starting energy 1 and Mode Harvest-serve, then Reset and Run. Open Returns and calculate the sampled discounted return at Discount (gamma) 0.5.",
+        "Change only Seed from 9 to 16, Reset and Run another trajectory. Does the observed return of this fixed policy in a stochastic model have to equal its expected return? The model calculation for this rule will be investigated later."
       ],
-      "exercise": "Suppose a fixed rule always Serves from level 2 when gamma = 0.25. Calculate Vπ(2) and Vπ(1). Would Qπ(2,Harvest) describe the same action sequence? Explain why an observed return from a stochastic policy need not equal Vπ.",
-      "feedback": "Vπ(1) = 2; Vπ(2) = 2 + 0.25 × 2 = 2.5. Qπ(2,Harvest) instead chooses Harvest on the first step, then follows Serve; its possible paths differ. Under a stochastic policy's transitions, the actual sample return can differ from the expected return obtained by weighting all possible outcomes.",
+      "exercise": "Suppose a fixed rule always Serves from level 2 when gamma = 0.25. Calculate Vπ(2) and Vπ(1). Would Qπ(2,Harvest) describe the same action sequence? Explain why an observed return from a fixed policy in a stochastic model need not equal Vπ.",
+      "feedback": "Vπ(1) = 2; Vπ(2) = 2 + 0.25 × 2 = 2.5. Qπ(2,Harvest) instead chooses Harvest on the first step, then follows Serve; its possible paths differ. Under a fixed policy with stochastic transitions, the actual sample return can differ from the expected return obtained by weighting all possible outcomes.",
       "takeaway": "Value describes the expected future reward under a stated policy and discount. Next, compute a candidate first-action value from model probabilities.",
       "preset": {
         "environment": "energy-mdp-v1",
