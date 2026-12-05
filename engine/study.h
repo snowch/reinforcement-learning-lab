@@ -3,11 +3,13 @@
 #include <stdint.h>
 
 enum { MANUAL, FIXED, RANDOM, LEARNER, CODE };
-enum { RL_OK, RL_CONFIG, RL_ACTION, RL_DONE, RL_SOURCE_LENGTH, RL_SYNTAX, RL_DEPTH, RL_NUMBER, RL_DIVIDE, RL_MODULO, RL_CODE_ACTION };
+enum { STUDY, DELIVERY, BATTERY };
+enum { RL_OK, RL_CONFIG, RL_ACTION, RL_DONE, RL_SOURCE_LENGTH, RL_SYNTAX, RL_DEPTH, RL_NUMBER, RL_DIVIDE, RL_MODULO, RL_CODE_ACTION, RL_MATH_INPUT };
 #define RL_SOURCE_MAX 256u
 #define RL_HORIZON_MAX 100u
 
 int rl_reset(uint32_t seed, uint32_t horizon);
+int rl_reset_env(uint32_t seed, uint32_t horizon, int environment);
 int rl_step(int mode, int manual_action);
 char *rl_source_ptr(void);
 int rl_prepare_source(uint32_t length);
@@ -17,6 +19,29 @@ int rl_last_reward(void);
 int rl_last_action(void);
 uint32_t rl_count(int action);
 double rl_mean(int action);
-uint32_t rl_total_reward(void);
+int32_t rl_total_reward(void);
+int rl_terminated(void);
 int rl_truncated(void);
+int rl_position(void);
+int rl_energy(void);
+uint32_t rl_slot(void);
+int rl_blocked(void);
+int rl_sent(void);
+int rl_energy_used(void);
+int rl_charged(void);
+
+/* Bounded calculation APIs. Copy input values into rl_values_ptr(), then call
+ * the appropriate operation before reading result getters. */
+int32_t *rl_values_ptr(void);
+int rl_calculate_returns(uint32_t count, double gamma);
+double rl_term_weight(uint32_t index);
+double rl_term_contribution(uint32_t index);
+double rl_discounted_total(void);
+int32_t rl_undiscounted_total(void);
+uint32_t rl_repeat_seed(uint32_t base, uint32_t index);
+int rl_repeat_trial(int environment, uint32_t seed, uint32_t horizon, int mode);
+int rl_summarize(uint32_t count);
+double rl_summary_mean(void);
+int32_t rl_summary_min(void);
+int32_t rl_summary_max(void);
 #endif

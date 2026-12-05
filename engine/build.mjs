@@ -5,7 +5,11 @@ const cwd = fileURLToPath(new URL('.', import.meta.url));
 const zig = fileURLToPath(new URL('./node_modules/@oven/zig-linux-x64/zig', import.meta.url));
 const exports = [
   'reset', 'step', 'source_ptr', 'prepare_source', 'error_at', 'steps',
-  'last_reward', 'last_action', 'count', 'mean', 'total_reward', 'truncated'
+  'last_reward', 'last_action', 'count', 'mean', 'total_reward', 'truncated',
+  'reset_env', 'terminated', 'position', 'energy', 'slot', 'blocked', 'sent',
+  'energy_used', 'charged', 'values_ptr', 'calculate_returns', 'term_weight',
+  'term_contribution', 'discounted_total', 'undiscounted_total', 'repeat_seed',
+  'repeat_trial', 'summarize', 'summary_mean', 'summary_min', 'summary_max'
 ].map(name => '--export=rl_' + name);
 
 // Freestanding, zero imports, explicitly bounded one-page linear memory.

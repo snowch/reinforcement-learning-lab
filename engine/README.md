@@ -1,6 +1,6 @@
-# Study engine, study-v1
+# Reinforcement learning engine (study-v1, delivery-v1, battery-v1)
 
-Original teaching model, written in freestanding C11. The worker loads the
+Original teaching models, written in freestanding C11. The worker loads the
 locally built WebAssembly module with no host imports. The same C source is
 compiled as a native executable for numerical parity tests. Neither the C
 source nor the browser artefact carries a newly chosen project licence; the
@@ -33,13 +33,24 @@ cc -std=c11 -O2 -ffp-contract=off engine/study.c engine/native.c -o /tmp/rl-stud
 
 Arguments are seed, decision horizon, mode (0 manual, 1 fixed, 2 random,
 3 learner, 4 expression), and expression for mode 4 or string of `0`/`1`
-actions of exactly horizon length for mode 0. The last argument is unused in
-other modes but still supplied (empty string). The output is JSON lines,
-starting with the initial observation, followed by one observation per real
-step. These files plus the expression/config from a run manifest are sufficient
-to reproduce this model independently of the web UI.
+actions (at most the horizon length) for mode 0. The last argument is unused in
+other modes but still supplied (empty string). A fifth argument selects the
+environment: 0 = Study (default), 1 = Delivery, 2 = Battery. The output is JSON
+lines, starting with the initial observation, followed by one observation per
+real step until terminal, cut-off, or the end of a partial manual trace. These
+files plus the expression/config and actions from a run manifest are sufficient
+to reproduce the model independently of the web UI.
 
-## Model contract
+Other native examples:
+
+```sh
+/tmp/rl-study 1 4 0 '0100' 1   # Delivery with a detour
+/tmp/rl-study 1 2 0 '10' 2     # Battery, charge then send
+/tmp/rl-study --returns 0.5 '-1,4'
+/tmp/rl-study --repeat 0 1 4 1 5   # ENV BASE_SEED HORIZON MODE TRIALS
+```
+
+## Study model contract (study-v1)
 
 - One time step is one simulated choice of study activity. Time steps are
   counts, **not** clock minutes or real-life recall intervals.
@@ -86,11 +97,145 @@ to seed XOR `0x9e3779b9` and consumes one draw only for each random policy
 decision. Thus policy draws do not shift the environment draw sequence.
 This generator is suitable for this deterministic teaching fixture, not
 cryptography or a claim of statistical independence: nearby seeds have
-strongly correlated first draws. Multi-seed statistical experiments in
-future chapters require a better seeded generator and explicit sampling
-method; do not extrapolate a single short run to real performance.
+strongly correlated first draws. The repeated-experiment helper below uses
+mixed starting seeds to reduce this nearby-seed limitation without changing
+study-v1's original individual-run fixtures. Do not extrapolate a short run
+or a small deterministic repeat sample to real performance.
 
-## Supported editable language
+## Delivery model contract (delivery-v1)
+
+A delivery agent is represented by its position on a small route:
+Depot (0) — Junction (1) — Customer (2). The initial position is Depot.
+One decision is one movement attempt. The environment transition is
+deterministic; only a Random policy introduces stochastic decisions.
+
+- Action 0, Move toward customer: advance position by one.
+- Action 1, Move toward depot: retreat by one, staying at Depot if already
+  there. A blocked movement is still an attempt, with the normal cost.
+- Reward is -1 for each movement attempt (an abstract effort point).
+  Entering Customer yields an extra +5 delivery bonus, for a net +4.
+  The task ends naturally at Customer (`terminated=true`), with the
+  final transition's reward included.
+- The decision horizon 1–100 is a separate limit; reaching it before
+  Customer sets `truncated=true`. Reaching Customer on the last allowed
+  decision is still a natural termination, not truncation.
+- Both movement requests are permitted before the endpoint, neither after it.
+  The engine exposes `state.position`, the action mask, and flags showing
+  a blocked move or a delivery. The position is the observed task state.
+  The count and total feedback fields remain descriptive, not estimates
+  of state values.
+- Manual selects the action, Fixed always moves toward Customer (0),
+  Random chooses by the high bit of the policy RNG (same stream rule as
+  study-v1). No Learner or Code modes are provided for this sequential
+  model yet; the study bandit rule is not a learned route policy.
+
+For example, the direct route's reward sequence is [-1, +4], total 3;
+a four-step detour [0,1,0,0] gives [-1,-1,-1,+4], total 1. These are
+independently calculable **expected fixture results**, not imported
+browser observations. Horizon 1 with action 0 gives reward -1 and ends
+at Junction with truncation. A seed does not affect manual or fixed
+deterministic routes.
+
+## Battery model contract (battery-v1)
+
+This is a two-opportunity fictional energy allocation simulation, not a
+physical battery or sensor controller. It uses abstract energy units and
+reward points. Initial battery energy = 1, capacity = 2. The opportunity
+index (slot 0, 1; 2 after completion) and remaining energy determine the
+available outcomes. No modeled leakage or harvest besides charging.
+
+- Action 0, Request send: in slot 0, a successful send consumes 1 energy
+  unit and earns +2 reward; in slot 1, it consumes 2 units and earns +5.
+  A request with insufficient energy gives no send, no energy loss and
+  zero reward. A request is still permitted; success is not guaranteed.
+- Action 1, Charge: adds 1 unit if below capacity, adds 0 when full,
+  and earns zero immediate reward. The state respects the hard capacity
+  and never has negative energy. Each step satisfies
+  next energy = previous energy + actual charge - actual energy used.
+- Both actions are permitted before the endpoint. The state contains
+  energy and opportunity index; transition information reports successful
+  send, energy used, and actual charge. `terminated=true` after the second
+  opportunity. A horizon of 1 truncates after the first opportunity.
+  Terminal has priority at horizon 2.
+- Modes are Manual, Fixed (always Request send) and Random, as for delivery.
+  The model transition is deterministic.
+
+Always send yields rewards [2,0], total 2. Charge then send yields [0,5],
+total 5: the lower initial reward permits a larger later reward. These
+are hand-calculated example fixtures, no real energy or delivery claims.
+
+Delivery and battery snapshots share the study observation's decision count,
+latest reward, total reward, per-action count and descriptive arithmetic mean.
+They additionally report state and an explicit action mask. A real route
+reward can be -1, so show “no feedback yet” only when the decision count is
+zero, not merely when the latest reward equals -1.
+
+## Retrospective returns calculation (returns-v1)
+
+A distinct worker request calculates a discounted return from the live run's
+recorded reward sequence. It does not replay, change the environment or
+supply hypothetical future rewards. The C function accepts 1–100 integer
+rewards from -1 to 5, and finite gamma (discount) in [0,1]. It produces
+zero-based term indices, weights, contributions, undiscounted sum and the
+discounted sum. Weight starts at 1 and is multiplied by gamma after each
+reward; hence gamma=0 retains the first reward. The native CLI accepts the
+same comma-separated trace as a demonstration. Reports should label this
+as a mathematical calculation over recorded simulation results, not another
+executed trajectory.
+
+Example: delivery rewards [-1,4] give return 3 at gamma=1, 1 at gamma=0.5,
+and -1 at gamma=0. [0,5] gives 2.5 at gamma=0.5 and 1.25 at gamma=0.25,
+versus [2,0] which gives 2 for both discounts.
+
+## Repeated experiments
+
+Repeat supports Fixed and Random only, for all three environments. There is
+no learned policy, training or evaluation update. Each trial resets the engine
+with a declared seed and horizon, runs bounded transitions to completion,
+and exports the exact seed, number of decisions, total reward and both stop
+flags. The browser worker runs one trial per scheduled task, allowing pause
+and resume between trials; cancellation terminates that worker. Partial
+results are retained as partial and no complete-sample summary is produced.
+A completed summary is calculated in WASM: sample count, arithmetic mean,
+minimum and maximum of the observed totals. The trial count is 2–100 and
+the per-trial decision horizon is 1–100.
+
+For repeat only, trial seeds are computed as follows, using unsigned 32-bit
+arithmetic and zero-based trial index:
+
+```text
+x = baseSeed + index * 0x9e3779b9
+x = (x XOR (x >> 16)) * 0x85ebca6b
+x = (x XOR (x >> 13)) * 0xc2b2ae35
+seed = x XOR (x >> 16)
+```
+
+The mixer is the standard MurmurHash3 32-bit finalizer (fmix32) mathematical
+formula, credited to the MurmurHash3 design by Austin Appleby; this is an
+original small C implementation of that formula, not an external dependency.
+The spaced/mixed starts reduce the problem of strongly correlated first
+draws from consecutive LCG seeds. They do **not** prove trial independence,
+uniformity conditional on a previous observation or justify a confidence
+interval. Same base seed, trial count and version give the same seed list
+across policies, and increasing count preserves the earlier list prefix.
+Keep horizon and seed list fixed for comparable policies; this is a matched
+simulated sample, not fresh independent evidence every time it is replayed.
+
+Study Fixed mode has feedback uncertainty in the environment; a four-step
+ideal model has expectation 4 × 0.75 = 3. Delivery's deterministic transition
+has uncertainty only when policy is Random; this is different from an
+uncertain environment outcome after an action has already been chosen.
+For the ideal uniform random policy at Junction the immediate next-reward
+expectation is (4 + -1)/2 = 1.5, not an actual possible one-step reward.
+The deterministic mixed seeds base 1, first five:
+1364076727, 2527132011, 314344336, 2535364964, 2041432039.
+For study Fixed horizon 4 their analytically predicted totals are
+[2,3,4,3,4], sample mean 3.2, range 2–4; for the first 4, mean 3.
+This illustrates why finite sample mean need not be the expectation, or
+move closer when more trials are added. Real execution is still required
+to observe a run's results.
+
+## Supported editable language (study-v1 only)
 
 The expression is the **complete learner program** for a policy decision.
 The supplied engine takes the current observation, evaluates the expression,
@@ -125,16 +270,22 @@ the specified small language, not an arbitrary untrusted code sandbox.
 
 `npm --prefix engine test` rebuilds WASM and compiles the same C with the
 native compiler; tests include hand-calculated fixed seed results, source
-edit and replay, all five policy modes across several seeds including 0
-and 2^32−1, horizon edges, exact snapshot parity, invalid input and atomic
-error recovery, RNG stream separation and memory/import bounds. An
-independent review should calculate fixture expectations without relying
-on these tests.
+edit and replay, all five study policy modes across seeds including 0 and
+2^32−1, delivery transitions/stop boundaries, every battery action sequence
+and conservation, discounted return/precision, repeated raw trials and
+summary, native/WASM parity, invalid input and atomic error recovery, RNG
+stream separation and memory/import bounds. A separate Node-thread protocol
+test exercises the production worker's actual WASM loading and outputs,
+stale run IDs, sparse input rejection, pause/resume and host termination;
+browser QA separately verifies browser controls and browser asset loading.
+Independent reviewers calculate expected fixtures separately.
 
-The x86-64 Linux build spike produced 3,659 bytes of WASM (1,638 bytes
+The Chapter 1–2 x86-64 Linux build produced 5,388 bytes of WASM (2,451 bytes
 when gzipped with `gzip -9c`); toolchain and browser application sizes are
 not included. Native/WASM traces match exact integer fields and observed
-means on the tested fixtures; no cross-version reproducibility claim.
+means on the tested fixtures, and returns using the same C evaluation order.
+Preserve the original study-v1 individual-run seed/trace fixtures; do not
+claim general cross-version reproducibility.
 
 ## Build tool provenance
 

@@ -1,7 +1,11 @@
-/* Original educational model. Binary simulated feedback, not measured learning. */
+/* Original educational models. All rewards are synthetic, not measured outcomes. */
 #include "study.h"
 
-static uint32_t env_rng, action_rng, horizon, steps, counts[2], sums[2];
+static uint32_t env_rng, action_rng, horizon, steps, counts[2];
+static int32_t sums[2];
+static int environment, position, energy;
+static int blocked, sent, energy_used, charged;
+static int terminated;
 static int last_reward, last_action;
 static char source[RL_SOURCE_MAX];
 static uint32_t source_length, error_at;
@@ -13,12 +17,21 @@ static uint32_t draw(uint32_t *state) {
 }
 
 int rl_reset(uint32_t seed, uint32_t limit) {
-    if (limit == 0 || limit > RL_HORIZON_MAX) return RL_CONFIG;
+    return rl_reset_env(seed, limit, STUDY);
+}
+
+int rl_reset_env(uint32_t seed, uint32_t limit, int env) {
+    if (limit == 0 || limit > RL_HORIZON_MAX || env < STUDY || env > BATTERY) return RL_CONFIG;
+    environment = env;
     env_rng = seed;
     action_rng = seed ^ UINT32_C(0x9e3779b9);
     horizon = limit;
     steps = 0;
-    counts[0] = counts[1] = sums[0] = sums[1] = 0;
+    counts[0] = counts[1] = 0;
+    sums[0] = sums[1] = 0;
+    position = 0;
+    energy = 1;
+    terminated = blocked = sent = energy_used = charged = 0;
     last_reward = last_action = -1;
     source_length = 0;
     error_at = 0;
@@ -29,8 +42,17 @@ int rl_last_reward(void) { return last_reward; }
 int rl_last_action(void) { return last_action; }
 uint32_t rl_count(int a) { return a == 0 || a == 1 ? counts[a] : 0; }
 double rl_mean(int a) { return rl_count(a) ? (double)sums[a] / counts[a] : 0.0; }
-uint32_t rl_total_reward(void) { return sums[0] + sums[1]; }
-int rl_truncated(void) { return steps >= horizon; }
+int32_t rl_total_reward(void) { return sums[0] + sums[1]; }
+int rl_terminated(void) { return terminated; }
+/* A natural endpoint wins if reached on the last permitted decision. */
+int rl_truncated(void) { return !terminated && steps >= horizon; }
+int rl_position(void) { return position; }
+int rl_energy(void) { return energy; }
+uint32_t rl_slot(void) { return steps; }
+int rl_blocked(void) { return blocked; }
+int rl_sent(void) { return sent; }
+int rl_energy_used(void) { return energy_used; }
+int rl_charged(void) { return charged; }
 char *rl_source_ptr(void) { return source; }
 uint32_t rl_error_at(void) { return error_at; }
 
@@ -191,6 +213,7 @@ static int evaluate(int validate, double *result) {
     return p.error;
 }
 int rl_prepare_source(uint32_t length) {
+    if (environment != STUDY) return RL_CONFIG;
     source_length = 0;
     if (!length || length > RL_SOURCE_MAX) return RL_SOURCE_LENGTH;
     source_length = length;
@@ -201,7 +224,8 @@ int rl_prepare_source(uint32_t length) {
 }
 
 int rl_step(int mode, int manual_action) {
-    if (rl_truncated()) return RL_DONE;
+    if (rl_terminated() || rl_truncated()) return RL_DONE;
+    if (environment != STUDY && (mode == LEARNER || mode == CODE)) return RL_CONFIG;
     int a;
     switch (mode) {
         case MANUAL:
@@ -218,7 +242,7 @@ int rl_step(int mode, int manual_action) {
             if (!counts[0]) a = 0;
             else if (!counts[1]) a = 1;
             /* Compare ratios exactly using small integer cross products. */
-            else a = sums[1] * counts[0] > sums[0] * counts[1] ? 1 : 0;
+            else a = sums[1] * (int32_t)counts[0] > sums[0] * (int32_t)counts[1] ? 1 : 0;
             break;
         case CODE: {
             if (!source_length) return RL_SOURCE_LENGTH;
@@ -232,12 +256,119 @@ int rl_step(int mode, int manual_action) {
         default: return RL_CONFIG;
     }
 
-    /* One fresh environment draw per real transition, independent of policy draws. */
-    int reward = draw(&env_rng) < (a == 0 ? UINT32_C(0xc0000000) : UINT32_C(0x40000000));
+    int reward;
+    blocked = sent = energy_used = charged = 0;
+    switch (environment) {
+        case STUDY:
+            /* One fresh environment draw per transition, separate from policy draws. */
+            reward = draw(&env_rng) < (a == 0 ? UINT32_C(0xc0000000) : UINT32_C(0x40000000));
+            break;
+        case DELIVERY:
+            /* A deterministic three-place route. Each attempt costs one point. */
+            if (a == 0) position++;
+            else if (position > 0) position--;
+            else blocked = 1;
+            terminated = position == 2;
+            reward = terminated ? 4 : -1; /* +5 delivery bonus less one point. */
+            break;
+        case BATTERY:
+            /* Two natural opportunities; sending is a request, not a guarantee. */
+            reward = 0;
+            if (a == 0) {
+                int cost = steps == 0 ? 1 : 2;
+                if (energy >= cost) {
+                    energy -= cost;
+                    energy_used = cost;
+                    sent = 1;
+                    reward = steps == 0 ? 2 : 5;
+                }
+            } else if (energy < 2) {
+                energy++;
+                charged = 1;
+            }
+            terminated = steps == 1; /* End after second opportunity. */
+            break;
+        default: return RL_CONFIG;
+    }
     counts[a]++;
-    sums[a] += (uint32_t)reward;
+    sums[a] += reward;
     last_reward = reward;
     last_action = a;
     steps++;
     return RL_OK;
 }
+
+/* Bounded, stateless trace math and repeated-experiment helpers. */
+static int32_t values[RL_HORIZON_MAX];
+static double weights[RL_HORIZON_MAX], contributions[RL_HORIZON_MAX];
+static double discounted_total, summary_mean;
+static int32_t undiscounted_total, summary_min, summary_max;
+static uint32_t return_count;
+
+int32_t *rl_values_ptr(void) { return values; }
+
+int rl_calculate_returns(uint32_t count, double gamma) {
+    if (!count || count > RL_HORIZON_MAX || !(gamma >= 0.0 && gamma <= 1.0)) return RL_MATH_INPUT;
+    for (uint32_t i = 0; i < count; ++i)
+        if (values[i] < -1 || values[i] > 5) return RL_MATH_INPUT;
+    return_count = count;
+    discounted_total = 0.0;
+    undiscounted_total = 0;
+    double weight = 1.0; /* The first reward is never discounted (even at gamma=0). */
+    for (uint32_t i = 0; i < count; ++i) {
+        weights[i] = weight;
+        contributions[i] = weight * values[i];
+        /* Normalize signed zero so the trace representation is unambiguous. */
+        if (contributions[i] == 0.0) contributions[i] = 0.0;
+        discounted_total += contributions[i];
+        undiscounted_total += values[i];
+        weight *= gamma;
+        if (weight == 0.0) weight = 0.0;
+    }
+    return RL_OK;
+}
+double rl_term_weight(uint32_t i) { return i < return_count ? weights[i] : 0.0; }
+double rl_term_contribution(uint32_t i) { return i < return_count ? contributions[i] : 0.0; }
+double rl_discounted_total(void) { return discounted_total; }
+int32_t rl_undiscounted_total(void) { return undiscounted_total; }
+
+uint32_t rl_repeat_seed(uint32_t base, uint32_t index) {
+    /* Spread nearby seeds via the fmix32 integer finalizer; zero-based index. */
+    uint32_t n = base + index * UINT32_C(0x9e3779b9);
+    n ^= n >> 16;
+    n *= UINT32_C(0x85ebca6b);
+    n ^= n >> 13;
+    n *= UINT32_C(0xc2b2ae35);
+    n ^= n >> 16;
+    return n;
+}
+
+int rl_repeat_trial(int env, uint32_t seed, uint32_t limit, int mode) {
+    if (mode != FIXED && mode != RANDOM) return RL_CONFIG;
+    int rc = rl_reset_env(seed, limit, env);
+    if (rc) return rc;
+    while (!rl_terminated() && !rl_truncated()) {
+        rc = rl_step(mode, 0);
+        if (rc) return rc;
+    }
+    return RL_OK;
+}
+
+int rl_summarize(uint32_t count) {
+    if (count < 2 || count > RL_HORIZON_MAX) return RL_MATH_INPUT;
+    int32_t sum = 0, min = values[0], max = values[0];
+    for (uint32_t i = 0; i < count; ++i) {
+        /* Loose safe bounds covering all model totals (up to 100 moves). */
+        if (values[i] < -500 || values[i] > 500) return RL_MATH_INPUT;
+        if (values[i] < min) min = values[i];
+        if (values[i] > max) max = values[i];
+        sum += values[i];
+    }
+    summary_min = min;
+    summary_max = max;
+    summary_mean = (double)sum / count;
+    return RL_OK;
+}
+double rl_summary_mean(void) { return summary_mean; }
+int32_t rl_summary_min(void) { return summary_min; }
+int32_t rl_summary_max(void) { return summary_max; }
