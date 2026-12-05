@@ -1,4 +1,5 @@
-import { defaultEnvironment, environmentOf, getEnvironment, modeLabel, modeDescription, formatState, comparisonModes, defaultBanditParams, validBanditParams, reasonLabel, usesEpsilon, contextLabel } from './environments.mjs';
+import { mountSequentialTools } from './sequential-tools.mjs';
+import { defaultEnvironment, environmentOf, getEnvironment, modeLabel, modeDescription, formatState, comparisonModes, defaultBanditParams, validBanditParams, reasonLabel, usesEpsilon, contextLabel, defaultEnergyParams, validEnergyParams } from './environments.mjs';
 const $ = id => document.getElementById(id);
 const lab = $('experiment');
 if (!lab) throw new Error('Missing experiment container');
@@ -10,7 +11,7 @@ const isPlayground = labId==='playground';
 const storageKey = () => `rl-lab:v1:draft:${labId}${selectedEnvironment===defaultEnvironment?'':':'+selectedEnvironment}`;
 const noteKey = `rl-lab:v1:note:${labId}`;
 const env = () => getEnvironment(selectedEnvironment);
-const currentPreset = () => selectedEnvironment === environmentOf(preset) ? {...preset} : {environment:selectedEnvironment,seed:preset.seed,horizon:env().horizon,mode:'manual',source:'steps % 2',...(env().bandit?defaultBanditParams:{})};
+const currentPreset = () => selectedEnvironment === environmentOf(preset) ? {...preset} : {environment:selectedEnvironment,seed:preset.seed,horizon:env().horizon,mode:'manual',source:'steps % 2',...(env().bandit?defaultBanditParams:{}),...(env().energy?defaultEnergyParams:{})};
 const MAX_IMPORT = 256 * 1024;
 let worker = null, timeout = null, timer = null, serial = 0;
 let waiting = false, ready = false, phase = 'idle', intent = null, preparedObservation=null;
@@ -20,6 +21,8 @@ let calcWorker=null, calcTimer=null, calcTimeout=null, calcSerial=0, calculation
 let compareWorker=null, compareTimeout=null, compareSerial=0, comparePhase='idle', comparison=null;
 let comparisonHistory=[], selectedBatch='latest', batchNumber=0;
 let evalWorker=null,evalTimeout=null,evalSerial=0,evalPhase='idle',evaluation=null;
+let sequentialTools=null;
+const sequentialBusy=()=>Boolean(sequentialTools?.busy());
 const mainBusy = () => ['loading','running','stepping','paused'].includes(phase);
 const comparisonBusy = () => ['loading','running','pausing','paused','resuming'].includes(comparePhase);
 const evaluationBusy=()=>['loading','running','pausing','paused','resuming'].includes(evalPhase);
@@ -28,7 +31,7 @@ const freshActionPrompt=()=>env().context?'Prepare experiment starts another tri
 
 function validConfig(c, requireAscii = false) {
   return c && Number.isInteger(c.seed) && c.seed >= 0 && c.seed <= 4294967295 &&
-    Number.isInteger(c.horizon) && c.horizon >= 1 && c.horizon <= 100 && getEnvironment(environmentOf(c))?.modes.includes(c.mode) && validBanditParams(c,getEnvironment(environmentOf(c))) &&
+    Number.isInteger(c.horizon) && c.horizon >= 1 && c.horizon <= 100 && getEnvironment(environmentOf(c))?.modes.includes(c.mode) && validBanditParams(c,getEnvironment(environmentOf(c))) && validEnergyParams(c,getEnvironment(environmentOf(c))) &&
     typeof c.source === 'string' && c.source.length <= 256 &&
     (!requireAscii || !/[^\x09\x0a\x0d\x20-\x7e]/u.test(c.source));
 }
@@ -36,7 +39,7 @@ function readNumeric(id){return $(id).value===''?NaN:Number($(id).value);}
 function config() {
   const currentEpsilon=readNumeric('epsilon');
   const epsilon=usesEpsilon($('mode').value)||Number.isFinite(currentEpsilon)&&currentEpsilon>=0&&currentEpsilon<=1?currentEpsilon:0.2;
-  return {environment:selectedEnvironment,seed:$('seed').value === '' ? NaN : Number($('seed').value), horizon:$('horizon').value === '' ? NaN : Number($('horizon').value), mode:$('mode').value, source:$('source').value,...(env().bandit?{...(!env().context?{schedule:env().drift?$('schedule').value:'stationary'}:{}),epsilon}: {})};
+  return {environment:selectedEnvironment,seed:$('seed').value === '' ? NaN : Number($('seed').value), horizon:$('horizon').value === '' ? NaN : Number($('horizon').value), mode:$('mode').value, source:$('source').value,...(env().bandit?{...(!env().context?{schedule:env().drift?$('schedule').value:'stationary'}:{}),epsilon}: {}),...(env().energy?{startLevel:readNumeric('energy-start'),harvestProbability:readNumeric('harvest-probability')}:{})};
 }
 function remember() {
   if (importedDraft) return;
@@ -86,6 +89,9 @@ function setEnvironment(id) {
   $('sample-spread-note').hidden=!model.bandit;
   $('timeline-hint').textContent=model.bandit?'Scroll within the table for more decisions or columns.':'Scroll the table sideways if columns are out of view.';
   $('schedule-field').hidden=!model.drift;
+  $('energy-start-field').hidden=!model.energy;
+  $('harvest-probability-field').hidden=!model.energy;
+  sequentialTools?.selectEnvironment(Boolean(model.energy));
   $('prepare').hidden=!model.context;
   $('context-observation').hidden=!model.context;
   $('context-matrix-section').hidden=!model.context;
@@ -95,6 +101,7 @@ function setEnvironment(id) {
   for(const column of document.querySelectorAll('.context-column'))column.hidden=!model.context;
   for(const column of document.querySelectorAll('.model-period-column'))column.hidden=!model.bandit||model.context;
   if($('compare-run')){
+    $('comparison-panel').hidden=Boolean(model.energy);
     $('comparison-policy').replaceChildren(...comparisonModes(model).map(mode=>new Option(mode==='fixed'?'Fixed':modeLabel(mode,model),mode)));
     $('comparison-regret').hidden=!model.bandit;
     $('period-breakdown').hidden=!model.bandit||model.context;
@@ -116,6 +123,8 @@ function applyConfig(c) {
   $('source').value = c.source;
   $('schedule').value=env().drift?(c.schedule??'stationary'):'stationary';
   $('epsilon').value=c.epsilon??0.2;
+  $('energy-start').value=c.startLevel??1;
+  $('harvest-probability').value=c.harvestProbability??0.5;
   $('action').value = String(c.action ?? 0);
   showMode();
 }
@@ -139,7 +148,8 @@ function status(message, newPhase) {
   $('export').disabled = trace.length === 0;
 }
 function syncControls() {
-  const active=mainBusy(), comparing=comparisonBusy(), evaluating=evaluationBusy(), batchBusy=comparing||evaluating;
+  const active=mainBusy(), comparing=comparisonBusy(), evaluating=evaluationBusy(), sequential=sequentialBusy(), batchBusy=comparing||evaluating||sequential;
+  sequentialTools?.syncBlocked(active||comparing||evaluating);
   const contextReady=!env().context||(worker&&ready&&phase==='ready');
   $('prepare').disabled=!env().context||active||batchBusy||Boolean(worker&&ready);
   $('run').disabled=active||batchBusy||!contextReady;
@@ -147,10 +157,10 @@ function syncControls() {
   $('action').disabled=active||batchBusy||!contextReady;
   $('reset').disabled=batchBusy;
   $('restore').disabled=batchBusy;
-  for(const id of ['seed','horizon','mode','source','schedule','epsilon','environment','import-run','return-draft']) if ($(id)) $(id).disabled=batchBusy;
+  for(const id of ['seed','horizon','mode','source','schedule','epsilon','energy-start','harvest-probability','environment','import-run','return-draft']) if ($(id)) $(id).disabled=batchBusy;
   $('import-use').disabled=batchBusy||!imported;
   if ($('compare-run')) {
-    $('compare-run').disabled=active||batchBusy;
+    $('compare-run').disabled=active||batchBusy||Boolean(env().energy);
     $('compare-pause').disabled=comparePhase!=='running';
     $('compare-resume').disabled=comparePhase!=='paused';
     $('compare-cancel').disabled=!comparing;
@@ -278,7 +288,7 @@ function render() {
   $('latest-reward').textContent = last?.reward ?? '—';
   renderBandit(last,model);renderContext(obs,model);
   $('evidence-label').textContent = trace.length
-    ? `${stale?'Stale result — setup changed. ':''}Actual engine output · ${backend} · seed ${resultConfig.seed}${model.bandit?` · ${policyLabel(resultConfig)}${model.context?'':` · ${resultConfig.schedule} schedule`}`:''} · ${model.evidence}`
+    ? `${stale?'Stale result — setup changed. ':''}Actual engine output · ${backend} · seed ${resultConfig.seed}${model.bandit?` · ${policyLabel(resultConfig)}${model.context?'':` · ${resultConfig.schedule} schedule`}`:''}${model.energy?` · start ${resultConfig.startLevel} · p=${resultConfig.harvestProbability} · ${modeLabel(resultConfig.mode,model)}`:''} · ${model.evidence}`
     : preparedObservation?`Actual WebAssembly setup · seed ${resultConfig.seed} · no decision executed yet.`:`No executed results yet. ${model.rewardHint}`;
   $('state-value').textContent=obs&&model.stateFields.length?formatState(obs,model):'No decision yet.';
   $('state-outcome').textContent=last&&model.info?model.info(last.info,last.action):'';
@@ -363,7 +373,7 @@ function handle(message) {
   } else schedule();
 }
 function start(kind) {
-  if(comparisonBusy()||evaluationBusy())return;
+  if(comparisonBusy()||evaluationBusy()||sequentialBusy())return;
   if(env().context&&kind!=='prepare'&&!(worker&&ready&&phase==='ready'))return;
   const c = config();
   if (!validConfig(c)) {
@@ -387,7 +397,8 @@ function start(kind) {
     timeout = setTimeout(()=>finishError('WebAssembly loading exceeded the time limit.'),15000);
   } catch { finishError('Could not start the local worker.'); }
 }
-function changed() {
+function changed(event) {
+  if(['energy-start','harvest-probability'].includes(event?.target?.id))sequentialTools?.invalidateShared();
   const existed = trace.length>0;
   if (worker) killWorker();
   if (existed && !stale) { stale=true; stopReason=stopReason??'configuration changed'; }
@@ -395,12 +406,13 @@ function changed() {
   if($('compare-run'))renderComparison();
   status(existed?`Setup changed — previous results are stale. ${env().context?'Prepare experiment starts a fresh experiment.':'Run or Step starts a fresh experiment.'}`:env().context?'Ready to prepare with the edited setup.':'Ready to start with the edited setup.','idle');
 }
-for (const id of ['seed','horizon','source','mode','schedule','epsilon']) $(id).addEventListener(['mode','schedule'].includes(id)?'change':'input',changed);
+for (const id of ['seed','horizon','source','mode','schedule','epsilon','energy-start','harvest-probability']) $(id).addEventListener(['mode','schedule','energy-start','harvest-probability'].includes(id)?'change':'input',changed);
 $('action').addEventListener('change',remember);
 if ($('environment')) $('environment').addEventListener('change',()=>{
   const next=$('environment').value;
   // Stop prior model; do not migrate its local data into the new model.
   killWorker(); clearRun(); resetComparison();resetEvaluation();
+  sequentialTools?.endImportedDraft();
   importedDraft=false; imported=null; importSerial++; $('return-draft').hidden=true; $('import-preview').textContent='';
   setEnvironment(next); applyConfig(loadDraft()); resetToolDefaults();
   render(); status(env().context?'Ready to prepare in the selected environment.':'Ready to start in the selected environment.','idle');
@@ -425,7 +437,7 @@ $('reset').addEventListener('click',()=>{
   status(`${startPrompt()} Current setup retained.`,'idle');
 });
 $('restore').addEventListener('click',()=>{
-  killWorker(); clearRun(); resetComparison();resetEvaluation(); applyConfig({...currentPreset(),action:0}); resetToolDefaults();
+  killWorker(); clearRun(); resetComparison();resetEvaluation(); applyConfig({...currentPreset(),action:0}); sequentialTools?.selectEnvironment(Boolean(env().energy),{restore:true}); resetToolDefaults();
   remember(); status(`${startPrompt()} Original preset restored.`,'idle');
 });
 function download(name,text) {
@@ -452,15 +464,15 @@ $('import-run').addEventListener('change',async()=>{
     // are never rendered as live evidence or executed. No arbitrary source eval.
     if (value?.schemaVersion!==1 || value.kind!=='rl-lab-run' || value.engineVersion!==environmentOf(value.config) || value.backend!=='WebAssembly' || !validConfig(value.config,true)) throw Error('Not a compatible lab experiment.');
     if (!isPlayground && environmentOf(value.config)!==selectedEnvironment) throw Error('This uses a different environment. Open the Playground to import it.');
-    imported={environment:environmentOf(value.config),seed:value.config.seed,horizon:value.config.horizon,mode:value.config.mode,source:value.config.source,...(getEnvironment(environmentOf(value.config)).bandit?{...(!getEnvironment(environmentOf(value.config)).context?{schedule:value.config.schedule??'stationary'}:{}),epsilon:value.config.epsilon??0.2}:{})};
-    $('import-preview').textContent=`Seed ${imported.seed} · ${imported.horizon} decisions · ${imported.mode} mode${getEnvironment(imported.environment).bandit?`${imported.schedule?` · ${imported.schedule} schedule`:''} · epsilon ${imported.epsilon}`:''}. Applying opens a tab-only draft; it will not run automatically.`;
+    imported={environment:environmentOf(value.config),seed:value.config.seed,horizon:value.config.horizon,mode:value.config.mode,source:value.config.source,...(getEnvironment(environmentOf(value.config)).bandit?{...(!getEnvironment(environmentOf(value.config)).context?{schedule:value.config.schedule??'stationary'}:{}),epsilon:value.config.epsilon??0.2}:{}),...(getEnvironment(environmentOf(value.config)).energy?{startLevel:value.config.startLevel??1,harvestProbability:value.config.harvestProbability??.5}:{})};
+    $('import-preview').textContent=`Seed ${imported.seed} · ${imported.horizon} decisions · ${imported.mode} mode${getEnvironment(imported.environment).bandit?`${imported.schedule?` · ${imported.schedule} schedule`:''} · epsilon ${imported.epsilon}`:''}${getEnvironment(imported.environment).energy?` · start ${imported.startLevel} · p=${imported.harvestProbability}`:''}. Applying opens a tab-only draft; it will not run automatically.`;
     syncControls();
   } catch (e) { if (requestId===importSerial) $('import-preview').textContent=`Import rejected: ${e.message}`; }
 });
 $('import-use').addEventListener('click',()=>{
-  if (!imported||comparisonBusy()||evaluationBusy()) return;
+  if (!imported||comparisonBusy()||evaluationBusy()||sequentialBusy()) return;
   killWorker(); clearRun(); resetComparison();resetEvaluation();
-  if(!importedDraft) importedFromEnvironment=selectedEnvironment;
+  if(!importedDraft){importedFromEnvironment=selectedEnvironment;sequentialTools?.beginImportedDraft();}
   importedDraft=true; applyConfig(imported); resetToolDefaults(); render();
   $('return-draft').hidden=false;
   $('import-preview').textContent='Imported configuration is open in a separate draft. No code has run.';
@@ -469,7 +481,7 @@ $('import-use').addEventListener('click',()=>{
   status(env().context?'Ready to prepare with the imported configuration.':'Ready to start with the imported configuration.','idle');
 });
 $('return-draft').addEventListener('click',()=>{
-  killWorker(); clearRun(); resetComparison();resetEvaluation(); importedDraft=false; setEnvironment(importedFromEnvironment); applyConfig(loadDraft()); resetToolDefaults(); render();
+  killWorker(); clearRun(); resetComparison();resetEvaluation(); sequentialTools?.endImportedDraft();importedDraft=false; setEnvironment(importedFromEnvironment); applyConfig(loadDraft()); resetToolDefaults(); render();
   $('return-draft').hidden=true;
   $('import-preview').textContent='Returned to the saved local draft.';
   status(`${startPrompt()} Saved setup restored.`,'idle');
@@ -631,7 +643,7 @@ function armCompareTimeout() {
   compareTimeout=setTimeout(()=>stopComparison('Error: comparison worker timed out','error'),15000);
 }
 function startComparison() {
-  if(mainBusy()||comparisonBusy()||evaluationBusy())return;
+  if(mainBusy()||comparisonBusy()||evaluationBusy()||sequentialBusy()||env().energy)return;
   const c=batchConfig(), {seed,trials,horizon,mode}=c;
   if(!Number.isInteger(seed)||seed<0||seed>4294967295||!Number.isInteger(trials)||trials<2||trials>100||!Number.isInteger(horizon)||horizon<1||horizon>100||!comparisonModes(env()).includes(mode)||!validBanditParams(c,env())) {
     compareStatus(env().bandit?'Error: enter a valid base seed (0–4294967295), 2–100 trials, 1–100 Decisions and Comparison epsilon 0–1.':'Error: enter a valid base seed (0–4294967295), 2–100 trials and 1–100 Decisions.','error');return;
@@ -748,7 +760,7 @@ function armEvaluationTimeout(){
   evalTimeout=setTimeout(()=>stopEvaluation('Error: evaluation worker timed out','error'),15000);
 }
 function startEvaluation(){
-  if(mainBusy()||comparisonBusy()||evaluationBusy()||!env().context)return;
+  if(mainBusy()||comparisonBusy()||evaluationBusy()||sequentialBusy()||!env().context)return;
   const c=evalConfig();
   const seed=n=>Number.isInteger(n)&&n>=0&&n<=4294967295;
   const horizon=n=>Number.isInteger(n)&&n>=1&&n<=100;
@@ -807,6 +819,7 @@ window.addEventListener('pagehide',()=>{
   if($('returns-status'))$('returns-status').textContent=trace.length?'Open Returns to calculate from the trace.':'Make a decision to calculate a return.';
   if (comparisonBusy()) stopComparison('Cancelled by navigation');
   if(evaluationBusy())stopEvaluation('Cancelled by navigation');
+  sequentialTools?.pagehide();
   if (wasActive) {
     stopReason='navigation';
     renderContext(trace.at(-1)?.nextObservation,env());status(`Cancelled by navigation — received decisions are retained. ${env().context?'Prepare experiment starts a fresh experiment.':'Run or Step starts a fresh experiment.'}`,'cancelled');
@@ -814,4 +827,5 @@ window.addEventListener('pagehide',()=>{
 });
 window.addEventListener('pageshow',event=>{if(event.persisted)requestReturns();});
 $('setup').disabled=false; if($('gamma')) $('gamma').disabled=false; $('startup-help').hidden=true;
+sequentialTools=mountSequentialTools({onChange:syncControls,labId,enabled:Boolean(env().energy)});
 resetToolDefaults();render();renderEvaluation();status(startPrompt(),'idle');

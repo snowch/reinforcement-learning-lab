@@ -1,14 +1,15 @@
 /* Versioned study/route/battery/bandit protocol. All model transitions and math run in WASM. */
 const MODES = new Map([['manual', 0], ['fixed', 1], ['random', 2], ['learner', 3], ['code', 4],
   ['uniform', 5], ['greedy', 6], ['epsilon', 7], ['optimistic', 8], ['ucb', 9],
-  ['pooled-epsilon', 10], ['contextual-epsilon', 11]]);
+  ['pooled-epsilon', 10], ['contextual-epsilon', 11], ['harvest-serve', 12]]);
 const ENVIRONMENTS = new Map([['study-v1', 0], ['delivery-v1', 1], ['battery-v1', 2],
-  ['bandit-study-v1', 3], ['bandit-device-v1', 4], ['context-study-v1', 5]]);
+  ['bandit-study-v1', 3], ['bandit-device-v1', 4], ['context-study-v1', 5], ['energy-mdp-v1', 6]]);
 const BANDIT_MODES = new Set(['manual', 'fixed', 'uniform', 'greedy', 'epsilon', 'optimistic', 'ucb']);
 const CONTEXT_MODES = new Set(['manual', 'fixed', 'uniform', 'pooled-epsilon', 'contextual-epsilon']);
 const CONTEXT_SCOPES = ['none', 'pooled', 'context'];
 const BANDIT_REASONS = ['', 'manual', 'fixed', 'uniform', 'greedy', 'epsilon-explore',
   'epsilon-exploit', 'optimistic-unseen', 'optimistic-greedy', 'ucb-unseen', 'ucb-score', 'cold-start'];
+const isEnergy = environment => environment === 'energy-mdp-v1';
 const isContext = environment => environment === 'context-study-v1';
 const isBandit = environment => environment === 'bandit-study-v1' || environment === 'bandit-device-v1' || isContext(environment);
 const nullable = n => n < 0 ? null : n;
@@ -66,7 +67,8 @@ function snapshot(wasm, environment) {
   } else if (environment !== 'study-v1') {
     observation.state = environment === 'delivery-v1'
       ? { position: wasm.rl_position() }
-      : { energy: wasm.rl_energy(), slot: wasm.rl_slot() };
+      : isEnergy(environment) ? { energy: wasm.rl_energy() }
+        : { energy: wasm.rl_energy(), slot: wasm.rl_slot() };
     const canAct = !(wasm.rl_terminated() || wasm.rl_truncated());
     observation.actionMask = [canAct, canAct];
   }
@@ -78,7 +80,9 @@ function validate(message) {
   if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) throw new Error('Seed must be an integer from 0 to 4294967295.');
   if (!Number.isInteger(horizon) || horizon < 1 || horizon > 100) throw new Error('Horizon must be an integer from 1 to 100.');
   if (!MODES.has(mode)) throw new Error('Unknown decision mode.');
-  if (isContext(environment)) {
+  if (isEnergy(environment)) {
+    if (!['manual', 'fixed', 'random', 'harvest-serve'].includes(mode)) throw new Error('Unknown energy-model mode.');
+  } else if (isContext(environment)) {
     if (!CONTEXT_MODES.has(mode)) throw new Error('Unknown mode for this contextual bandit.');
   } else if (isBandit(environment)) {
     if (!BANDIT_MODES.has(mode)) throw new Error('Unknown mode for this bandit.');
@@ -89,6 +93,12 @@ function validate(message) {
     throw new Error('Source is limited to 256 ASCII characters.');
   }
   const config = { environment, seed, mode, source, horizon };
+  if (isEnergy(environment)) {
+    const { startLevel = 1, harvestProbability = 0.5 } = message;
+    if (![1, 2].includes(startLevel)) throw new Error('Start level must be 1 or 2.');
+    requireQuarter(harvestProbability);
+    Object.assign(config, { startLevel, harvestProbability });
+  }
   if (isBandit(environment)) {
     const { schedule = 'stationary', epsilon = 0.2 } = message;
     if ((schedule !== 'stationary' && schedule !== 'drift') ||
@@ -127,8 +137,10 @@ async function initialize(message) {
     const wasm = await loadEngine();
     if (token !== generation) return;
     const env = ENVIRONMENTS.get(config.environment);
-    check(isContext(config.environment)
-      ? wasm.rl_reset_context(config.seed, config.horizon, config.epsilon)
+    check(isEnergy(config.environment)
+      ? wasm.rl_reset_energy(config.seed, config.horizon, config.startLevel, config.harvestProbability * 4)
+      : isContext(config.environment)
+        ? wasm.rl_reset_context(config.seed, config.horizon, config.epsilon)
       : isBandit(config.environment)
         ? wasm.rl_reset_bandit(config.seed, config.horizon, env, Number(config.schedule === 'drift'), config.epsilon)
         : wasm.rl_reset_env(config.seed, config.horizon, env), wasm);
@@ -137,7 +149,7 @@ async function initialize(message) {
       new Uint8Array(wasm.memory.buffer, wasm.rl_source_ptr(), input.length).set(input);
       check(wasm.rl_prepare_source(input.length), wasm);
     }
-    active = { runId: message.runId, wasm, config };
+    active = { kind: 'run', runId: message.runId, wasm, config };
     send('ready', message.runId, { backend: BACKEND, engineVersion: config.environment,
       observation: snapshot(wasm, config.environment), config });
   } catch (error) {
@@ -146,7 +158,7 @@ async function initialize(message) {
 }
 
 function step(message) {
-  if (!active || active.runId !== message.runId) return;
+  if (!active || active.kind !== 'run' || active.runId !== message.runId) return;
   const { wasm, config } = active;
   const { environment } = config;
   try {
@@ -168,6 +180,9 @@ function step(message) {
       transition.info = { delivered: transition.terminated, blocked: Boolean(wasm.rl_blocked()) };
     } else if (environment === 'battery-v1') {
       transition.info = { sent: Boolean(wasm.rl_sent()), energyUsed: wasm.rl_energy_used(), charged: wasm.rl_charged() };
+    } else if (isEnergy(environment)) {
+      const harvested = wasm.rl_energy_harvested();
+      transition.info = { harvested: harvested < 0 ? null : Boolean(harvested) };
     } else if (isBandit(environment)) {
       transition.info = {
         decisionReason: BANDIT_REASONS[wasm.rl_bandit_reason()],
@@ -253,6 +268,10 @@ function scheduleRepeat(job) {
   repeatTimer = setTimeout(() => {
     repeatTimer = null;
     if (repeatJob !== job || job.paused) return;
+    if (job.kind === 'learningCompare' || job.kind === 'learningEvaluation') {
+      advanceLearningJob(job);
+      return;
+    }
     const { wasm, config, rows, runId } = job;
     try {
       const evaluation = job.kind === 'evaluation';
@@ -288,6 +307,7 @@ async function repeat(message) {
   try {
     const { environment, seed, mode, horizon, schedule, epsilon } = validate(message);
     const { trials } = message;
+    if (isEnergy(environment)) throw new Error('Use the dedicated prediction comparison or frozen evaluation for this model.');
     if (isBandit(environment)) {
       if (mode === 'manual') throw new Error('Repeated bandit trials require an automatic policy, not Manual.');
     } else if (mode !== 'fixed' && mode !== 'random') throw new Error('Repeated trials require Fixed or Random mode.');
@@ -360,9 +380,249 @@ function controlRepeat(message, pause, kind) {
     repeatTimer = null;
   }
   send(kind + (pause ? 'Paused' : 'Resumed'), job.runId, {
-    completed: job.rows.length, trials: job.config.trials, config: job.config
+    completed: job.rows.length, trials: job.total ?? job.config.trials, config: job.config
   });
   if (!pause) scheduleRepeat(job);
+}
+
+
+/* Energy planning/learning: the browser maps real WASM state and terms to
+ * named evidence. It does not calculate model transitions or updates. */
+const ENERGY = 'energy-mdp-v1';
+const PLAN_ALGORITHMS = new Map([['value-iteration', 0], ['policy-iteration', 1]]);
+const LEARNING_ALGORITHMS = new Map([['mc-first', 0], ['mc-every', 1], ['td0', 2], ['mc-control', 3]]);
+const FIT_POLICIES = new Map([['learned', 0], ['serve', 1], ['harvest-serve', 2]]);
+const vec3 = getter => [getter(0), getter(1), getter(2)];
+const energyMatrix = getter => [[null, null], [getter(1, 0), getter(1, 1)], [getter(2, 0), getter(2, 1)]];
+const nullMatrix = () => [[null, null], [null, null], [null, null]];
+const energyPolicy = getter => vec3(getter).map(nullable);
+function requireQuarter(p) {
+  if (![0, 0.25, 0.5, 0.75, 1].includes(p)) throw new Error('Harvest probability must be 0, 0.25, 0.5, 0.75 or 1.');
+}
+function requireGamma(gamma) {
+  if (typeof gamma !== 'number' || !Number.isFinite(gamma) || gamma < 0 || gamma > 0.95)
+    throw new Error('Discount (gamma) must be a number from 0 to 0.95 for this planning/learning model.');
+}
+function requireSeed(s) {
+  if (!Number.isInteger(s) || s < 0 || s > 0xffffffff) throw new Error('Seed must be an integer from 0 to 4294967295.');
+}
+function requireBudget(v, name, min = 1, max = 100) {
+  if (!Number.isInteger(v) || v < min || v > max) throw new Error(name + ' must be an integer from ' + min + ' to ' + max + '.');
+}
+function requireUnit(v, name) {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > 1) throw new Error(name + ' must be a number from 0 to 1.');
+}
+function requireStart(s) {
+  if (s !== 1 && s !== 2) throw new Error('Start level must be 1 or 2.');
+}
+function modelRows(wasm, quarter) {
+  return [0, 1, 2].map(state => ({ state, actionMask: [state > 0, state > 0],
+    actions: state === 0 ? [] : [0, 1].map(action => ({ action,
+      outcomes: [0, 1, 2].map(nextState => ({ nextState,
+        probability: wasm.rl_mdp_probability(quarter, state, action, nextState), reward: wasm.rl_mdp_reward(state, action)
+      })).filter(row => row.probability > 0)
+    }))
+  }));
+}
+
+async function initPlan(message) {
+  const token = newJob();
+  try {
+    const { algorithm, gamma = 0.5, harvestProbability = 0.5, initialPolicy = [0, 1] } = message;
+    if (!PLAN_ALGORITHMS.has(algorithm)) throw new Error('Unknown planning algorithm.');
+    requireGamma(gamma); requireQuarter(harvestProbability);
+    if (!Array.isArray(initialPolicy) || initialPolicy.length !== 2 ||
+        !Array.from(initialPolicy).every(a => a === 0 || a === 1)) throw new Error('Choose one valid initial action for each nonterminal level.');
+    const config = { environment: ENERGY, algorithm, gamma, harvestProbability, initialPolicy: [...initialPolicy] };
+    const wasm = await loadEngine();
+    if (token !== generation) return;
+    check(wasm.rl_plan_reset(PLAN_ALGORITHMS.get(algorithm), harvestProbability * 4, gamma, ...initialPolicy), wasm);
+    const model = modelRows(wasm, harvestProbability * 4);
+    active = { kind: 'plan', runId: message.runId, wasm, config, model };
+    send('planReady', message.runId, { backend: BACKEND, engineVersion: ENERGY, config, model,
+      values: vec3(s => wasm.rl_plan_value(2, s)), policy: energyPolicy(s => wasm.rl_plan_policy(0, s)),
+      tolerance: 1e-8, cap: algorithm === 'value-iteration' ? 1000 : 10 });
+  } catch (error) { if (token === generation) sendError(message.runId, error); }
+}
+function planStep(message) {
+  if (!active || active.kind !== 'plan' || active.runId !== message.runId) return;
+  const { wasm, config, model } = active;
+  try {
+    check(wasm.rl_plan_step(), wasm);
+    const beforeValues = vec3(s => wasm.rl_plan_value(0, s));
+    const backupValues = vec3(s => wasm.rl_plan_value(1, s));
+    const afterValues = vec3(s => wasm.rl_plan_value(2, s));
+    const qValues = energyMatrix(wasm.rl_plan_q);
+    const backups = model.flatMap(row => row.actions.map(actionRow => ({
+      state: row.state, action: actionRow.action, candidate: qValues[row.state][actionRow.action],
+      terms: actionRow.outcomes.map(term => ({ ...term, nextValue: backupValues[term.nextState],
+        weighted: wasm.rl_mdp_term(config.harvestProbability * 4, config.gamma, row.state,
+          actionRow.action, term.nextState, backupValues[term.nextState]) }))
+    })));
+    send('planTrace', message.runId, { backend: BACKEND, engineVersion: ENERGY, sweep: wasm.rl_plan_sweep(),
+      beforeValues, backupValues, afterValues, qValues, backups,
+      policyBefore: energyPolicy(s => wasm.rl_plan_policy(1, s)), policyAfter: energyPolicy(s => wasm.rl_plan_policy(0, s)),
+      residual: wasm.rl_plan_residual(0), optimalityResidual: wasm.rl_plan_residual(1),
+      evaluationResidual: nullable(wasm.rl_plan_residual(2)),
+      converged: Boolean(wasm.rl_plan_converged()), capped: Boolean(wasm.rl_plan_capped()) });
+  } catch (error) { sendError(message.runId, error); }
+}
+function learningConfig(message) {
+  const { algorithm, seed, episodes, horizon, gamma = 0.5, harvestProbability = 0.5,
+    alpha = 0.5, epsilon = 0.2, startLevel = 1 } = message;
+  if (!LEARNING_ALGORITHMS.has(algorithm)) throw new Error('Unknown learning algorithm.');
+  requireSeed(seed); requireBudget(episodes, 'Episodes'); requireBudget(horizon, 'Decisions per episode');
+  requireGamma(gamma); requireQuarter(harvestProbability); requireUnit(alpha, 'Learning rate');
+  requireUnit(epsilon, 'Epsilon'); requireStart(startLevel);
+  return { environment: ENERGY, algorithm, seed, episodes, horizon, gamma, harvestProbability, alpha, epsilon, startLevel };
+}
+function learningArgs(c) {
+  return [LEARNING_ALGORITHMS.get(c.algorithm), c.seed, c.episodes, c.horizon, c.startLevel,
+    c.harvestProbability * 4, c.gamma, c.alpha, c.epsilon];
+}
+function learningSnapshot(wasm, algorithm) {
+  const stat = i => wasm.rl_learning_stat(i);
+  return {
+    values: vec3(wasm.rl_learning_value), valueCounts: vec3(wasm.rl_learning_count),
+    qValues: algorithm === 'mc-control' ? energyMatrix(wasm.rl_learning_q) : nullMatrix(),
+    qCounts: algorithm === 'mc-control' ? energyMatrix(wasm.rl_learning_q_count) : nullMatrix(),
+    policy: energyPolicy(wasm.rl_learning_policy), episode: stat(0), episodeStep: stat(1), state: stat(2),
+    completed: stat(3), truncated: stat(4), decisions: stat(5), episodesFinished: stat(6), done: Boolean(stat(7))
+  };
+}
+function learningOracle(wasm, algorithm) {
+  return algorithm === 'mc-control' ? null : { values: vec3(wasm.rl_learning_oracle), mae: wasm.rl_learning_mae() };
+}
+async function initLearning(message) {
+  const token = newJob();
+  try {
+    const config = learningConfig(message);
+    const wasm = await loadEngine();
+    if (token !== generation) return;
+    check(wasm.rl_learning_reset(...learningArgs(config)), wasm);
+    active = { kind: 'learning', runId: message.runId, wasm, config };
+    send('learningReady', message.runId, { backend: BACKEND, engineVersion: ENERGY, config,
+      snapshot: learningSnapshot(wasm, config.algorithm), oracle: learningOracle(wasm, config.algorithm) });
+  } catch (error) { if (token === generation) sendError(message.runId, error); }
+}
+function learningStep(message) {
+  if (!active || active.kind !== 'learning' || active.runId !== message.runId) return;
+  const { wasm, config } = active;
+  try {
+    check(wasm.rl_learning_step(), wasm);
+    const snapshot = learningSnapshot(wasm, config.algorithm);
+    const tr = i => wasm.rl_learning_transition(i);
+    const transition = { episode: snapshot.episode, episodeSeed: wasm.rl_learning_episode_seed() >>> 0,
+      step: snapshot.episodeStep, state: tr(0), action: tr(1), reward: tr(2), nextState: tr(3),
+      terminated: Boolean(tr(4)), truncated: Boolean(tr(5)), reason: ['fixed-policy', 'epsilon-explore', 'epsilon-exploit'][tr(6)] };
+    const updates = Array.from({ length: wasm.rl_learning_update_count() }, (_, i) => {
+      const u = field => wasm.rl_learning_update(i, field);
+      return { step: u(0), state: u(1), action: nullable(u(2)), oldValue: u(3), target: u(4), error: u(5),
+        alpha: u(6), newValue: u(7), countBefore: u(8), countAfter: u(9), nextValue: nullable(u(10)), bootstrapped: Boolean(u(11)) };
+    });
+    const count = wasm.rl_learning_trajectory_count();
+    const trajectory = count ? Array.from({ length: count }, (_, i) => {
+      const t = field => wasm.rl_learning_trajectory(i, field);
+      return { step: i + 1, state: t(0), action: t(1), reward: t(2), nextState: t(3),
+        terminated: Boolean(t(4)), truncated: Boolean(t(5)), returnToGo: nullable(t(6)), eligible: Boolean(t(7)) };
+    }) : null;
+    send('learningTrace', message.runId, { backend: BACKEND, engineVersion: ENERGY,
+      transition, updates, snapshot, trajectory, oracle: learningOracle(wasm, config.algorithm) });
+  } catch (error) { sendError(message.runId, error); }
+}
+
+function floatSummary(wasm, values) {
+  new Float64Array(wasm.memory.buffer, wasm.rl_mdp_metrics_ptr(), values.length).set(values);
+  check(wasm.rl_mdp_summarize(values.length), wasm);
+  return { n: values.length, mean: wasm.rl_mdp_summary(0), min: wasm.rl_mdp_summary(1), max: wasm.rl_mdp_summary(2) };
+}
+async function compareLearning(message) {
+  const token = newJob();
+  try {
+    const { seedList } = message;
+    if (!Array.isArray(seedList) || seedList.length < 2 || seedList.length > 10)
+      throw new Error('Use 2–10 distinct comparison seeds.');
+    const seeds = Array.from(seedList);
+    seeds.forEach(requireSeed);
+    if (new Set(seeds).size !== seeds.length) throw new Error('Comparison seeds must be distinct.');
+    const c = learningConfig({ ...message, seed: seeds[0] });
+    if (c.algorithm === 'mc-control') throw new Error('Compare prediction methods here; use frozen evaluation for control.');
+    const { seed: _seed, ...rest } = c;
+    const config = { ...rest, seedList: seeds };
+    const job = { kind: 'learningCompare', runId: message.runId, config, rows: [], paused: false, wasm: null, total: seeds.length };
+    repeatJob = job;
+    const wasm = await loadEngine();
+    if (token !== generation) return;
+    job.wasm = wasm;
+    scheduleRepeat(job);
+  } catch (error) {
+    if (token === generation) { repeatJob = null; sendError(message.runId, error); }
+  }
+}
+async function evaluateLearning(message) {
+  const token = newJob();
+  try {
+    const { policy, trainSeed, trainEpisodes, trainHorizon, evalSeed, evalEpisodes, evalHorizon,
+      epsilon = 0.2, gamma = 0.5, harvestProbability = 0.5, startLevel = 1, evalStartLevel = 1 } = message;
+    if (!FIT_POLICIES.has(policy)) throw new Error('Choose Learned, Serve or Harvest/Serve policy.');
+    requireSeed(trainSeed); requireSeed(evalSeed); requireBudget(trainEpisodes, 'Training episodes');
+    requireBudget(evalEpisodes, 'Evaluation episodes', 2); requireBudget(trainHorizon, 'Training decisions per episode');
+    requireBudget(evalHorizon, 'Evaluation decisions per episode'); requireGamma(gamma); requireQuarter(harvestProbability);
+    requireUnit(epsilon, 'Epsilon'); requireStart(startLevel); requireStart(evalStartLevel);
+    if (trainSeed === evalSeed) throw new Error('Training and evaluation base seeds must differ.');
+    const config = { environment: ENERGY, policy, trainSeed, trainEpisodes, trainHorizon, evalSeed,
+      evalEpisodes, evalHorizon, epsilon, gamma, harvestProbability, startLevel, evalStartLevel };
+    const job = { kind: 'learningEvaluation', runId: message.runId, config, rows: [], paused: false, wasm: null, total: evalEpisodes };
+    repeatJob = job;
+    const wasm = await loadEngine();
+    if (token !== generation) return;
+    const trainSeeds = Array.from({ length: trainEpisodes }, (_, i) => wasm.rl_repeat_seed(trainSeed, i) >>> 0);
+    const evalSeeds = Array.from({ length: evalEpisodes }, (_, i) => wasm.rl_repeat_seed(evalSeed, i) >>> 0);
+    const trainingSet = new Set([trainSeed, ...trainSeeds]);
+    if (evalSeeds.some(seed => trainingSet.has(seed))) throw new Error('Generated training and evaluation seeds overlap. Choose a different evaluation base seed.');
+    check(wasm.rl_control_fit(FIT_POLICIES.get(policy), trainSeed, trainEpisodes, trainHorizon,
+      startLevel, harvestProbability * 4, gamma, epsilon), wasm);
+    const policyMap = energyPolicy(wasm.rl_control_fit_policy);
+    const training = policy === 'learned' ? {
+      qValues: energyMatrix(wasm.rl_control_fit_q), qCounts: energyMatrix(wasm.rl_control_fit_count), policy: policyMap,
+      completed: wasm.rl_learning_stat(3), truncated: wasm.rl_learning_stat(4), decisions: wasm.rl_learning_stat(5)
+    } : null;
+    Object.assign(job, { wasm, trainSeeds, evalSeeds, policyMap, training });
+    send('learningEvaluationReady', message.runId, { backend: BACKEND, engineVersion: ENERGY,
+      config, training, policy: policyMap, trainSeeds, evalSeeds });
+    scheduleRepeat(job);
+  } catch (error) {
+    if (token === generation) { repeatJob = null; sendError(message.runId, error); }
+  }
+}
+function advanceLearningJob(job) {
+  const { wasm, config, rows, runId } = job;
+  const prefix = job.kind;
+  try {
+    let row;
+    if (prefix === 'learningCompare') {
+      const seed = config.seedList[rows.length];
+      check(wasm.rl_learning_run(...learningArgs({ ...config, seed })), wasm);
+      const s = learningSnapshot(wasm, config.algorithm);
+      row = { seed, values: s.values, valueCounts: s.valueCounts, decisions: s.decisions,
+        completed: s.completed, truncated: s.truncated, mae: wasm.rl_learning_mae() };
+    } else {
+      const seed = job.evalSeeds[rows.length];
+      check(wasm.rl_control_eval_episode(seed, config.evalHorizon, config.evalStartLevel), wasm);
+      const s = i => wasm.rl_control_eval_stat(i);
+      row = { seed, steps: s(0), totalReward: s(1), discountedReturn: s(2), terminated: Boolean(s(3)), truncated: Boolean(s(4)) };
+    }
+    rows.push(row);
+    const meta = { backend: BACKEND, engineVersion: ENERGY, config };
+    send(prefix + 'Progress', runId, { ...meta, completed: rows.length, trials: job.total, row });
+    if (rows.length === job.total) {
+      const summary = floatSummary(wasm, rows.map(r => prefix === 'learningCompare' ? r.mae : r.discountedReturn));
+      const fitted = prefix === 'learningEvaluation' ? { training: job.training, policy: job.policyMap,
+        trainSeeds: job.trainSeeds, evalSeeds: job.evalSeeds } : {};
+      send(prefix + 'Complete', runId, { ...meta, ...fitted, rows, summary });
+      repeatJob = null;
+    } else scheduleRepeat(job);
+  } catch (error) { repeatJob = null; sendError(runId, error); }
 }
 
 self.addEventListener('message', ({ data }) => {
@@ -372,6 +632,16 @@ self.addEventListener('message', ({ data }) => {
   else if (data.type === 'calculateReturns') void calculateReturns(data);
   else if (data.type === 'repeat') void repeat(data);
   else if (data.type === 'evaluateContext') void evaluateContext(data);
+  else if (data.type === 'initPlan') void initPlan(data);
+  else if (data.type === 'planStep') planStep(data);
+  else if (data.type === 'initLearning') void initLearning(data);
+  else if (data.type === 'learningStep') learningStep(data);
+  else if (data.type === 'compareLearning') void compareLearning(data);
+  else if (data.type === 'evaluateLearning') void evaluateLearning(data);
+  else if (data.type === 'pauseLearningCompare') controlRepeat(data, true, 'learningCompare');
+  else if (data.type === 'resumeLearningCompare') controlRepeat(data, false, 'learningCompare');
+  else if (data.type === 'pauseLearningEvaluation') controlRepeat(data, true, 'learningEvaluation');
+  else if (data.type === 'resumeLearningEvaluation') controlRepeat(data, false, 'learningEvaluation');
   else if (data.type === 'pauseRepeat') controlRepeat(data, true, 'repeat');
   else if (data.type === 'resumeRepeat') controlRepeat(data, false, 'repeat');
   else if (data.type === 'pauseEvaluation') controlRepeat(data, true, 'evaluation');

@@ -1,11 +1,13 @@
 /* Original educational models. All rewards are synthetic, not measured outcomes. */
 #include "study.h"
 #include "bandit.h"
+#include "mdp.h"
 
 static uint32_t env_rng, action_rng, horizon, steps, counts[2];
 static int32_t sums[2];
 static int environment, position, energy;
 static int blocked, sent, energy_used, charged;
+static int energy_quarter, energy_harvested;
 static int terminated;
 static int bandit_drift, bandit_changed;
 static double bandit_epsilon;
@@ -37,7 +39,7 @@ int rl_reset(uint32_t seed, uint32_t limit) {
 }
 
 static int reset_common(uint32_t seed, uint32_t limit, int env) {
-    if (limit == 0 || limit > RL_HORIZON_MAX || env < STUDY || env > CONTEXT_STUDY) return RL_CONFIG;
+    if (limit == 0 || limit > RL_HORIZON_MAX || env < STUDY || env > ENERGY_MDP) return RL_CONFIG;
     environment = env;
     env_rng = seed;
     action_rng = seed ^ UINT32_C(0x9e3779b9);
@@ -48,6 +50,7 @@ static int reset_common(uint32_t seed, uint32_t limit, int env) {
     position = 0;
     energy = 1;
     terminated = blocked = sent = energy_used = charged = 0;
+    energy_harvested = -1;
     last_reward = last_action = -1;
     source_length = 0;
     error_at = 0;
@@ -106,6 +109,18 @@ int rl_reset_context(uint32_t seed, uint32_t limit, double epsilon) {
     if (!rc) frozen.valid = 0;
     return rc;
 }
+int rl_reset_energy(uint32_t seed, uint32_t limit, int start, int quarter) {
+    if (!mdp_allowed(start, 0) || quarter < 0 || quarter > 4) return RL_CONFIG;
+    int rc = reset_common(seed, limit, ENERGY_MDP);
+    if (rc) return rc;
+    energy = start;
+    energy_quarter = quarter;
+    env_rng = bandit_mix32(seed ^ UINT32_C(0xa341316c));
+    action_rng = bandit_mix32(seed ^ UINT32_C(0xc8013ea4));
+    frozen.valid = 0;
+    return RL_OK;
+}
+int rl_energy_harvested(void) { return energy_harvested; }
 uint32_t rl_steps(void) { return steps; }
 int rl_last_reward(void) { return last_reward; }
 int rl_last_action(void) { return last_action; }
@@ -131,7 +146,7 @@ double rl_bandit_estimate(int a) { return a == 0 || a == 1 ? bandit_choice.estim
 double rl_bandit_bonus(int a) { return a == 0 || a == 1 ? bandit_choice.bonuses[a] : -1.0; }
 double rl_bandit_score(int a) { return a == 0 || a == 1 ? bandit_choice.scores[a] : -1.0; }
 double rl_bandit_sd(int a) {
-    return environment >= BANDIT_STUDY && (a == 0 || a == 1) ? bandit_sample_sd(counts[a], (uint32_t)sums[a]) : -1.0;
+    return environment >= BANDIT_STUDY && environment <= CONTEXT_STUDY && (a == 0 || a == 1) ? bandit_sample_sd(counts[a], (uint32_t)sums[a]) : -1.0;
 }
 double rl_bandit_ucb_score(uint32_t count, uint32_t successes, uint32_t completed) {
     return bandit_ucb_score(count, successes, completed);
@@ -337,7 +352,13 @@ int rl_step(int mode, int manual_action) {
     if (rl_terminated() || rl_truncated()) return RL_DONE;
     if (environment != STUDY && (mode == LEARNER || mode == CODE)) return RL_CONFIG;
     int a;
-    if (environment >= BANDIT_STUDY) {
+    if (environment == ENERGY_MDP) {
+        if (mode != MANUAL && mode != FIXED && mode != RANDOM && mode != HARVEST_SERVE) return RL_CONFIG;
+        if (mode == MANUAL && !mdp_allowed(energy, manual_action)) return RL_ACTION;
+        (void)bandit_draw(&action_rng);
+        int uniform = (int)(bandit_draw(&action_rng) >> 31);
+        a = mode == MANUAL ? manual_action : mode == FIXED ? 1 : mode == RANDOM ? uniform : energy == 1 ? 0 : 1;
+    } else if (environment >= BANDIT_STUDY && environment <= CONTEXT_STUDY) {
         int contextual = environment == CONTEXT_STUDY;
         if (contextual ? !context_mode(mode) : !bandit_mode(mode)) return RL_CONFIG;
         if (mode == MANUAL && manual_action != 0 && manual_action != 1) return RL_ACTION;
@@ -418,6 +439,14 @@ int rl_step(int mode, int manual_action) {
             }
             terminated = steps == 1; /* End after second opportunity. */
             break;
+        case ENERGY_MDP: {
+            int old = energy;
+            energy = mdp_next(energy_quarter, old, a, bandit_draw(&env_rng));
+            reward = rl_mdp_reward(old, a);
+            energy_harvested = a == 0 ? energy == 2 : -1;
+            terminated = energy == 0;
+            break;
+        }
         case BANDIT_STUDY:
         case BANDIT_DEVICE:
         case CONTEXT_STUDY:

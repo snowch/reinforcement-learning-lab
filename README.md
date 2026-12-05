@@ -6,7 +6,7 @@ An original browser-based course exploring decisions, feedback and learning from
 
 ## Development
 
-The early course covers study decisions, a tiny delivery route and two-slot battery scheduling, cumulative and discounted returns, repeated-seed descriptive comparisons, and stationary/drifting multi-armed bandits. These are original synthetic models, not measurements of human learning or physical devices. Core transitions and numerical experiments execute locally in WebAssembly. The study lab includes a deliberately bounded numeric policy language, not a general-purpose programming language.
+The early course covers study decisions, a tiny delivery route and two-slot battery scheduling, cumulative and discounted returns, repeated-seed descriptive comparisons, and stationary/drifting and contextual bandits, an optional voluntary local study project, and tiny Markov-model planning and experience-based value-learning experiments. These are original synthetic models, not measurements of human learning or physical devices. Core transitions and numerical experiments execute locally in WebAssembly. The study lab includes a deliberately bounded numeric policy language, not a general-purpose programming language.
 
 Linux x86-64, Node 24.22.3 and a native C compiler (for parity tests):
 

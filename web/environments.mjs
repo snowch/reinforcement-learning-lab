@@ -33,6 +33,15 @@ export const environments = Object.freeze({
     evidence:'synthetic context and feedback, not measured learning.',
     bandit:true, context:true, stateFields:[],
   },
+  'energy-mdp-v1': {
+    title:'Small energy service', label:'Small energy service',
+    description:'A fictional two-unit energy store serves a task or attempts to harvest energy. Level zero is terminal. The model abstracts success and idle energy loss, not physical charging or equipment control.',
+    actions:['Harvest','Serve'],fixedAction:1,modes:['manual','fixed','random','harvest-serve'],
+    horizon:10,rewardHint:'Serve earns two model points; Harvest earns zero.',
+    evidence:'abstract energy simulation, not measured hardware performance.',
+    energy:true,stateFields:[{key:'energy',name:'energy',format:value=>`${value} (${['depleted','available','full'][value]})`}],
+    info:(info,action)=>action===1?'Served using one stored unit.':info?.harvested?'Harvest succeeded.':'Harvest failed; idle loss consumed one unit.',
+  },
   'delivery-v1': {
     title:'Delivery route', label:'Delivery route',
     description:'Move between Depot, Junction and Customer in a three-point delivery model. Each attempt costs one point, and reaching Customer gives a five-point delivery bonus.',
@@ -55,13 +64,14 @@ export const environments = Object.freeze({
 export const getEnvironment = id => { const key=id ?? defaultEnvironment; return typeof key==='string' && Object.hasOwn(environments,key)?environments[key]:undefined; };
 export const environmentOf = config => config?.environment ?? defaultEnvironment;
 export function modeLabel(mode, env) {
-  return {manual:'Manual — choose each action',fixed:`Fixed — always ${env.actions[0]}`,random:'Random',uniform:'Uniform',greedy:'Greedy',epsilon:'Epsilon-greedy','pooled-epsilon':'Context-blind epsilon-greedy','contextual-epsilon':'Contextual epsilon-greedy',optimistic:'Optimistic',ucb:'UCB',learner:'Learner',code:'Code — expression'}[mode];
+  return {manual:'Manual — choose each action',fixed:`Fixed — always ${env.actions[env.fixedAction??0]}`,random:'Random','harvest-serve':'Harvest-serve',uniform:'Uniform',greedy:'Greedy',epsilon:'Epsilon-greedy','pooled-epsilon':'Context-blind epsilon-greedy','contextual-epsilon':'Contextual epsilon-greedy',optimistic:'Optimistic',ucb:'UCB',learner:'Learner',code:'Code — expression'}[mode];
 }
 export function modeDescription(mode, env) {
   return {
     manual:`Choose ${env.actions[0]} or ${env.actions[1]}. Step makes one decision; Run repeats your selected action until the run ends.`,
-    fixed:`The rule always chooses ${env.actions[0]}, regardless of earlier feedback.`,
+    fixed:`The rule always chooses ${env.actions[env.fixedAction??0]}, regardless of earlier feedback.`,
     random:'The engine chooses an action at random.',
+    'harvest-serve':'Harvest at energy level 1; Serve at energy level 2.',
     uniform:'Each action has an equal choice probability, regardless of observed feedback.',
     greedy:'Chooses the highest current selection estimate. Unseen actions use estimate zero; ties select action 0.',
     epsilon:'Explores with the selected probability ε (epsilon) by choosing uniformly; otherwise chooses greedily. Exploration can still choose the greedy action.',
@@ -93,3 +103,6 @@ export const reasonLabel = reason => ({
 
 export const usesEpsilon=mode=>['epsilon','pooled-epsilon','contextual-epsilon'].includes(mode);
 export const contextLabel=context=>context===0?'New':context===1?'Practised':'—';
+
+export const defaultEnergyParams=Object.freeze({startLevel:1,harvestProbability:.5});
+export function validEnergyParams(config,env){return !env?.energy||[1,2].includes(config.startLevel??1)&&[0,.25,.5,.75,1].includes(config.harvestProbability??.5);}

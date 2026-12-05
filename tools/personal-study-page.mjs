@@ -8,10 +8,11 @@ export function personalStudyBody(base='../../'){
   <div class="reading">
     <p class="eyebrow">Project A · Local decision journal</p>
     <h1>My study experiment</h1>
+    <nav aria-label="Study experiment links"><a href="${base}lessons/my-study-experiment/">Return to the lesson</a> · <a href="${base}projects/adaptive-study/">Adaptive study project</a></nav>
     <p>Compare activities you choose for your own study. This is a record and optional suggestion tool, not a measurement of your ability or a guarantee of learning. It does not schedule, monitor or reward time spent studying.</p>
     <aside class="privacy-note" aria-labelledby="privacy-heading">
       <h2 id="privacy-heading">Your choice, your device</h2>
-      <p>Use fictional practice records to try the controls without entering personal information. Actual records are voluntary. There is no account, upload, analytics or hidden sync. Records are stored in this browser profile when available. This tool does not encrypt or access-control local records; someone using the same profile, or scripts on other pages hosted on this same origin, may be able to read them. You can export or delete them. Do not include sensitive information or records about someone else.</p>
+      <p>Use fictional practice records to try the controls without entering personal information. Actual records are voluntary. There is no account, upload, analytics or hidden sync. Records are stored in this browser profile when available. This tool does not encrypt or access-control local records; someone using the same profile, or scripts on other pages hosted on this same origin, may be able to read them. You can export or delete them. Do not include sensitive information or records about someone else. Lesson notes and drafts have separate storage; clearing this tool does not erase them.</p>
     </aside>
     <p id="personal-storage" class="status" role="status">Loading local study tool…</p>
     <noscript><p>The records tool requires JavaScript. The course text remains available without it.</p></noscript>
