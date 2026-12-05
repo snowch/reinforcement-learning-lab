@@ -495,8 +495,18 @@ test('matched prediction seeds compare actual MC and TD values/errors with exact
  numeric(small[0].rows[0].values,[0,3/4,2]);numeric(small[1].rows[0].values,[0,3/7,2]);numeric(small[2].rows[0].values,[0,29/256,485/256]);
  expect(small.every(a=>a.rows.map(r=>r.seed).join(',')==='9,16,42')).toBe(true);
  for(const method of ['mc-first','mc-every','td0'])large.push(await predictionComparison(page,{algorithm:method,episodes:40}));
+ // Earlier completed comparisons remain inspectable with their original
+ // config and evidence, not the current editor settings.
+ await expand(page,'prediction-history-panel');
+ await expect(panel(page,'prediction-history').locator('tbody tr')).toHaveCount(6);
+ await panel(page,'prediction-history-select').selectOption('1');
+ expect(await download(page,'Export prediction comparison')).toEqual(small[0]);
+ await panel(page,'prediction-history-select').selectOption('latest');
+ expect(await download(page,'Export prediction comparison')).toEqual(large[2]);
  const cutoff=await predictionComparison(page,{algorithm:'mc-first',episodes:4,horizon:2});
  expect(cutoff.rows[0].truncated).toBeGreaterThan(0);
+ await expect(panel(page,'prediction-history').locator('tbody tr')).toHaveCount(6);
+ await expect(panel(page,'prediction-history-select').locator('option[value="1"]')).toHaveCount(0);
  await testInfo.attach('prediction-comparison.json',{body:JSON.stringify({small,large,cutoff},null,2),contentType:'application/json'});
  const width=await page.evaluate(()=>({view:document.documentElement.clientWidth,width:document.documentElement.scrollWidth}));
  expect(width.width).toBeLessThanOrEqual(width.view);
@@ -532,4 +542,70 @@ test('bounded long learning job pauses, resumes, cancels and rejects stale trace
  await expect(panel(page,'learn-config')).toContainText(/previous.*settings changed/i);
  const stale=await learningArchive(page);expect(stale.config.gamma).toBe(.5);
  await button(page,'Reset learning').click();await expect(button(page,'Export learning')).toBeDisabled();
+});
+
+
+test('imported energy trajectory setup and nested sequential tools stay tab-only and restore original saved drafts',async({page})=>{
+ await lesson(page,'returns-from-experience');
+ await mainSettings(page,{seed:9,policy:'fixed',start:1});
+ await button(page,'Run').click();
+ await expect(panel(page,'run-status')).toContainText(/Complete/);
+ const archive=await exportRun(page);
+ await page.getByLabel('Seed',{exact:true}).fill('31');
+ await expand(page,'planning-panel');
+ await panel(page,'plan-gamma').fill('0.75');
+ await expand(page,'learning-panel');
+ await panel(page,'learn-algorithm').selectOption('td0');
+ await panel(page,'learn-seed').fill('17');
+ await panel(page,'learn-episodes').fill('3');
+ // Capture persisted originals through storage solely to check isolation;
+ // every mutation and restore is through actual user-facing controls.
+ const savedDraft=()=>page.evaluate(()=>Object.fromEntries(Object.entries(localStorage).filter(([key])=>key.includes(':draft:')||key.includes(':sequential:'))));
+ const prior=await savedDraft();
+ expect(Object.keys(prior).length).toBeGreaterThanOrEqual(3);
+ const applyImport=async()=>{
+  await openDisclosure(page,/^Tools — save, import or restore$/);
+  await page.getByLabel('Import run',{exact:true}).setInputFiles({name:'energy-run.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(archive))});
+  await expect(button(page,'Use imported configuration')).toBeEnabled();
+  await button(page,'Use imported configuration').click();
+  await expect(page.getByLabel('Seed',{exact:true})).toHaveValue('9');
+  await expect(panel(page,'storage-status')).toContainText(/tab-only/i);
+  await expect(timeline(page)).toHaveCount(0);
+  await expect(button(page,'Export planning')).toBeDisabled();
+  await expect(button(page,'Export learning')).toBeDisabled();
+  await expand(page,'planning-panel');
+  await panel(page,'plan-gamma').fill('0.25');
+  await expect(panel(page,'plan-draft-status')).toContainText(/this tab only/i);
+  await expand(page,'learning-panel');
+  await panel(page,'learn-seed').fill('99');
+  await panel(page,'learn-episodes').fill('1');
+  await expect(panel(page,'learn-draft-status')).toContainText(/this tab only/i);
+  await button(page,'Prepare learning').click();
+  await expect(button(page,'Learning step')).toBeEnabled();
+  await learningStep(page,1);
+  expect((await learningArchive(page)).config.seed).toBe(99);
+  expect(await savedDraft()).toEqual(prior);
+ };
+ const assertOriginal=async()=>{
+  await expect(page.getByLabel('Seed',{exact:true})).toHaveValue('31');
+  await expand(page,'planning-panel');
+  await expect(panel(page,'plan-gamma')).toHaveValue('0.75');
+  await expand(page,'learning-panel');
+  await expect(panel(page,'learn-seed')).toHaveValue('17');
+  await expect(panel(page,'learn-episodes')).toHaveValue('3');
+  await expect(panel(page,'learn-algorithm')).toHaveValue('td0');
+  await expect(timeline(page)).toHaveCount(0);
+  await expect(button(page,'Export planning')).toBeDisabled();
+  await expect(button(page,'Export learning')).toBeDisabled();
+  await expect(panel(page,'learn-status')).toContainText(/Ready to prepare learning/i);
+  expect(await savedDraft()).toEqual(prior);
+ };
+ await applyImport();
+ await openDisclosure(page,/^Tools — save, import or restore$/);
+ await button(page,'Return to saved draft').click();
+ await assertOriginal();
+ await applyImport();
+ await page.reload();
+ await expect(button(page,'Reset')).toBeEnabled();
+ await assertOriginal();
 });
