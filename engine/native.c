@@ -1,6 +1,7 @@
 /* Small native harness for reproducible fixtures; same engine source as WASM. */
 #include "study.h"
 #include "bandit.h"
+#include "mdp.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -321,7 +322,213 @@ static int ucb_cli(char **argv) {
     return RL_OK;
 }
 
+/* Native replay for planning, learning and held-out evaluation. */
+static int real_arg(const char *arg, double *value) {
+    char *end;
+    errno = 0;
+    *value = strtod(arg, &end);
+    return !errno && end != arg && !*end && *value >= -1000.0 && *value <= 1000.0;
+}
+static void number_vector(double (*getter)(int)) {
+    printf("[%.17g,%.17g,%.17g]", getter(0), getter(1), getter(2));
+}
+static void policy_vector(int (*getter)(int)) {
+    printf("[null,%d,%d]", getter(1), getter(2));
+}
+static void q_matrix(double (*getter)(int,int)) {
+    printf("[[null,null],[%.17g,%.17g],[%.17g,%.17g]]", getter(1,0), getter(1,1), getter(2,0), getter(2,1));
+}
+static void q_count_matrix(uint32_t (*getter)(int,int)) {
+    printf("[[null,null],[%u,%u],[%u,%u]]", getter(1,0), getter(1,1), getter(2,0), getter(2,1));
+}
+static void energy_snapshot(void) {
+    printf("{\"steps\":%u,\"energy\":%d,\"action\":%d,\"reward\":%d,\"totalReward\":%d,"
+           "\"terminated\":%s,\"truncated\":%s,\"harvested\":",
+           rl_steps(), rl_energy(), rl_last_action(), rl_last_reward(), rl_total_reward(),
+           boolean(rl_terminated()), boolean(rl_truncated()));
+    if (rl_energy_harvested() < 0) fputs("null", stdout);
+    else fputs(boolean(rl_energy_harvested()), stdout);
+    puts("}");
+}
+static int energy_cli(char **argv) {
+    uint32_t seed, horizon, start, quarter, mode;
+    if (!unsigned_arg(argv[2], &seed) || !unsigned_arg(argv[3], &horizon) ||
+        !unsigned_arg(argv[4], &start) || start > 2 || !unsigned_arg(argv[5], &quarter) || quarter > 4 ||
+        !unsigned_arg(argv[6], &mode) || mode > HARVEST_SERVE ||
+        (mode != MANUAL && mode != FIXED && mode != RANDOM && mode != HARVEST_SERVE)) return RL_CONFIG;
+    if (mode == MANUAL) {
+        size_t len = strlen(argv[7]);
+        if (!len || len > horizon) return RL_ACTION;
+        for (size_t i = 0; i < len; i++) if (argv[7][i] != '0' && argv[7][i] != '1') return RL_ACTION;
+    }
+    int rc = rl_reset_energy(seed, horizon, (int)start, (int)quarter);
+    if (rc) return rc;
+    energy_snapshot();
+    uint32_t i = 0;
+    while (!rl_terminated() && !rl_truncated()) {
+        if (mode == MANUAL && i >= strlen(argv[7])) break;
+        int action = mode == MANUAL ? argv[7][i] - '0' : 0;
+        if ((rc = rl_step((int)mode, action))) return rc;
+        energy_snapshot();
+        i++;
+    }
+    return RL_OK;
+}
+static int plan_cli(char **argv) {
+    uint32_t algorithm, quarter, initial1, initial2;
+    double gamma;
+    if (!unsigned_arg(argv[2], &algorithm) || algorithm > MDP_POLICY_ITERATION ||
+        !unsigned_arg(argv[3], &quarter) || quarter > 4 || !real_arg(argv[4], &gamma) ||
+        !unsigned_arg(argv[5], &initial1) || initial1 > 1 ||
+        !unsigned_arg(argv[6], &initial2) || initial2 > 1) return RL_CONFIG;
+    int rc = rl_plan_reset((int)algorithm, (int)quarter, gamma, (int)initial1, (int)initial2);
+    if (rc) return rc;
+    while (!rl_plan_converged() && !rl_plan_capped()) {
+        if ((rc = rl_plan_step())) return rc;
+        printf("{\"sweep\":%u", rl_plan_sweep());
+        const char *tables[] = {"beforeValues", "backupValues", "afterValues"};
+        for (int t = 0; t < 3; t++)
+            printf(",\"%s\":[%.17g,%.17g,%.17g]", tables[t], rl_plan_value(t,0), rl_plan_value(t,1), rl_plan_value(t,2));
+        fputs(",\"qValues\":", stdout);
+        q_matrix(rl_plan_q);
+        fputs(",\"policyBefore\":[null,", stdout);
+        nullable_number(rl_plan_policy(1,1)); putchar(','); nullable_number(rl_plan_policy(1,2));
+        printf("],\"policyAfter\":[null,%d,%d],\"residual\":%.17g,\"optimalityResidual\":%.17g,\"evaluationResidual\":",
+               rl_plan_policy(0,1), rl_plan_policy(0,2), rl_plan_residual(0), rl_plan_residual(1));
+        nullable_number(rl_plan_residual(2));
+        printf(",\"converged\":%s,\"capped\":%s}\n", boolean(rl_plan_converged()), boolean(rl_plan_capped()));
+    }
+    return RL_OK;
+}
+static void learning_state_json(int algorithm) {
+    fputs("{\"values\":", stdout); number_vector(rl_learning_value);
+    printf(",\"valueCounts\":[%u,%u,%u],\"qValues\":", rl_learning_count(0), rl_learning_count(1), rl_learning_count(2));
+    if (algorithm == MDP_MC_CONTROL) q_matrix(rl_learning_q); else fputs("[[null,null],[null,null],[null,null]]", stdout);
+    fputs(",\"qCounts\":", stdout);
+    if (algorithm == MDP_MC_CONTROL) q_count_matrix(rl_learning_q_count); else fputs("[[null,null],[null,null],[null,null]]", stdout);
+    fputs(",\"policy\":", stdout); policy_vector(rl_learning_policy);
+    printf(",\"episode\":%u,\"episodeStep\":%u,\"state\":%u,\"completed\":%u,\"truncated\":%u,"
+           "\"decisions\":%u,\"episodesFinished\":%u,\"done\":%s}",
+           rl_learning_stat(0), rl_learning_stat(1), rl_learning_stat(2),
+           rl_learning_stat(3), rl_learning_stat(4), rl_learning_stat(5),
+           rl_learning_stat(6), boolean(rl_learning_stat(7)));
+}
+static int learn_cli(char **argv) {
+    uint32_t algorithm, seed, episodes, horizon, start, quarter;
+    double gamma, alpha, epsilon;
+    if (!unsigned_arg(argv[2], &algorithm) || algorithm > MDP_MC_CONTROL ||
+        !unsigned_arg(argv[3], &seed) || !unsigned_arg(argv[4], &episodes) ||
+        !unsigned_arg(argv[5], &horizon) || !unsigned_arg(argv[6], &start) || start > 2 ||
+        !unsigned_arg(argv[7], &quarter) || quarter > 4 || !real_arg(argv[8], &gamma) ||
+        !real_arg(argv[9], &alpha) || !real_arg(argv[10], &epsilon)) return RL_CONFIG;
+    int rc = rl_learning_reset((int)algorithm, seed, episodes, horizon, (int)start, (int)quarter, gamma, alpha, epsilon);
+    if (rc) return rc;
+    fputs("{\"snapshot\":", stdout); learning_state_json((int)algorithm); puts("}");
+    const char *reasons[] = {"fixed-policy", "epsilon-explore", "epsilon-exploit"};
+    while (!rl_learning_stat(LS_DONE)) {
+        if ((rc = rl_learning_step())) return rc;
+        printf("{\"transition\":{\"episode\":%u,\"episodeSeed\":%u,\"step\":%u,\"state\":%d,"
+               "\"action\":%d,\"reward\":%d,\"nextState\":%d,\"terminated\":%s,\"truncated\":%s,\"reason\":\"%s\"},\"updates\":[",
+               rl_learning_stat(0), rl_learning_episode_seed(), rl_learning_stat(1),
+               rl_learning_transition(0), rl_learning_transition(1), rl_learning_transition(2),
+               rl_learning_transition(3), boolean(rl_learning_transition(4)), boolean(rl_learning_transition(5)),
+               reasons[rl_learning_transition(6)]);
+        const char *fields[] = {"step","state","action","oldValue","target","error","alpha","newValue",
+                                "countBefore","countAfter","nextValue","bootstrapped"};
+        for (uint32_t i = 0; i < rl_learning_update_count(); i++) {
+            if (i) putchar(',');
+            putchar('{');
+            for (int f = 0; f < 12; f++) {
+                if (f) putchar(',');
+                printf("\"%s\":",fields[f]);
+                double value = rl_learning_update(i,f);
+                if (f == LU_ACTION || f == LU_NEXT_VALUE) nullable_number(value);
+                else if (f == LU_BOOTSTRAPPED) fputs(boolean((int)value), stdout);
+                else printf("%.17g", value);
+            }
+            putchar('}');
+        }
+        fputs("],\"snapshot\":", stdout); learning_state_json((int)algorithm);
+        fputs(",\"trajectory\":",stdout);
+        uint32_t count = rl_learning_trajectory_count();
+        if (!count) fputs("null",stdout);
+        else {
+            putchar('[');
+            for (uint32_t i = 0; i < count; i++) {
+                if (i) putchar(',');
+                printf("{\"step\":%u,\"state\":%.17g,\"action\":%.17g,\"reward\":%.17g,\"nextState\":%.17g,"
+                       "\"terminated\":%s,\"truncated\":%s,\"returnToGo\":",
+                       i+1,rl_learning_trajectory(i,0),rl_learning_trajectory(i,1),rl_learning_trajectory(i,2),
+                       rl_learning_trajectory(i,3),boolean((int)rl_learning_trajectory(i,4)),boolean((int)rl_learning_trajectory(i,5)));
+                nullable_number(rl_learning_trajectory(i,6));
+                printf(",\"eligible\":%s}",boolean((int)rl_learning_trajectory(i,7)));
+            }
+            putchar(']');
+        }
+        fputs(",\"oracle\":",stdout);
+        if (algorithm == MDP_MC_CONTROL) fputs("null",stdout);
+        else {
+            fputs("{\"values\":",stdout); number_vector(rl_learning_oracle);
+            printf(",\"mae\":%.17g}",rl_learning_mae());
+        }
+        puts("}");
+    }
+    return RL_OK;
+}
+static int control_eval_cli(char **argv) {
+    uint32_t mode, train_seed, train_episodes, train_horizon, start, quarter, eval_base, eval_episodes, eval_horizon, eval_start;
+    double gamma, epsilon;
+    if (!unsigned_arg(argv[2], &mode) || mode > MDP_FIT_HARVEST_SERVE ||
+        !unsigned_arg(argv[3], &train_seed) || !unsigned_arg(argv[4], &train_episodes) ||
+        !unsigned_arg(argv[5], &train_horizon) || !unsigned_arg(argv[6], &start) || start > 2 ||
+        !unsigned_arg(argv[7], &quarter) || quarter > 4 ||
+        !real_arg(argv[8], &gamma) || !real_arg(argv[9], &epsilon) ||
+        !unsigned_arg(argv[10], &eval_base) || !unsigned_arg(argv[11], &eval_episodes) ||
+        !unsigned_arg(argv[12], &eval_horizon) || !unsigned_arg(argv[13], &eval_start) || eval_start < 1 || eval_start > 2 ||
+        train_episodes < 1 || train_episodes > 100 || eval_episodes < 2 || eval_episodes > 100 ||
+        eval_horizon < 1 || eval_horizon > 100 || train_seed == eval_base) return RL_CONFIG;
+    for (uint32_t i = 0; i < eval_episodes; i++) {
+        uint32_t seed = rl_repeat_seed(eval_base, i);
+        if (seed == train_seed) return RL_CONFIG;
+        for (uint32_t j = 0; j < train_episodes; j++)
+            if (seed == rl_repeat_seed(train_seed,j)) return RL_CONFIG;
+    }
+    int rc = rl_control_fit((int)mode,train_seed,train_episodes,train_horizon,(int)start,(int)quarter,gamma,epsilon);
+    if (rc) return rc;
+    fputs("{\"training\":",stdout);
+    if (mode != MDP_FIT_LEARNED) fputs("null",stdout);
+    else {
+        fputs("{\"qValues\":",stdout); q_matrix(rl_control_fit_q);
+        fputs(",\"qCounts\":",stdout); q_count_matrix(rl_control_fit_count);
+        fputs(",\"policy\":",stdout); policy_vector(rl_control_fit_policy);
+        printf(",\"completed\":%u,\"truncated\":%u,\"decisions\":%u}",rl_learning_stat(3),rl_learning_stat(4),rl_learning_stat(5));
+    }
+    fputs(",\"policy\":",stdout); policy_vector(rl_control_fit_policy);
+    fputs(",\"trainSeeds\":[",stdout);
+    for (uint32_t i=0;i<train_episodes;i++) printf("%s%u",i?",":"",rl_repeat_seed(train_seed,i));
+    fputs("],\"evalSeeds\":[",stdout);
+    for (uint32_t i=0;i<eval_episodes;i++) printf("%s%u",i?",":"",rl_repeat_seed(eval_base,i));
+    puts("]}");
+    double *metrics=rl_mdp_metrics_ptr();
+    for(uint32_t i=0;i<eval_episodes;i++) {
+        uint32_t seed=rl_repeat_seed(eval_base,i);
+        if((rc=rl_control_eval_episode(seed,eval_horizon,(int)eval_start))) return rc;
+        metrics[i]=rl_control_eval_stat(2);
+        printf("{\"seed\":%u,\"steps\":%.17g,\"totalReward\":%.17g,\"discountedReturn\":%.17g,"
+               "\"terminated\":%s,\"truncated\":%s}\n",seed,rl_control_eval_stat(0),rl_control_eval_stat(1),
+               metrics[i],boolean((int)rl_control_eval_stat(3)),boolean((int)rl_control_eval_stat(4)));
+    }
+    if((rc=rl_mdp_summarize(eval_episodes))) return rc;
+    printf("{\"n\":%u,\"mean\":%.17g,\"min\":%.17g,\"max\":%.17g}\n",
+           eval_episodes,rl_mdp_summary(0),rl_mdp_summary(1),rl_mdp_summary(2));
+    return RL_OK;
+}
+
 int main(int argc, char **argv) {
+    if (argc == 8 && !strcmp(argv[1], "--energy")) return energy_cli(argv);
+    if (argc == 7 && !strcmp(argv[1], "--plan")) return plan_cli(argv);
+    if (argc == 11 && !strcmp(argv[1], "--learn")) return learn_cli(argv);
+    if (argc == 14 && !strcmp(argv[1], "--control-eval")) return control_eval_cli(argv);
     if (argc == 7 && !strcmp(argv[1], "--context")) return context_cli(argv);
     if (argc == 7 && !strcmp(argv[1], "--repeat-context")) return compare_context_cli(argv, 0);
     if (argc == 9 && !strcmp(argv[1], "--evaluate-context")) return compare_context_cli(argv, 1);
@@ -342,6 +549,10 @@ int main(int argc, char **argv) {
               "Or: study --context SEED HORIZON MODE EPSILON ACTIONS\n"
               "Or: study --repeat-context BASE_SEED HORIZON MODE EPSILON TRIALS\n"
               "Or: study --evaluate-context TRAIN_SEED TRAIN_HORIZON MODE EPSILON EVAL_BASE EVAL_HORIZON TRIALS\n"
+              "Or: study --energy SEED HORIZON START QUARTER MODE ACTIONS\n"
+              "Or: study --plan ALGORITHM QUARTER GAMMA INITIAL1 INITIAL2\n"
+              "Or: study --learn ALGORITHM SEED EPISODES HORIZON START QUARTER GAMMA ALPHA EPSILON\n"
+              "Or: study --control-eval POLICY TRAIN_SEED TRAIN_EPISODES TRAIN_HORIZON START QUARTER GAMMA EPSILON EVAL_BASE EVAL_EPISODES EVAL_HORIZON EVAL_START\n"
               "Or: study --ucb COUNT SUCCESSES COMPLETED\n", stderr);
         return 2;
     }

@@ -26,7 +26,7 @@ and shows an error.
 For a native replay of the editable example:
 
 ```sh
-cc -std=c11 -O2 -ffp-contract=off engine/study.c engine/bandit.c engine/native.c -o /tmp/rl-study
+cc -std=c11 -O2 -ffp-contract=off engine/study.c engine/bandit.c engine/mdp.c engine/native.c -o /tmp/rl-study
 /tmp/rl-study 1 8 4 'steps % 2'
 /tmp/rl-study 1 8 4 '0'
 ```
@@ -55,6 +55,12 @@ Other native examples:
 /tmp/rl-study --context 16 8 0 0.2 '01011001'
 /tmp/rl-study --repeat-context 1 40 11 0.2 4
 /tmp/rl-study --evaluate-context 16 40 11 0.2 1 40 4
+/tmp/rl-study --energy 9 3 1 4 0 '011'
+/tmp/rl-study --plan 0 2 0.5 0 1
+/tmp/rl-study --plan 1 2 0.5 0 1
+/tmp/rl-study --learn 0 9 1 100 1 2 0.5 0.5 0.2
+/tmp/rl-study --learn 2 9 2 2 1 2 0.5 0.5 0.2
+/tmp/rl-study --control-eval 0 9 40 100 1 2 0.5 0.2 42 4 100 2
 ```
 
 For `--bandit`, arguments are ENV SEED HORIZON MODE DRIFT EPSILON ACTIONS;
@@ -80,6 +86,25 @@ Evaluation outputs a separate training/fitted-policy record, followed by
 raw held-out evaluation rows and the summary. The baseline modes produce
 a null training snapshot. These commands reproduce the synthetic models,
 not any real personal study records.
+
+For the energy MDP, the native commands are:
+
+- `--energy SEED HORIZON START QUARTER MODE ACTIONS`: actual sampled
+  trajectory, mode 0 Manual, 1 Serve whenever possible, 2 Random,
+  12 Harvest at 1 / Serve at 2. QUARTER is the integer 0–4 representing
+  the harvest success probability divided by four. START is level 1 or 2.
+- `--plan ALGORITHM QUARTER GAMMA INITIAL1 INITIAL2`: all actual sweeps,
+  algorithm 0 value iteration / 1 policy iteration; initial actions are
+  0 Harvest / 1 Serve (PI only).
+- `--learn ALGORITHM SEED EPISODES HORIZON START QUARTER GAMMA ALPHA EPSILON`:
+  algorithm 0 MC first-visit, 1 MC every-visit, 2 TD(0), 3 MC control.
+  Outputs initial state and per-transition updates/trajectory/oracle.
+  To reproduce prediction comparisons, execute this command for each
+  declared seed and inspect final MAE.
+- `--control-eval POLICY TRAIN_SEED TRAIN_EPISODES TRAIN_HORIZON START QUARTER GAMMA EPSILON EVAL_BASE EVAL_EPISODES EVAL_HORIZON EVAL_START`:
+  policy 0 learned frozen, 1 fixed Serve, 2 Harvest-at-1 / Serve-at-2.
+  Evaluated seed list and fitting snapshot appear before raw held-out
+  episodes and summary.
 
 ## Study model contract (study-v1)
 
@@ -530,6 +555,151 @@ do not enter the synthetic worker or its WASM experiments. Do not
 interpret its summaries as comparable with synthetic model rates,
 expected regret, or held-out causal evidence.
 
+## Tiny energy MDP (energy-mdp-v1, Chapters 5–6)
+
+A fictional service is powered by a battery with abstract levels 0, 1 and
+2; no real device is controlled. Natural terminal level 0 means there
+are no more actions and no future model reward. Levels 1 and 2 allow
+Harvest (0) and Serve (1). Serve always consumes one unit and earns two
+service points. Harvest earns zero: with probability p it raises level
+to 2 (capacity); otherwise a modeled idle loss decreases the level by
+one. The model is intentionally small and does not represent electrical
+physics or equipment safety. A weather-dependent real process might
+need more observed state.
+
+| Level | Action | Distribution of next level | Reward |
+| --- | --- | --- | --- |
+| 1 | Harvest | 2: p; 0: 1−p | 0 |
+| 2 | Harvest | 2: p; 1: 1−p | 0 |
+| 1 | Serve | 0: 1 | 2 |
+| 2 | Serve | 1: 1 | 2 |
+
+p is one of 0, 0.25, 0.5, 0.75, 1 (exact quarter thresholds in uint32);
+gamma is finite in [0,0.95] for discounted planning/learning. Sampled
+trajectories start at 1 or 2 and have a maximum decision count (1–100).
+Natural terminal takes precedence if coincident with that cutoff. A
+truncation is an external limit with a genuine nonterminal next state.
+Finite observed return is not the stationary expected discounted
+continuation. The simpler finite trajectory calculator in Chapter 2
+can separately take gamma=1; the planning contraction here cannot.
+
+### Known-model planning
+
+`mdp.c` publishes actual probability rows, rewards, state-action masks
+and weighted Bellman terms, not a separate hardcoded chart. For value
+vector V, a legal candidate is sum over transitions of
+p × (reward + gamma × V(next)), with continuation zero at terminal.
+A legal Serve transition to terminal still includes its reward.
+
+Value iteration starts from V=[0,0,0]. Each sweep uses the entire old
+vector for every candidate, then writes the simultaneous maxima. Exact
+equal candidates choose lower action index 0. A sweep's delta is
+max |V_new−V_old|. Stop when delta≤1e−8 or after 1,000 sweeps;
+a separate optimality residual recomputes max |max_a Q(s,a; V_new)−V_new(s)|.
+A cap without tolerance is not convergence.
+
+Policy iteration starts from explicit actions for the two nonterminal
+levels (default Harvest at 1, Serve at 2). Evaluate that current policy
+by solving its two simultaneous linear Bellman equations in `mdp.c`.
+The two-by-two matrix has diagonal 1−gamma P(s|s,a), off-diagonal
+−gamma P(next|s,a), and the right-hand side is the expected immediate
+reward. Since gamma<1, this matrix is invertible. Then improve both
+actions using the exact evaluated values. Display those values as
+belonging to the **evaluated** policy, and the improved policy separately;
+improvement has not yet evaluated the new policy. The evaluation residual
+is the discrepancy in the current policy's equations, distinct from
+the optimality residual for the greedy operator. Stop only when the
+policy is unchanged and both residuals≤1e−8, or at 10 iterations.
+
+Independent fixture p=.5, gamma=.5: V*=[0,2,3], optimal Serve at both.
+VI from zero produces [0,2,2], [0,2,3], unchanged (deltas 2,1,0).
+Policy H/S evaluates V1=4/7,V2=16/7, then improves to S/S; second
+iteration evaluates [0,2,3] and stabilizes. p=1,gamma=.9 makes H/S
+optimal with values V1=180/19,V2=200/19, an indefinitely cycling ideal
+model with a finite discounted objective. A physical battery cannot
+be inferred to have this behavior.
+
+### Learning from actual experience
+
+The sample interface shares the MDP transition implementation. Each
+training episode uses a seed from `rl_repeat_seed(base, episodeIndex)`,
+then separate reward/environment and policy states from the Chapter 3
+domains and +weyl/mix generator. The environment consumes one draw
+per transition, including deterministic Serve. Policy consumes two
+draws per choice (branch u, uniform action). Fixed H/S prediction
+trajectories match across MC and TD under the same seed, horizon and
+start level. The learning algorithm sees only state, allowed action,
+observed reward and next state/stop flags, not model probabilities or
+the planning oracle. Oracle values for the fixed policy are available
+through a separate read-only calculation and never used by updates.
+
+- MC first-visit: wait for a naturally complete episode, calculate
+  discounted returns backward, then update chronological first visit
+  to each state with sample-average stepsize 1/n. MC every-visit updates
+  every occurrence. The trace records each eligible index and actual
+  return, old estimate, target, count and resulting mean.
+- MC control: use epsilon-greedy behavior (initial Q=0, ties Harvest,
+  exploration uniform over both permitted actions), and at each natural
+  terminal update the first chronological visit of each state/action
+  with its sampled return and sample-average stepsize. Updates occur
+  after the episode, so behavior in it does not adapt mid-trajectory.
+  Q estimates under evolving behavior are not guaranteed optimal.
+- MC skips truncated episodes entirely: without the actual remaining
+  rewards, full return-to-go is unknown, not zero. Count and report
+  discarded episodes; complete-only selection can bias estimates.
+  The default stochastic model with generous cutoff avoids most
+  truncations, but p=1 H/S can never complete naturally, so all such
+  episodes hit the cap and MC has no evidence to update.
+- TD(0): update immediately with target reward + gamma × V(next) for
+  genuine nonterminal next state, including truncated transitions;
+  natural terminal has zero continuation. Apply alpha∈[0,1] to the
+  error target−old estimate. Trace includes actual next estimate,
+  target, error, alpha, previous/new value and count. alpha=0 counts
+  eligible attempts but does not change the estimate.
+
+The 1–100 episode budget and 1–100 decisions per episode bound work
+and buffers, with Step/Run orchestration outside the engine. A worker
+can terminate a run on cancellation. The exact oracle for prediction
+H/S at p=.5,gamma=.5 is [0,4/7,16/7]. Error is mean absolute
+difference for levels 1 and 2; the initialized zero estimate is
+included even when no observed updates exist (counts distinguish it).
+With no completed MC episodes, the initialized table is not empirical
+evidence. Comparisons repeat actual learning for 2–10 distinct declared
+base seeds, equal episode/horizon and other settings, showing raw
+estimates/counts/decisions/discarded episodes and MAE summaries, not
+independent confidence intervals or guaranteed method rankings.
+
+Fixture base seed 9, initial level1, p=.5,gamma=.5: first episode
+seed3262916883 has trajectory H success 0→level2, S +2→level1,
+H failure0→terminal, observed returns [1,2,0]. First-visit V1=1,
+every-visit V1=.5, both V2=2. TD alpha=.5 changes V2 to1 after
+the second decision; next episode first H success targets .5 and V1=.25.
+With horizon2 both first episodes truncate after S; TD final update
+targets 2+.5×.25=2.125 and V2 becomes1.5625. MC has no eligible
+completed return for those two episodes. These are independently
+testable model predictions, not fabricated run evidence.
+
+### Frozen MC-control evaluation
+
+Train once under explicit budget/configuration (or choose the untrained
+Serve or H/S baseline), freeze a separate Q/count snapshot and its
+deterministic greedy map. Unvisited cells retain the initial estimate
+0; this is not evidence of the action's value. Do not use exploration
+or learning updates during evaluation. The evaluation worker creates
+the complete distinct training and holdout mixed episode seed lists
+before training; rejects equal base seeds or any generated holdout
+seed overlapping a training seed/list. Each eval episode uses only
+the immutable policy and its own local state/RNG, with a declared
+evaluation initial level (1 or 2), horizon and identical list across
+compared policies. Baselines have null fitted training data and
+consume no training decisions. All raw evaluation rows record actual
+reward, discounted finite return, steps and termination/cutoff; WASM
+calculates mean/min/max discounted-return summary. A new initial
+level may reveal a previously untested policy cell. These are held-out
+seeds in the same synthetic model, not proof of out-of-distribution
+or physical performance. Do not require learned policies to beat a
+simple baseline.
+
 ## Supported editable language (study-v1 only)
 
 The expression is the **complete learner program** for a policy decision.
@@ -573,14 +743,18 @@ initialization and UCB score accuracy, exact drift boundary and oracle
 regret, bandit repeat raw outcomes and matched seed budgets, contextual
 selected-cell/pooled invariants, scope-specific cold start and epsilon
 endpoints, true prepared contexts, frozen held-out maps and unchanged fitted
-state, overlap rejection, native/WASM parity, invalid input and atomic error
-recovery, RNG stream separation and memory/import bounds. A separate Node-thread protocol
+state, overlap rejection, explicit energy transition masks and row sums,
+planning residuals and independent solved values, synchronous sweeps and
+exact PI evaluation, MC first/every and TD immediate/cutoff targets,
+frozen MC-control policy and disjoint episode-seed lists, native/WASM
+parity, invalid input and atomic error recovery, RNG stream separation
+and memory/import bounds. A separate Node-thread protocol
 test exercises the production worker's actual WASM loading and outputs,
 stale run IDs, sparse input rejection, pause/resume and host termination;
 browser QA separately verifies browser controls and browser asset loading.
 Independent reviewers calculate expected fixtures separately.
 
-The Chapter 4 x86-64 Linux build produced 11,443 bytes of WASM (4,782 bytes
+The Chapter 5–6 x86-64 Linux build produced 20,992 bytes of WASM (8,272 bytes
 when gzipped with `gzip -9c`); toolchain and browser application sizes are
 not included. Native/WASM traces match exact integer fields and observed
 means on the tested fixtures, and returns using the same C evaluation order.

@@ -2,8 +2,8 @@
 #define STUDY_H
 #include <stdint.h>
 
-enum { MANUAL, FIXED, RANDOM, LEARNER, CODE, UNIFORM, GREEDY, EPSILON, OPTIMISTIC, UCB, POOLED_EPSILON, CONTEXTUAL_EPSILON };
-enum { STUDY, DELIVERY, BATTERY, BANDIT_STUDY, BANDIT_DEVICE, CONTEXT_STUDY };
+enum { MANUAL, FIXED, RANDOM, LEARNER, CODE, UNIFORM, GREEDY, EPSILON, OPTIMISTIC, UCB, POOLED_EPSILON, CONTEXTUAL_EPSILON, HARVEST_SERVE };
+enum { STUDY, DELIVERY, BATTERY, BANDIT_STUDY, BANDIT_DEVICE, CONTEXT_STUDY, ENERGY_MDP };
 enum { RL_OK, RL_CONFIG, RL_ACTION, RL_DONE, RL_SOURCE_LENGTH, RL_SYNTAX, RL_DEPTH, RL_NUMBER, RL_DIVIDE, RL_MODULO, RL_CODE_ACTION, RL_MATH_INPUT };
 #define RL_SOURCE_MAX 256u
 #define RL_HORIZON_MAX 100u
@@ -12,6 +12,8 @@ int rl_reset(uint32_t seed, uint32_t horizon);
 int rl_reset_env(uint32_t seed, uint32_t horizon, int environment);
 int rl_reset_bandit(uint32_t seed, uint32_t horizon, int environment, int drift, double epsilon);
 int rl_reset_context(uint32_t seed, uint32_t horizon, double epsilon);
+int rl_reset_energy(uint32_t seed, uint32_t horizon, int start, int quarter);
+int rl_energy_harvested(void);
 int rl_step(int mode, int manual_action);
 char *rl_source_ptr(void);
 int rl_prepare_source(uint32_t length);

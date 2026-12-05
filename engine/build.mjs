@@ -15,7 +15,15 @@ const exports = [
   'bandit_regret_half', 'bandit_increment_half', 'bandit_first20_count', 'bandit_first20_reward',
   'reset_context', 'repeat_context', 'context_current', 'context_scope',
   'context_count', 'context_sum', 'context_mean', 'context_sd', 'context_fit',
-  'context_eval_trial', 'context_fit_count', 'context_fit_sum', 'context_fit_action'
+  'context_eval_trial', 'context_fit_count', 'context_fit_sum', 'context_fit_action',
+  'reset_energy', 'energy_harvested', 'mdp_probability', 'mdp_reward', 'mdp_term',
+  'plan_reset', 'plan_step', 'plan_sweep', 'plan_value', 'plan_q', 'plan_policy', 'plan_residual',
+  'plan_converged', 'plan_capped', 'learning_reset', 'learning_step', 'learning_run', 'learning_stat',
+  'learning_episode_seed', 'learning_transition', 'learning_value', 'learning_count', 'learning_q',
+  'learning_q_count', 'learning_policy', 'learning_update_count', 'learning_update',
+  'learning_trajectory_count', 'learning_trajectory', 'learning_oracle', 'learning_mae',
+  'control_fit', 'control_fit_q', 'control_fit_count', 'control_fit_policy', 'control_eval_episode',
+  'control_eval_stat', 'mdp_metrics_ptr', 'mdp_summarize', 'mdp_summary'
 ].map(name => '--export=rl_' + name);
 
 // Freestanding, zero imports, explicitly bounded one-page linear memory.
@@ -24,5 +32,5 @@ execFileSync(zig, [
   '--stack', '16384', '--initial-memory=65536', '--max-memory=65536',
   '--entry', 'rl_reset', ...exports,
   '-cflags', '-std=c11', '-Wall', '-Wextra', '-Werror', '-ffp-contract=off',
-  '--', 'study.c', 'bandit.c', '-femit-bin=engine.wasm'
+  '--', 'study.c', 'bandit.c', 'mdp.c', '-femit-bin=engine.wasm'
 ], { cwd, stdio: 'inherit' });

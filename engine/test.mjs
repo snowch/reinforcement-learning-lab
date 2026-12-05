@@ -10,7 +10,7 @@ const cwd = fileURLToPath(new URL('.', import.meta.url));
 const temp = mkdtempSync(join(tmpdir(), 'rl-native-'));
 const native = join(temp, 'study');
 execFileSync(process.env.CC || 'cc', ['-std=c11', '-Wall', '-Wextra', '-Werror', '-O2', '-ffp-contract=off',
-  'study.c', 'bandit.c', 'native.c', '-o', native], { cwd });
+  'study.c', 'bandit.c', 'mdp.c', 'native.c', '-o', native], { cwd });
 after(() => rmSync(temp, { recursive: true, force: true }));
 
 const module = new WebAssembly.Module(readFileSync(join(cwd, 'engine.wasm')));
@@ -504,6 +504,53 @@ test('worker protocol: actual WASM messages, stale generation, errors and repeat
       seed: 1, horizon: 40, trials: 4, epsilon: 0.2 });
     const contextRepeat = await waitFor(matching(17, 'repeatComplete'));
     assert.deepEqual(contextRepeat.rows.map(r => [r.totalReward, r.regret]), [[18,11.5],[25,12],[22,13],[16,10]]);
+    worker.postMessage({type:'initPlan',runId:18,algorithm:'value-iteration',gamma:.5,harvestProbability:.5});
+    const planReady=await waitFor(matching(18,'planReady'));
+    assert.deepEqual(planReady.values,[0,0,0]);assert.equal(planReady.model[0].actions.length,0);
+    assert.deepEqual(planReady.model[1].actions[0].outcomes,[{nextState:0,probability:.5,reward:0},{nextState:2,probability:.5,reward:0}]);
+    for(let sweep=1;sweep<=3;sweep++){
+      worker.postMessage({type:'planStep',runId:18});
+      const result=await waitFor(m=>m.runId===18&&m.type==='planTrace'&&m.sweep===sweep);
+      assert.deepEqual(result.afterValues,sweep===1?[0,2,2]:[0,2,3]);
+      assert.equal(result.converged,sweep===3);
+      for(const backup of result.backups)near(backup.candidate,backup.terms.reduce((n,t)=>n+t.weighted,0));
+    }
+    worker.postMessage({type:'initLearning',runId:19,algorithm:'mc-every',seed:9,episodes:1,horizon:100,gamma:.5});
+    const learningReady=await waitFor(matching(19,'learningReady'));
+    assert.equal(learningReady.snapshot.decisions,0);assert.deepEqual(learningReady.snapshot.values,[0,0,0]);
+    for(let step=1;step<=3;step++){
+      worker.postMessage({type:'learningStep',runId:19});
+      const result=await waitFor(m=>m.runId===19&&m.type==='learningTrace'&&m.transition.step===step);
+      assert.equal(result.transition.reward,[0,2,0][step-1]);
+      if(step<3)assert.deepEqual(result.updates,[]);
+      else {
+        assert.deepEqual(result.trajectory.map(t=>t.returnToGo),[1,2,0]);
+        assert.deepEqual(result.snapshot.values,[0,.5,2]);assert.equal(result.snapshot.done,true);
+      }
+    }
+    worker.postMessage({type:'compareLearning',runId:20,algorithm:'td0',seedList:[9,16,42],episodes:4,horizon:100,
+      gamma:.5,alpha:.5,harvestProbability:.5});
+    const cmp=await waitFor(matching(20,'learningCompareComplete'));
+    assert.deepEqual(cmp.rows.map(r=>r.seed),[9,16,42]);
+    assert.deepEqual(cmp.rows[0].values,[0,29/256,485/256]);
+    near(cmp.summary.mean,cmp.rows.reduce((n,r)=>n+r.mae,0)/3);
+    worker.postMessage({type:'evaluateLearning',runId:21,policy:'learned',trainSeed:9,trainEpisodes:40,
+      trainHorizon:100,evalSeed:42,evalEpisodes:4,evalHorizon:100,gamma:.5,epsilon:.2,harvestProbability:.5,
+      startLevel:1,evalStartLevel:2});
+    worker.postMessage({type:'pauseLearningEvaluation',runId:21});
+    assert.equal((await waitFor(matching(21,'learningEvaluationPaused'))).completed,0);
+    const evalReady56=await waitFor(matching(21,'learningEvaluationReady'));
+    assert.deepEqual(evalReady56.policy,[null,1,0]);
+    assert.equal(evalReady56.trainSeeds.length,40);assert.equal(evalReady56.evalSeeds.length,4);
+    await wait(90);assert.equal(history.filter(matching(21,'learningEvaluationProgress')).length,0);
+    worker.postMessage({type:'resumeLearningEvaluation',runId:21});
+    await waitFor(matching(21,'learningEvaluationResumed'));
+    const evalComplete56=await waitFor(matching(21,'learningEvaluationComplete'));
+    assert.deepEqual(evalComplete56.training,evalReady56.training);
+    assert.equal(evalComplete56.rows.length,4);
+    worker.postMessage({type:'evaluateLearning',runId:22,policy:'serve',trainSeed:9,trainEpisodes:40,
+      trainHorizon:100,evalSeed:(9+0x9e3779b9)>>>0,evalEpisodes:4,evalHorizon:100});
+    assert.match((await waitFor(matching(22,'error'))).message,/overlap/);
     worker.postMessage({ type: 'repeat', runId: 7, environment: 'delivery-v1', seed: 1, horizon: 4, mode: 'random', trials: 100 });
     await waitFor(matching(7, 'repeatProgress'));
     worker.postMessage({ type: 'pauseRepeat', runId: 7 });
@@ -1057,4 +1104,278 @@ test('frozen evaluation baseline has no training; unseen fallback, overlap and r
   // The generated holdout list, not just the base seed, must be checked.
   assert.throws(() => execFileSync(native, ['--evaluate-context', '1364076727', '40', '11', '0.2', '1', '40', '4']));
   assert.throws(() => execFileSync(native, ['--evaluate-context', '1', '40', '11', '0.2', '1', '40', '4']));
+});
+
+// Chapter 5–6 exact energy MDP fixtures, independent mathematical checks
+// and native/WASM replay across planning and experience-only algorithms.
+const vec = getter => [getter(0), getter(1), getter(2)];
+const ematrix = getter => [[null,null],[getter(1,0),getter(1,1)],[getter(2,0),getter(2,1)]];
+const nullableVec = getter => vec(getter).map(x => x < 0 ? null : x);
+const near = (actual, expected, tolerance=1e-10) => assert.ok(Math.abs(actual-expected) <= tolerance,
+  `expected ${expected}, observed ${actual}`);
+function planTrace(w) {
+  return {sweep:w.rl_plan_sweep(), beforeValues:vec(s=>w.rl_plan_value(0,s)),
+    backupValues:vec(s=>w.rl_plan_value(1,s)),afterValues:vec(s=>w.rl_plan_value(2,s)),
+    qValues:ematrix(w.rl_plan_q),policyBefore:nullableVec(s=>w.rl_plan_policy(1,s)),
+    policyAfter:nullableVec(s=>w.rl_plan_policy(0,s)),residual:w.rl_plan_residual(0),
+    optimalityResidual:w.rl_plan_residual(1),evaluationResidual:w.rl_plan_residual(2)<0?null:w.rl_plan_residual(2),
+    converged:!!w.rl_plan_converged(),capped:!!w.rl_plan_capped()};
+}
+function planRun(algorithm,quarter,gamma,initial1=0,initial2=1) {
+  const w=instance();
+  assert.equal(w.rl_plan_reset(algorithm,quarter,gamma,initial1,initial2),0);
+  const rows=[];
+  while(!w.rl_plan_converged()&&!w.rl_plan_capped()) {
+    assert.equal(w.rl_plan_step(),0); rows.push(planTrace(w));
+    assert.ok(rows.length<=1000);
+  }
+  assert.equal(w.rl_plan_step(),3);
+  return rows;
+}
+test('energy model probability rows, reward, legal mask and deterministic boundaries',()=>{
+  const w=instance();
+  for(let p=0;p<=4;p++) for(let state=0;state<=2;state++) for(let action=0;action<=1;action++){
+    const row=vec(next=>w.rl_mdp_probability(p,state,action,next));
+    if(state===0) assert.deepEqual(row,[0,0,0]);
+    else {
+      assert.equal(row.reduce((a,b)=>a+b,0),1);
+      const expected=[0,0,0];
+      if(action===1) expected[state-1]=1;
+      else {expected[2]=p/4;expected[state-1]=(4-p)/4;}
+      assert.deepEqual(row,expected);
+    }
+    assert.equal(w.rl_mdp_reward(state,action),state>0&&action===1?2:0);
+  }
+  assert.equal(w.rl_reset_energy(9,3,1,4),0);
+  assert.equal(w.rl_step(0,0),0); assert.equal(w.rl_energy(),2);
+  assert.equal(w.rl_energy_harvested(),1); assert.equal(w.rl_last_reward(),0);
+  assert.equal(w.rl_step(0,1),0); assert.equal(w.rl_energy(),1);
+  assert.equal(w.rl_energy_harvested(),-1); assert.equal(w.rl_last_reward(),2);
+  assert.equal(w.rl_step(0,1),0); assert.equal(w.rl_energy(),0);
+  assert.equal(w.rl_terminated(),1); assert.equal(w.rl_truncated(),0); // terminal priority
+  assert.equal(w.rl_total_reward(),4); assert.equal(w.rl_step(0,0),3);
+  assert.equal(w.rl_reset_energy(9,1,1,4),0);
+  assert.equal(w.rl_step(0,0),0);assert.equal(w.rl_truncated(),1);assert.equal(w.rl_terminated(),0);
+  assert.equal(w.rl_reset_energy(9,1,1,0),0);
+  assert.equal(w.rl_step(0,0),0);assert.equal(w.rl_terminated(),1);assert.equal(w.rl_truncated(),0);
+});
+test('energy sampled native/WASM replay and invalid config atomicity',()=>{
+  const w=instance();
+  const obs=()=>({steps:w.rl_steps(),energy:w.rl_energy(),action:w.rl_last_action(),reward:w.rl_last_reward(),
+    totalReward:w.rl_total_reward(),terminated:!!w.rl_terminated(),truncated:!!w.rl_truncated(),
+    harvested:w.rl_energy_harvested()<0?null:!!w.rl_energy_harvested()});
+  for(const seed of [0,9,0xffffffff])for(const start of [1,2])for(const quarter of [0,2,4])
+    for(const mode of [0,1,2,12]){
+      const actions='01010101';assert.equal(w.rl_reset_energy(seed,8,start,quarter),0);
+      const rows=[obs()];
+      for(let i=0;!w.rl_terminated()&&!w.rl_truncated();i++){
+        assert.equal(w.rl_step(mode,mode===0?Number(actions[i]):0),0);rows.push(obs());
+      }
+      const nativeRows=execFileSync(native,['--energy',seed,8,start,quarter,mode,actions].map(String),{encoding:'utf8'}).trim().split('\n').map(JSON.parse);
+      assert.deepEqual(rows,nativeRows);
+    }
+  w.rl_reset_energy(9,8,1,2);const initial=obs();
+  for(const args of [[9,0,1,2],[9,101,1,2],[9,8,0,2],[9,8,3,2],[9,8,1,5]])
+    assert.equal(w.rl_reset_energy(...args),1);
+  assert.equal(w.rl_step(0,2),2);assert.equal(w.rl_step(5,0),1);assert.deepEqual(obs(),initial);
+});
+test('Bellman backups, synchronous sweeps, exact policy iteration and residuals',()=>{
+  const vi=planRun(0,2,0.5);
+  assert.deepEqual(vi.map(x=>x.afterValues),[[0,2,2],[0,2,3],[0,2,3]]);
+  assert.deepEqual(vi.map(x=>x.residual),[2,1,0]);
+  assert.deepEqual(vi.at(-1).qValues,[[null,null],[.75,2],[1.25,3]]);
+  assert.deepEqual(vi.at(-1).policyAfter,[null,1,1]);
+  const w=instance();
+  assert.equal(w.rl_mdp_term(2,.5,1,0,2,3),.75);
+  assert.equal(w.rl_mdp_term(2,.5,1,0,0,999),0); // terminal continuation=0
+  const pi=planRun(1,2,.5);
+  assert.equal(pi.length,2);
+  near(pi[0].afterValues[1],4/7);near(pi[0].afterValues[2],16/7);
+  assert.deepEqual(pi[0].policyBefore,[null,0,1]);assert.deepEqual(pi[0].policyAfter,[null,1,1]);
+  near(pi[0].evaluationResidual,0);near(pi[0].optimalityResidual,10/7);
+  assert.equal(pi[0].converged,false);
+  assert.deepEqual(pi[1].afterValues,[0,2,3]);assert.equal(pi[1].converged,true);
+  assert.equal(pi[1].optimalityResidual,0);
+  const cycling=planRun(0,4,.9);
+  assert.equal(cycling.length,182);near(cycling.at(-1).afterValues[1],180/19,1e-7);
+  near(cycling.at(-1).afterValues[2],200/19,1e-7);
+  assert.deepEqual(cycling.at(-1).policyAfter,[null,0,1]);
+});
+test('planning native/WASM sweep parity and independently solved optimality across parameter grid',()=>{
+  for(const quarter of [0,1,2,3,4])for(const gamma of [0,.5,.9,.95])for(const algorithm of [0,1]){
+    const rows=planRun(algorithm,quarter,gamma);
+    const nativeRows=execFileSync(native,['--plan',algorithm,quarter,gamma,0,1].map(String),{encoding:'utf8'}).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(rows,nativeRows);
+    const actual=rows.at(-1), p=quarter/4;
+    const harvest=p*gamma*(1+gamma)>=1;
+    const v2=harvest?2/(1-p*gamma*gamma):2+2*gamma;
+    const v1=harvest?p*gamma*v2:2;
+    near(actual.afterValues[1],v1,2e-7);near(actual.afterValues[2],v2,2e-7);
+    assert.equal(actual.converged,true);assert.equal(actual.capped,false);
+  }
+  const w=instance();w.rl_plan_reset(0,2,.5,0,1);w.rl_plan_step();const initial=planTrace(w);
+  assert.equal(w.rl_plan_reset(0,2,1,0,1),1);assert.equal(w.rl_plan_reset(0,2,NaN,0,1),1);
+  assert.equal(w.rl_plan_reset(1,2,.5,2,1),1);assert.deepEqual(planTrace(w),initial);
+});
+
+function learningState(w,alg){
+  const stat=i=>w.rl_learning_stat(i),empty=()=>[[null,null],[null,null],[null,null]];
+  return {values:vec(w.rl_learning_value),valueCounts:vec(w.rl_learning_count),
+    qValues:alg===3?ematrix(w.rl_learning_q):empty(),qCounts:alg===3?ematrix(w.rl_learning_q_count):empty(),
+    policy:nullableVec(w.rl_learning_policy),episode:stat(0),episodeStep:stat(1),state:stat(2),
+    completed:stat(3),truncated:stat(4),decisions:stat(5),episodesFinished:stat(6),done:!!stat(7)};
+}
+const nullableNumber=x=>x<0?null:x;
+function learningTrace(w,alg){
+  const snapshot=learningState(w,alg),t=i=>w.rl_learning_transition(i);
+  const transition={episode:snapshot.episode,episodeSeed:w.rl_learning_episode_seed()>>>0,step:snapshot.episodeStep,
+    state:t(0),action:t(1),reward:t(2),nextState:t(3),terminated:!!t(4),truncated:!!t(5),
+    reason:['fixed-policy','epsilon-explore','epsilon-exploit'][t(6)]};
+  const updates=Array.from({length:w.rl_learning_update_count()},(_,i)=>{
+    const u=f=>w.rl_learning_update(i,f);
+    return {step:u(0),state:u(1),action:nullableNumber(u(2)),oldValue:u(3),target:u(4),error:u(5),
+      alpha:u(6),newValue:u(7),countBefore:u(8),countAfter:u(9),nextValue:nullableNumber(u(10)),bootstrapped:!!u(11)};
+  });
+  const count=w.rl_learning_trajectory_count();
+  const trajectory=count?Array.from({length:count},(_,i)=>{
+    const r=f=>w.rl_learning_trajectory(i,f);
+    return {step:i+1,state:r(0),action:r(1),reward:r(2),nextState:r(3),terminated:!!r(4),truncated:!!r(5),
+      returnToGo:nullableNumber(r(6)),eligible:!!r(7)};
+  }):null;
+  return {transition,updates,snapshot,trajectory,oracle:alg===3?null:{values:vec(w.rl_learning_oracle),mae:w.rl_learning_mae()}};
+}
+function learnRun(alg,seed,episodes,horizon,start=1,quarter=2,gamma=.5,alpha=.5,epsilon=.2){
+  const w=instance();
+  assert.equal(w.rl_learning_reset(alg,seed,episodes,horizon,start,quarter,gamma,alpha,epsilon),0);
+  const rows=[{snapshot:learningState(w,alg)}];
+  while(!w.rl_learning_stat(7)){
+    assert.equal(w.rl_learning_step(),0);rows.push(learningTrace(w,alg));
+    assert.ok(rows.length<=episodes*horizon+1);
+  }
+  assert.equal(w.rl_learning_step(),3);
+  return rows;
+}
+test('MC first/every visits use complete chronological observed returns, not last visit',()=>{
+  const first=learnRun(0,9,1,100),every=learnRun(1,9,1,100);
+  assert.deepEqual(first.slice(1).map(r=>r.transition.reward),[0,2,0]);
+  assert.deepEqual(first.slice(1).map(r=>r.transition.state),[1,2,1]);
+  assert.equal(first[1].transition.episodeSeed,3262916883);
+  assert.deepEqual(first[1].updates,[]);assert.deepEqual(first[2].updates,[]);
+  assert.deepEqual(first.at(-1).trajectory.map(r=>r.returnToGo),[1,2,0]);
+  assert.deepEqual(first.at(-1).trajectory.map(r=>r.eligible),[true,true,false]);
+  assert.deepEqual(first.at(-1).snapshot.values,[0,1,2]);
+  assert.deepEqual(first.at(-1).snapshot.valueCounts,[0,1,1]);
+  assert.deepEqual(every.at(-1).snapshot.values,[0,.5,2]);
+  assert.deepEqual(every.at(-1).snapshot.valueCounts,[0,2,1]);
+  assert.deepEqual(every.at(-1).trajectory.map(r=>r.eligible),[true,true,true]);
+  for(const u of every.at(-1).updates)near(u.newValue,u.oldValue+(u.target-u.oldValue)/u.countAfter);
+  for(const alg of [0,1]) {
+    const trunc=learnRun(alg,9,2,2);
+    assert.equal(trunc.at(-1).snapshot.truncated,2);assert.equal(trunc.at(-1).snapshot.completed,0);
+    assert.deepEqual(trunc.at(-1).snapshot.valueCounts,[0,0,0]);
+    assert.ok(trunc.slice(1).every(r=>r.updates.length===0));
+    assert.ok(trunc.at(-1).trajectory.every(r=>r.returnToGo===null&&!r.eligible));
+    const cycling=learnRun(alg,9,2,100,1,4);
+    assert.equal(cycling.at(-1).snapshot.truncated,2);assert.equal(cycling.at(-1).snapshot.completed,0);
+  }
+});
+test('TD immediate update, terminal reward, nonterminal cutoff bootstraps and alpha edges',()=>{
+  const td=learnRun(2,9,2,100);
+  assert.equal(td[1].updates[0].target,0);assert.equal(td[2].updates[0].target,2);
+  assert.deepEqual(td[2].snapshot.values,[0,0,1]);
+  assert.equal(td[3].updates[0].bootstrapped,false);
+  assert.equal(td[4].transition.episodeSeed,2575006578);
+  assert.equal(td[4].updates[0].nextValue,1);
+  assert.equal(td[4].updates[0].target,.5);assert.equal(td[4].updates[0].newValue,.25);
+  const partial=learnRun(2,9,2,2);
+  assert.equal(partial.at(-1).transition.truncated,true);
+  assert.equal(partial.at(-1).updates[0].bootstrapped,true);
+  assert.equal(partial.at(-1).updates[0].target,2.125);
+  assert.equal(partial.at(-1).snapshot.values[2],1.5625);
+  const alpha0=learnRun(2,9,2,100,1,2,.5,0);
+  assert.deepEqual(alpha0.at(-1).snapshot.values,[0,0,0]);
+  const alpha1=learnRun(2,9,1,100,1,2,.5,1);
+  assert.equal(alpha1[2].updates[0].newValue,2);
+  // Start2 with p=0 forces fixed Serve then harvest failure; first positive target
+  // is independent of any hidden model lookup.
+  const terminal=learnRun(2,9,1,1,1,0,.5,.5);
+  assert.equal(terminal.at(-1).transition.terminated,true);assert.equal(terminal.at(-1).transition.truncated,false);
+  assert.equal(terminal.at(-1).updates[0].nextValue,0);
+});
+test('matched prediction trajectories and exact-oracle error samples',()=>{
+  const fixtures=[[9,[.75,2],[3/7,2],[29/256,485/256]],[16,[5/16,5/2],[3/8,9/4],[1/8,25/16]],[42,[1/4,2],[1/5,2],[0,1]]];
+  for(const [seed,...expected] of fixtures){
+    const traces=[0,1,2].map(alg=>learnRun(alg,seed,4,100));
+    for(const tr of traces)assert.deepEqual(tr.slice(1).map(x=>x.transition),traces[0].slice(1).map(x=>x.transition));
+    for(let alg=0;alg<3;alg++){
+      const final=traces[alg].at(-1);near(final.snapshot.values[1],expected[alg][0]);near(final.snapshot.values[2],expected[alg][1]);
+      near(final.oracle.values[1],4/7);near(final.oracle.values[2],16/7);
+      near(final.oracle.mae,(Math.abs(expected[alg][0]-4/7)+Math.abs(expected[alg][1]-16/7))/2);
+    }
+  }
+});
+test('learning native/WASM exact transitions and updates across methods, boundaries and seeds',()=>{
+  for(const alg of [0,1,2,3])for(const seed of [0,9,16,0xffffffff])for(const [start,p,gamma,alpha,epsilon,horizon] of
+    [[1,2,.5,.5,.2,100],[2,0,0,1,1,4],[1,4,.9,0,0,8]]){
+    const traces=learnRun(alg,seed,4,horizon,start,p,gamma,alpha,epsilon);
+    const lines=execFileSync(native,['--learn',alg,seed,4,horizon,start,p,gamma,alpha,epsilon].map(String),{encoding:'utf8'}).trim().split('\n').map(JSON.parse);
+    assert.deepEqual(traces,lines);
+    for(const row of traces.slice(1))for(const u of row.updates){
+      near(u.newValue,u.oldValue+u.alpha*u.error);
+      assert.equal(u.error,u.target-u.oldValue);
+      assert.equal(u.countAfter,u.countBefore+1);
+    }
+  }
+  const w=instance();w.rl_learning_reset(2,9,2,4,1,2,.5,.5,.2);const before=learningState(w,2);
+  assert.equal(w.rl_learning_reset(2,9,0,4,1,2,.5,.5,.2),1);
+  assert.equal(w.rl_learning_reset(2,9,2,4,1,2,.5,NaN,.2),1);assert.deepEqual(learningState(w,2),before);
+});
+test('MC control updates only visited first state-action cells; frozen evaluation never changes fit',()=>{
+  const tr=learnRun(3,9,40,100);
+  assert.ok(tr.slice(1).some(r=>r.updates.length>0));
+  for(const r of tr.slice(1)){
+    assert.equal(r.oracle,null);
+    if(r.trajectory&&!r.transition.truncated){
+      const seen=new Set();for(const t of r.trajectory){
+        const k=t.state+':'+t.action;assert.equal(t.eligible,!seen.has(k));seen.add(k);
+      }
+      for(const u of r.updates)assert.equal(u.action===0||u.action===1,true);
+    }
+    if(r.transition.truncated)assert.equal(r.updates.length,0);
+  }
+  for(const mode of [0,1,2])for(const evalStart of [1,2]){
+    const w=instance();assert.equal(w.rl_control_fit(mode,9,40,100,1,2,.5,.2),0);
+    const q=ematrix(w.rl_control_fit_q),counts=ematrix(w.rl_control_fit_count),policy=nullableVec(w.rl_control_fit_policy);
+    const training=mode===0?{qValues:q,qCounts:counts,policy,completed:w.rl_learning_stat(3),truncated:w.rl_learning_stat(4),decisions:w.rl_learning_stat(5)}:null;
+    if(mode!==0)assert.equal(w.rl_learning_stat(5),0);
+    const trainSeeds=Array.from({length:40},(_,i)=>w.rl_repeat_seed(9,i)>>>0);
+    const evalSeeds=Array.from({length:4},(_,i)=>w.rl_repeat_seed(42,i)>>>0);
+    assert.equal(w.rl_control_eval_episode(trainSeeds[1],100,evalStart),1);
+    const rows=[];
+    for(const seed of evalSeeds){
+      assert.equal(w.rl_control_eval_episode(seed,100,evalStart),0);
+      const s=w.rl_control_eval_stat;
+      rows.push({seed,steps:s(0),totalReward:s(1),discountedReturn:s(2),terminated:!!s(3),truncated:!!s(4)});
+      assert.deepEqual(ematrix(w.rl_control_fit_q),q);assert.deepEqual(ematrix(w.rl_control_fit_count),counts);
+      assert.deepEqual(nullableVec(w.rl_control_fit_policy),policy);
+    }
+    if(mode===1)assert.ok(rows.every(r=>r.steps===evalStart&&r.discountedReturn===(evalStart===1?2:3)));
+    new Float64Array(w.memory.buffer,w.rl_mdp_metrics_ptr(),rows.length).set(rows.map(r=>r.discountedReturn));
+    assert.equal(w.rl_mdp_summarize(rows.length),0);
+    const summary={n:rows.length,mean:w.rl_mdp_summary(0),min:w.rl_mdp_summary(1),max:w.rl_mdp_summary(2)};
+    const lines=execFileSync(native,['--control-eval',mode,9,40,100,1,2,.5,.2,42,4,100,evalStart].map(String),
+      {encoding:'utf8'}).trim().split('\n').map(JSON.parse);
+    assert.deepEqual({training,policy,trainSeeds,evalSeeds,rows,summary},{...lines[0],rows:lines.slice(1,-1),summary:lines.at(-1)});
+  }
+  // A different base can generate the same mixed episodes: guard full intersection.
+  assert.throws(()=>execFileSync(native,['--control-eval',0,9,40,100,1,2,.5,.2,(9+0x9e3779b9)>>>0,4,100,1].map(String)));
+});
+
+test('learning worst-case capped budget and summary bounds remain finite and bounded',()=>{
+  const w=instance();
+  assert.equal(w.rl_learning_run(2,0,100,100,1,4,.95,.5,.2),0);
+  assert.equal(w.rl_learning_stat(5),10000);assert.equal(w.rl_learning_stat(4),100);
+  assert.ok(vec(w.rl_learning_value).every(v=>Number.isFinite(v)&&v>=0&&v<=40));
+  assert.equal(w.rl_mdp_summarize(1),11);assert.equal(w.rl_mdp_summarize(101),11);
+  new Float64Array(w.memory.buffer,w.rl_mdp_metrics_ptr(),2).set([0,Infinity]);assert.equal(w.rl_mdp_summarize(2),11);
 });
