@@ -236,7 +236,7 @@ async function evaluatePolicy(page,{mode,trainSeed=16,trainHorizon=40,epsilon=.2
   if(await input.isEnabled())await input.fill(String(value));
   else await expect(input).toHaveValue(String(value)); // baseline shares declared settings even if no fitting
  }
- await btn(page,'Run evaluation').click();await expect(page.locator('#eval-status')).toContainText(/complete/i);
+ await btn(page,'Run evaluation').click();await expect(page.locator('#eval-status')).toContainText(/^Evaluation complete —/i);
  let training=null,frozen=null;
  if(mode.includes('epsilon')){
   const trained=contextFixture({mode,seed:trainSeed,horizon:trainHorizon,epsilon});
@@ -248,8 +248,9 @@ async function evaluatePolicy(page,{mode,trainSeed=16,trainHorizon=40,epsilon=.2
   const seed=mixedSeed(evalSeed,i);
   return rawRow(seed,evalHorizon,contextFixture({mode,seed,horizon:evalHorizon,epsilon,frozen}));
  });
+ await expect(page.locator('#eval-results tbody tr')).toHaveCount(trials);
  const archive=await download(page,'Export evaluation');
- expect(archive).toMatchObject({backend:'WebAssembly',engineVersion:'context-study-v1',stopReason:'complete',
+ expect(archive).toMatchObject({schemaVersion:1,kind:'rl-lab-frozen-evaluation',backend:'WebAssembly',engineVersion:'context-study-v1',stopReason:'complete',
    config:{mode,trainSeed,trainHorizon,epsilon,evalSeed,evalHorizon,trials},training,rows:expected,
    policyActions:mode==='uniform'?null:mode==='fixed'?[0,0]:frozen,
    holdoutSeeds:expected.map(row=>row.seed),
