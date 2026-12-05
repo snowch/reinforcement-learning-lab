@@ -25,7 +25,7 @@
       ],
       "interpretation": [
         "The actual paired run at p=.75 gives Forward 1.835 mean discounted, Detour 1.6 and Uniform 1.705. Here the prescribed eight trials happen to agree with the known-model Forward expectation; this need not occur. Some Goal arrivals have both Gymnasium stopping flags true when arrival coincides with the limit.",
-        "The exact model planner compares the three possible deterministic routes. When the model is known and small, this may make experience-based learning unnecessary. A fixed rule may be easier to inspect and maintain. A good comparison includes complexity, cost and independent task metrics, not just average reward."
+        "The exact model planner compares the three relevant deterministic policy maps. When the model is known and small, this may make experience-based learning unnecessary. A fixed rule may be easier to inspect and maintain. A good comparison includes complexity, cost and independent task metrics, not just average reward."
       ],
       "change": [
         "Change CROSSING from 0.75 to 0.25 and Run code. Keep seeds, policies, discount and limit fixed. Inspect sampled outcomes and known-model expectations again. Restore Starter by changing it back or opening Source and run details and selecting Restore draft."
@@ -59,7 +59,7 @@
       ],
       "prediction": "If you change only HOLDOUT_CROSSING, should the selected checkpoint or fitted action map change? Why?",
       "instructions": [
-        "Run Starter. In Program output inspect the training trajectory (one row per episode) and the final cumulative decisions. Then inspect the three validation means and Selected checkpoint and frozen map.",
+        "Run Starter. In Program output inspect the training curve (one row per episode) and the final cumulative decisions. Then inspect the three validation means and Selected checkpoint and frozen map.",
         "Compare the frozen test policy on the final holdout with the Always Forward and Detour baselines. Look for Training Q and visits unchanged by evaluation. The program checks disjoint seed sets and unchanged arrays."
       ],
       "interpretation": [
@@ -137,12 +137,12 @@
       ],
       "prediction": "Can two different learned Q tables lead to the same greedy map and test performance? Predict whether removing continuation necessarily changes the final score.",
       "instructions": [
-        "Select Starter. Inspect full_target and ablation_target near the top; Run code. Compare both training curves by cumulative decisions and inspect the two frozen maps and holdout raw outcomes. Do not mistake the budget stop for a natural terminal.",
+        "Select Starter. Inspect full_target and ablation_target near the top; Run code. Compare both training curves by cumulative decisions and inspect the two frozen maps, Q rows and holdout raw outcomes. Do not mistake the budget stop for a natural terminal.",
         "Check the actual fixture updates 1.1 and −.25, and the message that repeating the full run matches. Experiment manifest prints recorded settings, raw data, Q, visits and maps as JSON.",
         "Open Source and run details. Download run preserves the actual last run’s source and output. Download source saves the selected draft. Keep these together if you want to audit the comparison later."
       ],
       "interpretation": [
-        "For the prepared case both frozen maps choose Forward, and holdout outcomes agree. The arithmetic update difference is still real; equal final scores do not establish continuation is unimportant on other tasks. Examine Q values in the manifest. Both variants were allowed exactly48 training decisions; their policies can nonetheless visit different states and consume random draws differently.",
+        "For the prepared case both frozen maps choose Forward, and holdout outcomes agree. The arithmetic update difference is still real; equal final scores do not establish continuation is unimportant on other tasks. Examine the actual Q rows alongside the legal masks. Zero in an unavailable column is merely initialization; the policy cannot use that action. Both variants were allowed exactly48 training decisions; their policies can nonetheless visit different states and consume random draws differently.",
         "Even a deterministic repeat and passing fixture are not enough to prove overall scientific conclusions. A code change should have an independently reasoned expected effect on small examples, then be evaluated under multiple predeclared seeds and plausible assumptions."
       ],
       "change": [
@@ -169,7 +169,7 @@
       "objective": "Find unsupported context/action cells and explain why logged feedback alone cannot identify arbitrary policy outcomes.",
       "intro": [
         "Offline logs record what happened under earlier decisions, not what would have happened for every possible action. A context can influence both the chosen action and the outcome; this can produce confounding, a misleading association between activity and reward. Even observed context may omit other relevant conditions. Chapter 4’s personal tool records only the activity actually performed and real feedback, not counterfactuals.",
-        "This program generates a fictional study journal with actual Gymnasium steps and NumPy random draws. The stationary success chances are New: Recall .25, Explain .75; Practised: Recall .75, Explain .25. The Selective policy always chooses Explain for New and Recall for Practised; the Uniform policy is a separate simulated collection with random decisions. Context and environment draws have distinct streams; neither policy observes unchosen outcomes.",
+        "This program generates a fictional study journal with actual Gymnasium steps and NumPy random draws. The stationary success chances are New: Recall .25, Explain .75; Practised: Recall .75, Explain .25. The Selective policy always chooses Explain for New and Recall for Practised; the Uniform policy is a separate simulated collection with random decisions. Context and environment draws have distinct streams; neither policy observes unchosen outcomes. The two collections use the same declared context and environment seeds but different behavior, not two statistically independent samples.",
         "Coverage means having evidence for the relevant context/action combinations. No observed reward in a cell means unknown, not zero. A logging policy with random assignment may improve coverage, but finite data and missing context still limit conclusions. Drift means rates change over the time of collection; pooling early and later feedback can hide that change."
       ],
       "workedExample": [

@@ -12,15 +12,19 @@ def ablation_target(reward, terminated, next_max, gamma):
     ABLATION_LINE
 
 # RUN_EXPERIMENT
+assert set(range(TRAIN_SEED, TRAIN_SEED+MAX_EPISODES)).isdisjoint(HOLDOUT_SEEDS), "Keep training and holdout disjoint."
 results = {}
 for name, target in (("full", full_target), ("no continuation", ablation_target)):
     q, visits, curve, _ = train(MAX_EPISODES, target, CROSSING, TRAIN_SEED, LIMIT, GAMMA, ALPHA, EPSILON, DECISION_BUDGET)
     policy = freeze(q)
     holdout = evaluate(policy, CROSSING, HOLDOUT_SEEDS, LIMIT, GAMMA)
     print(name, "frozen policy", policy)
-    print("training: episode, cumulative decisions, discounted, budget stop")
+    print("Q rows (state, legal mask, estimates):")
+    for state in range(3):
+        print(STATES[state], allowed(state).tolist(), q[state].round(4).tolist())
+    print("training: episode, cumulative decisions, discounted, terminal, cutoff, budget stop")
     for row in curve:
-        print(row["episode"], row["decisions"], round(row["discounted"], 4), row["budget_stop"])
+        print(row["episode"], row["decisions"], round(row["discounted"], 4), row["terminated"], row["truncated"], row["budget_stop"])
     assert curve[-1]["decisions"] == DECISION_BUDGET
     describe("holdout", holdout)
     results[name] = dict(q=q.tolist(), visits=visits.tolist(), curve=curve, policy=policy, holdout=holdout)
@@ -34,7 +38,7 @@ print("Repeat with declared settings matches all recorded results.")
 manifest = dict(gymnasium=gym.__version__, numpy=np.__version__, model="detour-v1",
                 training_seed=TRAIN_SEED, max_episodes=MAX_EPISODES, decision_budget=DECISION_BUDGET, holdout_seeds=HOLDOUT_SEEDS,
                 crossing=CROSSING, limit=LIMIT, gamma=GAMMA, alpha=ALPHA, epsilon=EPSILON,
-                results=results)
+                legal_mask=[allowed(state).tolist() for state in range(4)], results=results)
 print("Experiment manifest:", json.dumps(manifest))
 # Arithmetic check tests the same functions used by training.
 full = 0.5 + 0.5 * (full_target(-1, False, 3, 0.9) - 0.5)

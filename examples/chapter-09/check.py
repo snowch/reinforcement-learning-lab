@@ -66,6 +66,9 @@ for slug, wrong, right, failure, original_evidence, changed_evidence in cases:
             assert set(row["seed"] for row in result["curve"]).isdisjoint(manifest["holdout_seeds"])
             assert [row["seed"] for row in result["holdout"]] == manifest["holdout_seeds"]
         assert full["holdout"] == ablated["holdout"]
+        assert manifest["legal_mask"] == [[True, True], [True, True], [True, False], [False, False]]
+        overlap = run((path / "starter.py").read_text().replace("TRAIN_SEED, MAX_EPISODES, DECISION_BUDGET = 16", "TRAIN_SEED, MAX_EPISODES, DECISION_BUDGET = 73"))
+        assert overlap.returncode != 0 and "Keep training and holdout disjoint." in overlap.stderr
         assert "Repeat with declared settings matches all recorded results." in starter.stdout
     if slug == "limits-of-old-logs":
         for out in (starter.stdout, reference.stdout):

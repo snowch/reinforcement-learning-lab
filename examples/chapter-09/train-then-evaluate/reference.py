@@ -162,7 +162,7 @@ assert set(VALIDATION_SEEDS).isdisjoint(HOLDOUT_SEEDS)
 q, visits, curve, snapshots = train(max(CHECKPOINTS), q_target, TRAIN_CROSSING,
                                     TRAIN_SEED, LIMIT, GAMMA, ALPHA, EPSILON)
 print("Training seeds", sorted(train_seeds))
-print("Training trajectory: episode, cumulative decisions, return, discounted")
+print("Training curve: episode, cumulative decisions, return, discounted")
 for row in curve:
     print(row["episode"], row["decisions"], row["total"], round(row["discounted"], 4))
 print("Validation: checkpoint selection uses these seeds only", VALIDATION_SEEDS)
