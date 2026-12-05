@@ -502,3 +502,34 @@ test('matched prediction seeds compare actual MC and TD values/errors with exact
  expect(width.width).toBeLessThanOrEqual(width.view);
  await testInfo.attach('prediction-320.png',{body:await page.screenshot({fullPage:true,caret:'initial'}),contentType:'image/png'});
 });
+
+test('bounded long learning job pauses, resumes, cancels and rejects stale trace after edit',async({page})=>{
+ await lesson(page,'update-before-episode-end');
+ await panel(page,'harvest-probability').selectOption('1');
+ // The H,S prediction rule cycles under perfect fictional harvest. A long
+ // bounded request gives enough time to exercise actual worker lifecycle.
+ await prepareLearning(page,{algorithm:'td0',episodes:100,horizon:100});
+ await button(page,'Run learning').click();
+ await expect(panel(page,'learn-status')).toContainText(/Running learning/i);
+ await expect.poll(async()=>Number(await panel(page,'learn-decisions').textContent())).toBeGreaterThan(0);
+ await expect(button(page,'Run')).toBeDisabled();
+ await button(page,'Pause learning').click();
+ await expect(panel(page,'learn-status')).toContainText(/Paused/i);
+ const atPause=Number(await panel(page,'learn-decisions').textContent());
+ await new Promise(resolve=>setTimeout(resolve,200)); // one requested step may finish
+ const paused=Number(await panel(page,'learn-decisions').textContent());
+ expect(paused).toBeGreaterThanOrEqual(atPause);expect(paused).toBeLessThanOrEqual(atPause+1);
+ await new Promise(resolve=>setTimeout(resolve,250));
+ await expect(panel(page,'learn-decisions')).toHaveText(String(paused));
+ await button(page,'Resume learning').click();
+ await expect.poll(async()=>Number(await panel(page,'learn-decisions').textContent())).toBeGreaterThan(paused);
+ await button(page,'Cancel learning').click();await expect(panel(page,'learn-status')).toContainText(/Cancelled/i);
+ const cancelled=await learningArchive(page);
+ expect(cancelled.stopReason).toBe('cancelled');expect(cancelled.traces.at(-1).snapshot.done).toBe(false);
+ const finalCount=Number(await panel(page,'learn-decisions').textContent());
+ await new Promise(resolve=>setTimeout(resolve,250));await expect(panel(page,'learn-decisions')).toHaveText(String(finalCount));
+ await panel(page,'learn-gamma').fill('0.25');
+ await expect(panel(page,'learn-config')).toContainText(/previous.*settings changed/i);
+ const stale=await learningArchive(page);expect(stale.config.gamma).toBe(.5);
+ await button(page,'Reset learning').click();await expect(button(page,'Export learning')).toBeDisabled();
+});
