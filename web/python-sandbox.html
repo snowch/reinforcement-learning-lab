@@ -1,10 +1,21 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Isolated Python runner</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' 'unsafe-eval' blob: https://snowch.github.io http://localhost:* http://127.0.0.1:*; worker-src blob:; connect-src 'self' https://snowch.github.io http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'">
 </head><body><script>
 /* Must be embedded with sandbox=allow-scripts (without allow-same-origin).
    The classic blob worker inherits the restrictive CSP. PyTorch's
    Emscripten dynamic linker needs unsafe-eval; there is no GPU/process API. */
+// WebKit resolves CSP 'self' against the sandbox's opaque origin; explicit
+// Pages and loopback sources in the static policy permit the trusted boot.
+// Intersect that policy with this exact frame URL origin before accepting any
+// messages or creating a worker. Never use a scheme-wide network allowance.
+const frameURL=new URL(location.href);
+if(!['https:','http:'].includes(frameURL.protocol))throw Error('The Python runner requires an HTTP(S) static site.');
+const actualOrigin=frameURL.origin;
+const strictPolicy=document.createElement('meta');
+strictPolicy.httpEquiv='Content-Security-Policy';
+strictPolicy.content=`default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: ${actualOrigin}; worker-src blob:; connect-src ${actualOrigin}; base-uri 'none'; form-action 'none'`;
+document.head.append(strictPolicy);
 let child=null, token=null, started=false;
 const bridge='rl-python-bridge-v1';
 const send=(event)=>parent.postMessage({bridge,token,event},'*');

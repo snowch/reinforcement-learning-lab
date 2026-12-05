@@ -102,7 +102,15 @@ iframe with `sandbox="allow-scripts"` and **without allow-same-origin**. It has
 an opaque browser origin and cannot access the application's origin-specific
 DOM or storage. A classic blob Worker (not a same-origin Worker directly)
 inherits the iframe CSP. That CSP denies external-origin connections and
-restricts worker/script origins. PyTorch's Emscripten dynamic linker requires
+restricts worker/script origins. WebKit resolves CSP `'self'` in the opaque
+frame against its null origin; the static policy explicitly names the course
+Pages host (`https://snowch.github.io`) and the development loopback hosts
+(`http://localhost`, `http://127.0.0.1`, any local serve port). Before
+accepting any messages or making a request, the trusted frame adds a second
+policy intersecting those permissions with the exact URL origin (including
+port) of this loaded frame. No arbitrary scheme-wide origin is allowed.
+Alternate static hosts may need to update the explicit WebKit allowlist;
+these are deliberately not enabled by default. PyTorch's Emscripten dynamic linker requires
 `unsafe-eval`; testing with only `wasm-unsafe-eval` failed real dynamic-link
 loading, so the requirement is explicitly documented. The ordinary Pyodide
 `js` module is given a minimal CPU-only capability object, no real browser

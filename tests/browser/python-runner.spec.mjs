@@ -114,6 +114,14 @@ test('Stop terminates a real nonterminating Python loop and a fresh worker recov
  await expect(frame).toHaveAttribute('sandbox','allow-scripts');
  const isolation=await frame.evaluate(f=>{try{void f.contentWindow.document;return false;}catch(e){return e.name==='SecurityError';}});
  expect(isolation).toBe(true);
+ // WebKit treats 'self' in an opaque frame as null; it needs explicit
+ // deployment/loopback sources, intersected before any worker with the
+ // exact loaded frame URL origin. Never grant a general HTTP(S) source.
+ const policies=await frame.contentFrame().locator('meta[http-equiv="Content-Security-Policy"]').evaluateAll(nodes=>nodes.map(node=>node.content));
+ const origin=new URL(page.url()).origin;
+ expect(policies).toHaveLength(2);
+ expect(policies[1].split(';').map(d=>d.trim())).toContain('connect-src '+origin);
+ expect(policies[1]).not.toContain('http: https:');
  await button(page,'Stop').click();
  await expect(frame).toHaveCount(0);await expect(field(page,'status')).toHaveText('Stopped.');
  await expect(field(page,'output')).toContainText('loop started');
