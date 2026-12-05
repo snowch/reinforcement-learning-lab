@@ -53,7 +53,7 @@
       ],
       "objective": "Use the actual stopping flags to distinguish a natural endpoint from a decision limit, and implement a simple policy with manual choices.",
       "intro": [
-        "A delivery takes a sequence of decisions. A policy tells the agent which action to choose. You can follow a rule manually or let the computer follow one for you. A fixed policy need not learn: in this model Fixed always selects Move toward customer. Random chooses either movement with equal chance using an apparently random number; neither automatic mode learns from reward.",
+        "A delivery takes a sequence of decisions. A policy tells the agent which action to choose. You can follow a rule manually or let the computer follow one for you. A fixed policy need not learn: in this model Fixed always selects Move toward customer. Random is designed to pick either movement with equal chance using a repeatable generator of apparently random numbers; neither automatic mode learns from reward.",
         "An episode is an interaction sequence from its start to a natural end, such as reaching Customer. We can also record just part of one if we set a limit. The horizon is the maximum number of decisions allowed in a trial; it is set by Decisions. A route may end earlier than its horizon. When a move reaches Customer exactly at the limit, we classify the end as natural (Terminated Yes, Truncated No)."
       ],
       "workedExample": [

@@ -71,7 +71,7 @@
         "Discounting a reward changes that reward's contribution to the mathematical objective. Even a negative discounted return is not an execution error. For longer sequences the weight may become small, which can make the delayed effects of a decision less important to the chosen objective."
       ],
       "change": [
-        "Keep Decisions 4, select Manual in Mode and Reset. Step through Move toward customer, Move toward depot, Move toward customer and Move toward customer again. Compare the discounted return of the detour at γ = 0.5 with its undiscounted return.",
+        "Keep Decisions 4, select Manual in Mode and Reset. Step through Move toward customer, Move toward depot, Move toward customer and Move toward customer again. Set Discount (gamma) back to 0.5 without running again. Compare Discounted return with Undiscounted return for the detour.",
         "Use the individual contribution rows to explain why this detour's later bonus receives a smaller weight than the bonus on the direct route."
       ],
       "exercise": "Return mentally to the battery exercise. Sending twice produced rewards [2, 0], while charging then sending produced [0, 5]. Calculate both discounted returns at γ = 0.5 and γ = 0.25. Which policy is favoured by each mathematical objective? Explain why changing gamma cannot change stored energy in the environment. To check your calculation through execution, optionally open Playground, select Two-opportunity battery in Environment, set Decisions 2 and Manual mode, and Reset. Use Step to run each action sequence (reset between them) and the Returns panel to compare discounts.",
@@ -112,7 +112,7 @@
       ],
       "interpretation": [
         "Each seed produces a repeatable trajectory. The comparison collects different seeded runs, with the same four-decision budget and policy. A sample mean can agree with the model expectation even when the individual returns differ. The mean summarises variation rather than making it disappear.",
-        "These seeds are generated deterministically from a base seed so you can reproduce the set. A larger collection may give a more useful picture of variation, but a particular increase in sample size does not guarantee that its mean moves toward the expectation. These are simulated trials, not statistically independent human measurements."
+        "These seeds are generated deterministically from a base seed to spread the starting values and make the set reproducible. Different seeds do not prove the trials are statistically independent. A larger collection may give a more useful picture of variation, but a particular increase in sample size does not guarantee that its mean moves toward the expectation. These are simulated trials, not independent measurements of people."
       ],
       "change": [
         "Keep Decisions 4, Base seed 1 and Comparison policy Fixed. Increase Trials from 4 to 5 and select Run comparison.",
