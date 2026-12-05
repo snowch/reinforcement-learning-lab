@@ -546,7 +546,9 @@ test('bounded long learning job pauses, resumes, cancels and rejects stale trace
 
 
 test('imported energy trajectory setup and nested sequential tools stay tab-only and restore original saved drafts',async({page})=>{
- await lesson(page,'returns-from-experience');
+ await page.goto('playground/');
+ await expect(button(page,'Reset')).toBeEnabled();
+ await panel(page,'environment').selectOption('energy-mdp-v1');
  await mainSettings(page,{seed:9,policy:'fixed',start:1});
  await button(page,'Run').click();
  await expect(panel(page,'run-status')).toContainText(/Complete/);
@@ -607,5 +609,6 @@ test('imported energy trajectory setup and nested sequential tools stay tab-only
  await applyImport();
  await page.reload();
  await expect(button(page,'Reset')).toBeEnabled();
+ await panel(page,'environment').selectOption('energy-mdp-v1');
  await assertOriginal();
 });
