@@ -128,7 +128,12 @@ test('voluntary local study: consent, custom activities, override, delayed zero 
   await button(page,'Suggest activity').click();
   await expect(field(page,'suggestion')).toContainText(/no scored evidence/i);
   await expect(field(page,'suggestion')).toContainText(/50%/);
+  await field(page,'usefulness').selectOption('5');
+  await field(page,'request-recall').check();
   await button(page,'Skip decision').click();
+  await expect(field(page,'chosen')).toHaveValue('');
+  await expect(field(page,'usefulness')).toHaveValue('');
+  await expect(field(page,'request-recall')).not.toBeChecked();
   await counts(page,2,1,0);
 
   await settings(page,{mode:'random',outcome:'recall'});
@@ -176,6 +181,11 @@ test('voluntary local study: consent, custom activities, override, delayed zero 
   await expect(field(page,'active')).toBeHidden();
   expect(await page.evaluate(key=>localStorage.getItem(key),STORE)).toBeNull();
   expect(await page.evaluate(()=>localStorage.getItem('rl-lab:v1:draft:qa-private-preserve'))).toBe('unrelated lesson draft');
+  // A later deliberate new experiment must show ordinary saved status, not
+  // the stale claim that all records have been removed.
+  await create(page,{title:'New after clear',origin:'practice'});
+  await expect(field(page,'storage')).toContainText(/Saved on this browser profile/);
+  expect(JSON.parse(await page.evaluate(key=>localStorage.getItem(key),STORE)).projects).toHaveLength(1);
 });
 
 test('personal imports reject malformed/oversized files and CSV neutralizes formula-like entered text',async({page})=>{
@@ -216,4 +226,27 @@ test('personal store denied save stays tab-only with clear warning and export; u
   expect(await page.evaluate(key=>localStorage.getItem(key),STORE)).toBeNull();
   await page.reload();await expect(field(page,'controls')).toBeVisible();
   await expect(field(page,'active')).toBeHidden(); // warning accurately promised only this tab
+});
+
+
+test('two tabs do not silently overwrite personal device data; conflict warning and local export survive',async({page,context})=>{
+  await openTool(page);
+  await create(page,{title:'QA two-tab fixture',origin:'practice'});
+  await activity(page,'First approved option');
+  const second=await context.newPage();
+  await openTool(second);
+  await expect(field(second,'project-name')).toHaveText('QA two-tab fixture');
+  await activity(page,'Saved by first tab');
+  await activity(second,'Local conflicting tab option');
+  await expect(field(second,'storage')).toContainText(/another tab/i);
+  await expect(field(second,'storage')).toContainText(/export before closing/i);
+  const conflict=await projectArchive(second);
+  const device=JSON.parse(await page.evaluate(key=>localStorage.getItem(key),STORE)).projects[0];
+  expect(conflict.project.activities.map(a=>a.name)).toContain('Local conflicting tab option');
+  expect(device.activities.map(a=>a.name)).toContain('Saved by first tab');
+  expect(device.activities.map(a=>a.name)).not.toContain('Local conflicting tab option');
+  await second.reload();await expect(field(second,'controls')).toBeVisible();
+  await expect(field(second,'activities')).toContainText('Saved by first tab');
+  await expect(field(second,'activities')).not.toContainText('Local conflicting tab option');
+  await second.close();
 });
