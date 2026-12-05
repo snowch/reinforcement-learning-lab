@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
+const manifest = JSON.parse(await readFile('dist/asset-manifest.json','utf8'));
+const seen = new Set();
+let compressed = 0;
+let wasm = 0;
+for (const file of manifest.files) {
+  assert(!seen.has(file.path), 'duplicate path: '+file.path);
+  seen.add(file.path);
+  const bytes = await readFile('dist/'+file.path);
+  assert.equal(bytes.length, file.bytes);
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), file.sha256);
+  if (/\.(m?js|css|wasm)$/.test(file.path)) compressed += gzipSync(bytes).length;
+  if (file.path.endsWith('.wasm')) { assert(WebAssembly.validate(bytes), file.path); wasm++; }
+  if (file.path.endsWith('.html')) {
+    const html=bytes.toString('utf8');
+    assert(/<html[^>]+lang=/.test(html), 'missing html lang '+file.path);
+    assert(!/<(?:script|link)[^>]+(?:src|href)=["']https?:/i.test(html), 'external script/style '+file.path);
+  }
+}
+assert(seen.has('index.html'));
+assert(wasm>0,'no real WASM module in site');
+assert(compressed <= 500_000, 'initial site runtime assets exceed 500 KB gzip');
+console.log(`Verified ${seen.size} assets, ${wasm} WASM module(s); total compressed JS/CSS/WASM: ${compressed} bytes`);
