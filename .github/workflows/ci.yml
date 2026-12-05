@@ -24,6 +24,8 @@ jobs:
       - run: npm run build
       - run: npm --prefix engine test
       - run: npm run test:data
+      - run: node --test tests/python-runner-page.test.mjs
+      - run: python3 examples/chapter-07/generate.py --check
       - run: npm run check
       - name: Verify distributed engine source archive
         run: |
