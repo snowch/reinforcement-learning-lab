@@ -22,7 +22,15 @@ jobs:
       - run: npm ci --prefix engine --ignore-scripts
       - run: npm run build
       - run: npm --prefix engine test
+      - run: npm run test:data
       - run: npm run check
+      - name: Verify distributed engine source archive
+        run: |
+          mkdir /tmp/engine-source-archive
+          tar -xzf dist/source/engine-source.tar.gz -C /tmp/engine-source-archive
+          npm ci --prefix /tmp/engine-source-archive/engine --ignore-scripts
+          npm --prefix /tmp/engine-source-archive/engine test
+          cmp dist/assets/engine.wasm /tmp/engine-source-archive/engine/engine.wasm
       - name: Reproducible build
         run: |
           cp dist/asset-manifest.json /tmp/first-manifest.json
@@ -43,11 +51,17 @@ jobs:
       matrix:
         include:
           - browser: chromium
-            projects: --project=chromium-desktop --project=chromium-tablet --project=chromium-phone --project=chromium-narrow
+            project: chromium-desktop
+          - browser: chromium
+            project: chromium-tablet
+          - browser: chromium
+            project: chromium-phone
+          - browser: chromium
+            project: chromium-narrow
           - browser: firefox
-            projects: --project=firefox-desktop
+            project: firefox-desktop
           - browser: webkit
-            projects: --project=webkit-desktop
+            project: webkit-desktop
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -60,11 +74,11 @@ jobs:
           path: dist
       - run: npm run check
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - run: npm run test:browser -- ${{ matrix.projects }}
+      - run: npm run test:browser -- --project=${{ matrix.project }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: browser-evidence-${{ matrix.browser }}
+          name: browser-evidence-${{ matrix.project }}
           path: |
             test-results/
             playwright-report/
