@@ -31,7 +31,7 @@ function banditFixture({
   let cumulativeRegret = 0, total = 0;
   const rows = [];
   const observation = () => {
-    const means = counts.map((n, i) => n ? sums[i] / n : 0);
+    const means = counts.map((n, i) => n ? sums[i] / n : null);
     return {
       counts: [...counts], means,
       sampleSD: counts.map((n, i) => n >= 2 ? Math.sqrt(n / (n - 1) * means[i] * (1 - means[i])) : null),
@@ -39,8 +39,8 @@ function banditFixture({
   };
   for (let t = 0; t < horizon; ++t) {
     const branchDraw = policy(), uniform = Number(policy() >= .5);
-    const before = observation(), means = before.means;
-    const observed = counts.map((n, i) => n ? means[i] : null);
+    const before = observation(), observed = before.means;
+    const means = observed.map(value => value ?? 0);
     const greedy = means[0] >= means[1] ? 0 : 1;
     let action, reason, estimates = [null, null], bonuses = [null, null], scores = [null, null];
     if (mode === 'manual') { action = manualActions[t]; reason = 'manual'; }
@@ -156,8 +156,8 @@ async function assertTrace(page, fixture, environment) {
     const row = archive.transitions[i];
     expect(row).toMatchObject({ step: f.step, action: f.action, reward: f.reward,
       terminated: f.terminated, truncated: f.truncated,
-      observation: { counts: f.before.counts, steps: i },
-      nextObservation: { counts: f.after.counts, steps: i + 1, totalReward: f.total },
+      observation: { counts: f.before.counts, steps: i, actionMask:[true,true] },
+      nextObservation: { counts: f.after.counts, steps: i + 1, totalReward: f.total, actionMask:f.truncated?[false,false]:[true,true] },
       info: { decisionReason: f.reason, oracle: { probabilities: f.probabilities,
         regretIncrement: f.regretIncrement, cumulativeRegret: f.cumulativeRegret, regime: f.regime } },
     });
