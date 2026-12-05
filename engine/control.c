@@ -86,15 +86,23 @@ int rl_tabular_step(void) {
         policy_rng=bandit_mix32(seed ^ UINT32_C(0xc8013ea4));
         a=choose_route(0,tab.q,tab.epsilon,&policy_rng,&reason);
     }
+    /* Explicit index bounds at the point of use, even though the reset,
+       legal-action selector and transition model establish these invariants.
+       Fail before committing the staged state if an invariant is violated. */
+    if (s<0 || s>=3 || a<0 || a>=2 || !detour_allowed(s,a)) return RL_ACTION;
     int next,reward,next_action=-1,next_reason=-1;
     detour_transition(tab.quarter,s,a,bandit_draw(&env_rng),&next,&reward);
+    if (next<0 || next>3) return RL_ACTION;
     step++;
     int term=next==3,trunc=!term && step>=tab.limit;
     double next_policy=0.0,next_max=0.0,nq[2]={0,0};
     if (!term) {
         next_action=choose_route(next,tab.q,tab.epsilon,&policy_rng,&next_reason);
+        int max_action=greedy_route(next,tab.q);
+        if (next_action<0 || next_action>=2 || max_action<0 || max_action>=2 ||
+            !detour_allowed(next,next_action) || !detour_allowed(next,max_action)) return RL_ACTION;
         next_policy=tab.q[next][next_action];
-        next_max=tab.q[next][greedy_route(next,tab.q)];
+        next_max=tab.q[next][max_action];
         for(int i=0;i<2;i++) if(detour_allowed(next,i)) nq[i]=tab.q[next][i];
     }
     double old=tab.q[s][a];
