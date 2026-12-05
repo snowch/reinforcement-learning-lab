@@ -27,6 +27,7 @@ jobs:
       - run: node --test tests/python-runner-page.test.mjs
       - run: python3 examples/chapter-03/generate.py --check
       - run: python3 examples/chapter-04/generate.py --check
+      - run: python3 examples/chapter-05/generate.py --check
       - run: python3 examples/chapter-07/generate.py --check
       - run: python3 examples/chapter-09/generate.py --check
       - run: npm run check

@@ -1,0 +1,32 @@
+P = P_VALUE           # probability Harvest succeeds
+START = START_VALUE       # starting level
+SEED = 2
+LIMIT = 8
+ACTIONS = [HARVEST]  # choose the actions to actually execute
+
+# RUN_EXPERIMENT
+assert 0 <= P <= 1 and 1 <= LIMIT <= 100
+assert START in (1, 2)
+for action in (HARVEST, SERVE):
+    row = model_row(START, action, P)
+    assert np.isclose(sum(item[2] for item in row), 1)
+    print(f"Level {START} / {NAMES[action]} model row (not sampled):")
+    for nxt, reward, prob in row:
+        print(f"  next {nxt}, reward {reward}, probability {prob:.2f}")
+
+print("Actual chosen actions, seed", SEED)
+rng = np.random.default_rng(SEED)
+state, rows = START, []
+for i, action in enumerate(ACTIONS, 1):
+    row = sample_step(state, action, P, rng, i, LIMIT)
+    rows.append(row)
+    state = row[3]
+    if row[4] or row[5]:
+        break
+display_trace(rows)
+if state == 0:
+    print("Natural terminal: no available actions.")
+elif rows and rows[-1][5]:
+    print("External cutoff, although the next level has available actions.")
+else:
+    print("Chosen action list finished; this alone is not a model terminal or cutoff.")

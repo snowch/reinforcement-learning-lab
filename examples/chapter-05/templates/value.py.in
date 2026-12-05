@@ -1,0 +1,30 @@
+P, SEED = 0.5, 2
+GAMMA = GAMMA_VALUE
+LIMIT = 8
+
+
+def discounted_return(rewards, gamma):
+    return sum(gamma ** t * reward for t, reward in enumerate(rewards))
+
+# RUN_EXPERIMENT
+settings(P, GAMMA, LIMIT)
+hand = discounted_return([3, 1], .5)
+print("Hand rewards [3, 1] discounted return", hand)
+assert np.isclose(hand, 3.5)
+values = evaluate_policy([SERVE, SERVE], P, GAMMA)
+print("Known-model Serve values:", np.round(values, 6).tolist())
+for start in (1, 2):
+    rows = list(experience(start, P, SEED, LIMIT, always_serve))
+    rewards = [row[2] for row in rows]
+    observed = discounted_return(rewards, GAMMA)
+    print("Actual Serve start", start, "rewards", rewards, "return", observed)
+    assert np.isclose(observed, values[start])
+
+# A different fixed policy can have stochastic returns.
+other = evaluate_policy([HARVEST, SERVE], P, GAMMA)
+print("Known-model Harvest/Serve values:", np.round(other, 6).tolist())
+for seed in (SEED, 9):
+    rows = list(experience(1, P, seed, LIMIT, fixed_harvest_serve))
+    print("Actual Harvest/Serve seed", seed, "rewards", [row[2] for row in rows],
+          "return", discounted_return([row[2] for row in rows], GAMMA),
+          "terminal", rows[-1][4], "cutoff", rows[-1][5])

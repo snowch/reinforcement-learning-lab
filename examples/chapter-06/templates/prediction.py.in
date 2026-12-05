@@ -1,0 +1,56 @@
+def return_to_go(rows, gamma):
+    # A row is (state, action, reward, next state, terminated, truncated).
+    returns = np.zeros(len(rows))
+    future = 0.0
+    for i in range(len(rows) - 1, -1, -1):
+        future = rows[i][2] + gamma * future
+        returns[i] = future
+    return returns
+
+
+def mc_predict(rows, values, counts, gamma, method):
+    """Learns from actual complete episode only; no model probabilities."""
+    if not rows[-1][4]:
+        return []
+    seen, updates = set(), []  # remember states already used this episode
+    for row, observed in zip(rows, return_to_go(rows, gamma)):
+        state = row[0]
+        if method == "first" and state in seen:
+            continue
+        seen.add(state)
+        old = values[state]
+        counts[state] += 1
+        values[state] += (observed - old) / counts[state]
+        updates.append((state, float(observed), float(old), float(values[state])))
+    return updates
+
+
+def td_predict(row, values, counts, gamma, alpha):
+    """Called for each observed transition, before requesting the next one."""
+    state, _, reward, nxt, term, _ = row
+    old = values[state]
+    next_value = 0.0 if term else values[nxt]
+    target = reward + gamma * next_value
+    error = target - old
+    values[state] += alpha * error
+    counts[state] += 1
+    return (state, float(old), float(next_value), float(target), float(error), float(values[state]))
+
+
+def fit_prediction(method, start, p, seed, episodes, limit, gamma, alpha):
+    """Fixed behavior policy; learner updates cannot affect sampled choices."""
+    values = np.zeros(3)
+    counts = np.zeros(3, dtype=int)
+    decisions = completed = cutoffs = 0
+    for episode in range(episodes):
+        rows = []
+        for row in experience(start, p, seed + episode, limit, fixed_harvest_serve):
+            rows.append(row)
+            if method == "td":
+                td_predict(row, values, counts, gamma, alpha)
+        if method != "td":
+            mc_predict(rows, values, counts, gamma, method)
+        decisions += len(rows)
+        completed += int(rows[-1][4])
+        cutoffs += int(rows[-1][5])
+    return values, counts, completed, cutoffs, decisions

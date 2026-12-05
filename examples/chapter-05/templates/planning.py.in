@@ -1,0 +1,27 @@
+def expected_backup(state, action, values, p, gamma):
+    return sum(prob * (reward + gamma * values[nxt])
+               for nxt, reward, prob in model_row(state, action, p))
+
+
+def candidates(values, p, gamma):
+    # Only levels 1 and 2 have actions; terminal has no Q row.
+    return np.array([[expected_backup(s, a, values, p, gamma)
+                      for a in (HARVEST, SERVE)] for s in (1, 2)])
+
+
+def evaluate_policy(policy, p, gamma):
+    """Solve (I - gamma * T_pi) @ V = r_pi for levels 1 and 2."""
+    # T_pi is the fixed policy transition matrix, not scalar harvest P.
+    # Terminal level 0 has V=0, so it contributes no continuation column.
+    matrix = np.eye(2)
+    rewards = np.zeros(2)
+    for s, action in enumerate(policy, 1):
+        for nxt, reward, prob in model_row(s, action, p):
+            rewards[s - 1] += prob * reward
+            if nxt != 0:
+                matrix[s - 1, nxt - 1] -= gamma * prob
+    return np.r_[0.0, np.linalg.solve(matrix, rewards)]
+
+
+def policy_name(policy):
+    return [NAMES[int(a)] for a in policy]

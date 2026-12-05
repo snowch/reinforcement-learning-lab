@@ -143,7 +143,7 @@ async function expand(p,id){
  if(!await details.evaluate(el=>el.open))await details.locator(':scope > summary').click();
 }
 async function lesson(p,id){
- await p.goto('lessons/'+id+'/');await expect(button(p,'Reset')).toBeEnabled();
+ await p.goto('inspectors/'+id+'/');await expect(button(p,'Reset')).toBeEnabled();
 }
 async function mainSettings(p,{seed=9,start=1,probability=.5,horizon=8,policy='manual'}={}){
  await p.getByLabel('Seed',{exact:true}).fill(String(seed));

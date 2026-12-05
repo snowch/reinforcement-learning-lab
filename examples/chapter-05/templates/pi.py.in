@@ -1,0 +1,35 @@
+P, GAMMA = 0.5, 0.5
+INITIAL_POLICY = [HARVEST, SERVE]
+TOLERANCE, MAX_ITERATIONS = 1e-8, 20
+
+
+def improve(values, p, gamma):
+    q = candidates(values, p, gamma)
+    return IMPROVE_EXPRESSION
+
+# RUN_EXPERIMENT
+settings(P, GAMMA, 1)
+assert 1 <= MAX_ITERATIONS <= 20 and 0 < TOLERANCE <= 1e-8
+assert len(INITIAL_POLICY) == 2 and all(a in (HARVEST, SERVE) for a in INITIAL_POLICY)
+fixture = evaluate_policy([HARVEST, SERVE], .5, .5)
+print("Hand policy values", np.round(fixture, 6).tolist())
+assert np.allclose(fixture, [0, 4/7, 16/7])
+assert np.array_equal(improve(fixture, .5, .5), [SERVE, SERVE]), "Choose the largest backup after evaluating."
+
+policy = np.array(INITIAL_POLICY)
+for iteration in range(1, MAX_ITERATIONS + 1):
+    values = evaluate_policy(policy, P, GAMMA)
+    q = candidates(values, P, GAMMA)
+    proposed = improve(values, P, GAMMA)
+    selected = q[np.arange(2), policy]
+    evaluation_residual = np.max(np.abs(values[1:] - selected))
+    optimality_residual = np.max(np.abs(values[1:] - q.max(axis=1)))
+    stable = np.array_equal(policy, proposed)
+    print(f"Iteration {iteration}: evaluated {policy_name(policy)} values={np.round(values, 6).tolist()}")
+    print("  Q rows", np.round(q, 6).tolist(), "improved", policy_name(proposed))
+    print(f"  evaluation residual={evaluation_residual:.9g}; optimality residual={optimality_residual:.9g}")
+    if stable and evaluation_residual <= TOLERANCE and optimality_residual <= TOLERANCE:
+        break
+    policy = proposed
+converged = stable and evaluation_residual <= TOLERANCE and optimality_residual <= TOLERANCE
+print("Converged:", bool(converged))
