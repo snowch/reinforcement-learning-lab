@@ -17,3 +17,7 @@
 
 ## Delivery and review
 Independent reviewer checks the actual exact PR head, native-to-WASM fixture, editable trace change, evidence interpretation, and real browser at narrow and desktop sizes. Record findings, resolutions and checks in the linked issue/PR; rerun after substantive edits. Merge only when all required checks pass and no blocking findings remain. Verify Pages before adding a directory entry to the owner's labs site. Chapter increments are intentionally small.
+
+## Earlier lesson retrofit (issue #28)
+
+Retain the original small interactive C/WASM experiments in Chapters 0–2 and 8 where directly choosing actions or inspecting state makes a concept concrete. Implementation-oriented bandit, contextual, planning and sampled-value lessons instead use complete editable Python/NumPy programs in the established lazy WASM runner. The learner reads and edits the actual algorithm, runs it, inspects real stdout/errors and exports the exact source/result. Native inspectors remain available separately as explicitly labeled reference experiments with their existing preset and draft identity; they are not the Python implementation, and their PRNG traces are not assumed interchangeable. The personal study tool remains a real optional local record workflow. No fabricated results, compulsory dashboard duplication, or unnecessary heavier runtime for introductory algorithms.
