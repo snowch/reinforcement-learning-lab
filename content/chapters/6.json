@@ -20,9 +20,9 @@
       ],
       "prediction": "Prepare one first-visit MC episode with base seed 9. If level 1 is visited twice before natural depletion, will First-visit and Every-visit count the same number of returns for that state? When can MC know the complete return-to-go?",
       "instructions": [
-        "Set main Starting energy 1 and Harvest probability 0.5. Open Learning from experience (use these learning controls, not the ordinary Run/Step buttons). Select Algorithm Monte Carlo first visit, Training seed 9, Episodes 1, Decisions per episode 100 and Learning discount (gamma) 0.5. Select Reset learning, then Prepare learning.",
+        "Set main Starting energy 1 and Harvest probability 0.5. Open Learning from experience (use these learning controls, not the ordinary Run/Step buttons). Select Learning algorithm Monte Carlo first visit, Training seed 9, Episodes 1, Decisions per episode 100 and Learning discount (gamma) 0.5. Select Reset learning, then Prepare learning.",
         "Select Learning step to advance one transition. Inspect Episode trajectory and Learning updates. Before natural completion, check that MC has not yet incorporated complete episode returns. Step until the episode reaches depletion. Read the completed return-to-go values and visit eligibility.",
-        "The first episode revisits level 1. Compare the updated counts and estimates in Values and policy. Switch Algorithm to Monte Carlo every visit, keep settings, Reset learning, Prepare learning and Run learning. Compare the same actual rewards and the new counts and means."
+        "The first episode revisits level 1. Compare the updated counts and estimates in Values and policy. Switch Learning algorithm to Monte Carlo every visit, keep settings, Reset learning, Prepare learning and Run learning. Compare the same actual rewards and the new counts and means."
       ],
       "interpretation": [
         "For base seed 9 the first episode is Harvest succeeds (0), Serve (2), Harvest fails (0), ending naturally. Its return-to-go values are [1,2,0] at gamma 0.5. Level 1 appears on the first and third decisions. First-visit uses only return 1 for level 1; Every-visit uses both 1 and 0, giving mean 0.5. Both use return 2 at level 2.",
@@ -74,7 +74,7 @@
       ],
       "prediction": "Will a state/action pair that the behavior policy never chooses have an observed return estimate? If a frozen policy starts serving from level 1 and immediately terminates, what can an evaluation from only level 1 tell you about its action choice at level 2?",
       "instructions": [
-        "Set main Starting energy 1 and Harvest probability 0.5. Open Learning from experience. Choose Algorithm Monte Carlo control, Training seed 9, Episodes 40, Decisions per episode 100, Learning discount (gamma) 0.5 and Learning epsilon 0.2. Reset learning and Prepare learning.",
+        "Set main Starting energy 1 and Harvest probability 0.5. Open Learning from experience. Choose Learning algorithm Monte Carlo control, Training seed 9, Episodes 40, Decisions per episode 100, Learning discount (gamma) 0.5 and Learning epsilon 0.2. Reset learning and Prepare learning.",
         "Use Learning step until the first natural episode completes. Inspect Episode trajectory, Learning updates and Values and policy. Which chosen state/action pairs have new return observations, and which remain unseen?",
         "Select Run learning to finish the remaining episodes. Inspect the fitted action-value table and extracted greedy policy, including any unvisited pairs.",
         "Open Frozen control evaluation. Select Learned MC control in Policy to evaluate. Set Training seed 9, Training episodes 40, Training decisions per episode 100, Training epsilon 0.2 and Control discount (gamma) 0.5. Set Holdout base seed 73, Holdout episodes 4, Holdout decisions per episode 100 and Holdout starting energy 1. Main Starting energy remains 1 for training. Select Run control evaluation and inspect the actual training snapshot, policy map, holdout total rewards and discounted returns.",
@@ -132,8 +132,8 @@
       ],
       "prediction": "If the first episode begins with all values zero, Harvest earns 0 and moves from level 1 to 2, what update can TD make immediately? After a later Serve reward updates the level-2 estimate, how could a subsequent Harvest from level 1 change its value even though its immediate reward is still 0?",
       "instructions": [
-        "Set main Starting energy 1 and Harvest probability 0.5. Open Learning from experience; choose Algorithm TD(0), Training seed 9, Episodes 2, Decisions per episode 100, Learning discount (gamma) 0.5 and Learning rate (alpha) 0.5. Select Reset learning and Prepare learning.",
-        "Select Learning step for the first Harvest transition. In Learning updates inspect the old value, Reward, next-state estimate, target, TD error and new value. Select Learning step for the Serve transition and inspect the level-2 update; then Learning step for the failed Harvest that naturally terminates the first episode.",
+        "Set main Starting energy 1 and Harvest probability 0.5. Open Learning from experience; choose Learning algorithm TD(0), Training seed 9, Episodes 2, Decisions per episode 100, Learning discount (gamma) 0.5 and Learning rate (alpha) 0.5. Select Reset learning and Prepare learning.",
+        "Select Learning step for the first Harvest transition. Read Reward in Latest sampled transition; in Learning updates inspect the old value, next-state estimate, target, TD error and new value. Select Learning step for the Serve transition and inspect the level-2 update; then Learning step for the failed Harvest that naturally terminates the first episode.",
         "Select Learning step for the first transition of episode two. Compare the next-state value with what was learned during the previous episode. Work out the new level-1 value using the actual target and alpha."
       ],
       "interpretation": [
@@ -187,9 +187,10 @@
       ],
       "prediction": "Predict whether First-visit and Every-visit must produce the same state-1 value if a state can recur within an episode. Will Every-visit always have a smaller MAE just because it uses more return samples?",
       "instructions": [
-        "Set main Starting energy 1 and Harvest probability 0.5. Open Learning from experience and set Episodes 4, Decisions per episode 100, Learning discount (gamma) 0.5 and Learning rate (alpha) 0.5. Open Compare prediction seeds. Enter 9,16,42 in Seed list. Select Run prediction comparison to compare the three prediction methods on the same episode budgets and seed bases.",
-        "Inspect raw rows for each method and seed: state estimates, update counts, actual episodes/decisions and MAE. Read the stated Teaching oracle values. Compare the errors for base seed 9 and 42; do methods always appear in the same error order?",
-        "Compare mean and observed range of errors across the three seed bases. Keep or export raw rows and settings. A method's lowest observed error is not a complete comparison."
+        "Set main Starting energy 1 and Harvest probability 0.5. Open Learning from experience. Select Learning algorithm Monte Carlo first visit, Episodes 4, Decisions per episode 100 and Learning discount (gamma) 0.5. Select Reset learning and Prepare learning (no transition yet), and open Teaching oracle to inspect the exact fixed-policy target.",
+        "Open Compare prediction seeds and enter 9,16,42 in Seed list. Select Run prediction comparison for Monte Carlo first visit. Inspect the raw state estimates, update counts, episode/decision counts and MAE. Record or export this batch.",
+        "Change Learning algorithm to Monte Carlo every visit, keep the same seed list, episode settings and model, and Run prediction comparison. Then select TD(0), set the now-visible Learning rate (alpha) to 0.5, and Run prediction comparison again. Keep each raw batch before comparing methods.",
+        "Compare the errors for base seeds 9 and 42 and the mean and observed range of errors across the three seed bases. Do methods always appear in the same error order? The lowest error from one run is not a complete comparison."
       ],
       "interpretation": [
         "With four episodes and base seed 9, level 1 recurs in some episodes: First-visit estimate 0.75 uses four returns, Every-visit estimate 3/7 uses seven. At base seed 42, Every-visit MAE is about 0.329 compared with First-visit about 0.304 despite more eligible visits. Repeated visits within one episode are related, so counting more updates is not proof of better accuracy.",
@@ -197,10 +198,10 @@
         "The oracle is available because this is a known synthetic teaching model. Real prediction problems may not have exact values for comparison. If the model is actually known and small, planning may be more direct than learning values by sampling."
       ],
       "change": [
-        "Keep Seed list 9,16,42 and model/settings, increase Episodes from 4 to 40, and select Run prediction comparison again. Compare raw estimates, counts and error ranges with the small-budget results.",
+        "Keep Seed list 9,16,42 and model/settings, increase Episodes from 4 to 40, and repeat Run prediction comparison for each of the three Learning algorithms as above (TD learning rate 0.5). Compare raw estimates, counts and error ranges with the small-budget results.",
         "Try a smaller Decisions per episode limit separately if you want to see incomplete episodes. MC excludes those incomplete episodes because their future tails are unknown, which can bias observed samples; TD may update from their valid transitions. Do not silently compare different eligible data as if identical."
       ],
-      "exercise": "Choose another set of two to ten distinct base seeds before viewing results, and reproduce an equal-budget comparison. Record per-state estimates, supporting counts, MAE, attempted/completed/truncated episodes and the model assumptions. Explain whether your evidence supports a claim that either method is more accurate for these settings, and identify what additional comparison would be needed before a stronger claim.",
+      "exercise": "Choose another set of two to ten distinct base seeds before viewing results, and reproduce an equal-budget comparison by selecting each Learning algorithm in turn. Record per-state estimates, supporting counts, MAE, attempted/completed/truncated episodes and the model assumptions. Explain whether your evidence supports a claim that either method is more accurate for these settings, and identify what additional comparison would be needed before a stronger claim.",
       "feedback": "A good report compares equal episode budgets and fixed model/policy, preserves raw seed-dependent errors and counts, and notes unsupported initial estimates or discarded trajectories. More observations can improve estimates but need not make every sample closer. A stronger claim would require more seeds, budgets, parameter settings or other tasks, with conditions stated before interpreting the results. The teaching oracle does not imply known exact values for a real system.",
       "takeaway": "Experience-based value learning uses actual sampled transitions without the known model. Next, use one-step updates of action values to learn policies with SARSA and Q-learning.",
       "preset": {
