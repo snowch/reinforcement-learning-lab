@@ -113,7 +113,11 @@ async function routeSettings(p,{seed=9,horizon=3,probability=.75,mode='manual'}=
  await field(p,'cross-probability').selectOption(String(probability));
  await p.getByRole('combobox',{name:'Mode',exact:true}).selectOption(mode);
  await button(p,'Reset').click();await button(p,'Prepare experiment').click();
+ // A fresh prepared model restores a permissible manual selection but does
+ // not execute any step; preserve the original enabled-control assertion.
  await expect(button(p,'Step')).toBeEnabled();
+ if(mode==='manual')await expect(p.getByRole('combobox',{name:'Action',exact:true})).toHaveValue('0');
+ await expect(p.locator('#timeline tbody tr')).toHaveCount(0);
 }
 async function exportRun(p){
  const heading=p.getByText('Tools — save, import or restore',{exact:true});

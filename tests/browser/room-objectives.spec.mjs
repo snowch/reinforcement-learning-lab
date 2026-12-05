@@ -135,11 +135,18 @@ test('soft penalty leaves violating action legal; hard guard masks it without ma
  const a=page.getByRole('combobox',{name:'Action',exact:true});
  for(let i=0;i<2;i++){await a.selectOption('0');await button(page,'Step').click();await expect(field(page,'run-status')).toContainText(i===0?/Ready/:/Selected action unavailable/);}
  await expect(a.locator('option[value="0"]')).toBeDisabled();await expect(a.locator('option[value="1"]')).toBeEnabled();
+ // Do not silently substitute Wait for the just-selected Dry after the live
+ // guard changes the mask. No automatic transition or action selection.
+ await expect(a).toHaveValue('');
+ await expect(button(page,'Step')).toBeDisabled();await expect(button(page,'Run')).toBeDisabled();
  await expect(page.locator('#timeline tbody tr')).toHaveCount(2);
  await a.selectOption('1');await button(page,'Step').click();await expect(field(page,'run-status')).toContainText(/Ready/);
  const observed=await mainArchive(page);expect(observed.transitions.map(t=>t.action)).toEqual([0,0,1]);
  await configure(page,{energy:0,mode:'manual'});
  await expect(a.locator('option[value="0"]')).toBeDisabled();await expect(a.locator('option[value="1"]')).toBeEnabled();
+ // Fresh preparation may show the legal default but must not execute it.
+ await expect(a).toHaveValue('1');
+ await expect(page.locator('#timeline tbody tr')).toHaveCount(0);
  await testInfo.attach('constraint-runs.json',{body:JSON.stringify({soft,hard,observed},null,2),contentType:'application/json'});
 });
 
