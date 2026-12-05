@@ -129,6 +129,9 @@ test('homepage lesson link and direct playground execute genuine deterministic W
   await expect(firstLesson).toBeVisible();
   await firstLesson.click();
   await expect(page).toHaveURL(/\/lessons\//);
+  // The primary lesson is now executable Python; open its original native reference.
+  await page.getByRole('link', { name: 'Open the native visual inspector', exact: true }).click();
+  await expect(page).toHaveURL(/\/inspectors\/choose-observe-repeat\/$/);
   await expect(page.getByLabel('Seed', { exact: true })).toBeVisible();
   await configure(page);
   const start = performance.now();
@@ -320,8 +323,8 @@ test('draft reload never starts a run; imported config is previewed and requires
   await expect(rows(page)).toHaveCount(0);
 });
 
-test('follow both published chapter-0 lessons from their unmodified starting presets', async ({ page }) => {
-  await page.goto('lessons/choose-observe-repeat/');
+test('follow both chapter-0 native inspectors from their unmodified starting presets', async ({ page }) => {
+  await page.goto('inspectors/choose-observe-repeat/');
   await expect(page.getByLabel('Seed', { exact: true })).toHaveValue('1');
   await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toHaveValue('manual');
   await expect(page.getByLabel('Decisions', { exact: true })).toHaveValue('8');
@@ -350,7 +353,7 @@ test('follow both published chapter-0 lessons from their unmodified starting pre
   await assertTimeline(page, studyFixture(8, [0, 1, 1, 1, 1, 1, 1, 1]));
 
   // The second lesson's fixed baseline should start ready without user edits.
-  await page.goto('lessons/rules-predictions-learners/');
+  await page.goto('inspectors/rules-predictions-learners/');
   await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toHaveValue('fixed');
   await completeRun(page);
   await assertTimeline(page, studyFixture(1, allRecall));

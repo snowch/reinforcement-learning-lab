@@ -11,3 +11,15 @@
 #python-output{white-space:pre-wrap;overflow:auto;overflow-wrap:anywhere;min-height:4rem;max-height:26rem;margin:.7rem 0;padding:.7rem;background:var(--bg,#f7f8f3);color:var(--ink,#183035);border:1px solid var(--line,#c8d0cd);border-radius:.4rem;font:.9rem/1.6 ui-monospace,SFMono-Regular,Consolas,monospace}
 .python-source-tools{margin-top:1rem}
 @media(max-width:32rem){.python-draft-controls>div{min-width:0;flex-basis:100%}#python-source{max-height:58vh;font-size:16px}}
+.opening-reading h1{margin-bottom:.35em}
+.opening-reading .lede,.opening-links{margin:.55rem 0}
+.opening-prediction{padding:.65rem;margin:.6rem 0;line-height:1.45}
+.python-runner-compact{margin-top:.8rem}
+.python-runner-compact .python-note{margin:.35rem 0;line-height:1.4}
+.python-runner-compact .python-actions{margin:.55rem 0}
+@media(max-width:32rem){
+ .python-runner-compact .python-draft-controls>div{flex:1 1 8rem;min-width:0}
+ .python-runner-compact .python-draft-controls button{padding:.45rem .65rem}
+}
+.python-runner-compact h2{font-size:1.3rem;margin:.1em 0 .35em}
+.python-runner-compact .python-draft-controls{margin-top:.4rem}

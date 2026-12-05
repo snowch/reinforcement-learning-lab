@@ -13,7 +13,7 @@
       "intro": [
         "Context is information about the current opportunity available before acting: a New or Practised topic, for example. A contextual bandit can use this information to select an action, then observes only the chosen action’s feedback. Our invented study model has Recall/Explain probabilities [.25,.75] in New and [.75,.25] in Practised topics.",
         "The NumPy simulation creates independent seeded context, environment and policy streams. Context is drawn before the policy function receives it, and before reward is sampled. The two by two count matrix uses rows New/Practised and columns Recall/Explain; sums holds the number of successful checks in each cell. Only count[c,a] and sums[c,a] belonging to the chosen pair change.",
-        "No action changes the next context or next feedback probabilities. Unlike the battery task, there is no carried resource or state transition controlled by the action; repeated independent opportunities can use this simpler bandit formulation."
+        "No action changes the next context or next feedback probabilities. Unlike MountainCar, in which a movement changes the car’s future position and velocity, there is no intervening state transition controlled by this study choice; repeated independent opportunities can use this simpler bandit formulation."
       ],
       "workedExample": [
         "A New/Explain chosen reward1 updates that cell from n0 to n1 and mean1. Practised/Explain stays unknown. The context index is0 for New and1 for Practised."

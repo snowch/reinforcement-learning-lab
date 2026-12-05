@@ -4,82 +4,80 @@
   "lessons": [
     {
       "id": "choose-observe-repeat",
-      "title": "Choose, observe, repeat",
-      "summary": "Make a study decision, inspect the recorded feedback and repeat the same experiment.",
+      "title": "Run FrozenLake",
+      "summary": "Run real Gymnasium FrozenLake in Python. Change ACTIONS and inspect actual feedback.",
       "prerequisites": [],
       "objective": "Identify the information available before a decision, the action chosen and the feedback that arrived afterwards, using a recorded interaction.",
       "intro": [
-        "Imagine you have a few chances to practise a topic. You could attempt Recall (answer from memory), or Reread (read the explanation again). Which would you choose first? Here you will make the choices, but a small computer model will supply the feedback.",
-        "This model invents each opportunity: Recall has a 75% chance of simulated success (about three successes in four attempts on average), and Reread has a 25% chance (about one in four). These are invented teaching assumptions, not facts about which activity helps real people learn. The information available before choosing, such as the number of activities already tried, is called an observation. Each choice is an action. The model reports numerical feedback called a reward: 1 for simulated success, or 0 for no simulated success.",
-        "A seed is a starting number used by a repeatable computer procedure to generate apparently random numbers. You can use the seed to investigate what can and cannot be reproduced."
+        "We start with a genuine reinforcement-learning benchmark from Gymnasium, an established Python environment library. FrozenLake-v1 is a tiny navigation problem. It is a model with invented game rules, not a measurement of real ice or a physical robot. The 4×4 map is numbered from 0 to 15 in row order: row 1 is S F F F, row 2 F H F H, row 3 F F F H, row 4 H F F G. S=start, F=frozen square, H=hole, G=goal. The non-slippery setting means requested moves are deterministic.",
+        "You have the whole actual program in Python source. import loads Gymnasium, env.reset gives the initial observation (the square you can see), and env.step(action) executes a choice. An action is the chosen move. A reward is the feedback number that arrives after it: this benchmark gives 1 on reaching Goal and 0 otherwise. It also returns the next observation and whether the episode ended naturally (terminal) or at a cutoff (a configured maximum number of decisions, not elapsed time). The for loop executes the listed actions, stops if either flag is true, and prints each transition. You do not need to install anything. A natural end can be Goal or a hole; both flags may be true if a natural end coincides with the decision limit. A list ending early does not itself set either flag.",
+        "A seed is a starting number for a repeatable random-number generator. This particular non-slippery map is deterministic, so its movement does not need randomness; stochastic settings later use seeds meaningfully. The trace is the actual printed record, not a picture of imagined outcomes."
       ],
       "workedExample": [
-        "Consider an illustrative log, not an executed result: you choose Reread and see a reward of 0. The choice is known before the reward. You cannot infer what would have happened had you chosen Recall instead. A trace is the actual record of choices and feedback in order."
+        "Illustrative transition from square 0 if you choose Down (1): the move leads to square 4, reward 0. The current observation and chosen action are known before feedback; the resulting observation and reward arrive afterwards."
       ],
-      "prediction": "If you repeat the same two actions after resetting the experiment but keep the seed unchanged, will the feedback sequence match the first one? Write down why you think it will or will not.",
+      "prediction": "Will the six Starter moves reach goal 15? Run to check, then try ACTIONS = [1, 2].",
       "instructions": [
-        "On a fresh visit the experiment is set to Manual mode, Seed 1 and eight available Decisions. If you have saved a previous draft, open Tools — save, import or restore. Export any available results you wish to keep with Export run, then select Restore preset to start from the original settings. Select Recall in Action, then press Step once.",
-        "Find the new row in the Decision timeline. Read Decision, Action and Reward. Open Inspect the last transition and compare Previous decisions with Decisions after. Which number was known before choosing Recall?",
-        "Select Reread in Action and press Step again. Note both rewards in order. Total reward in the second trace row is their sum.",
-        "Press Reset. Keep Seed 1 and Manual mode. Select Recall and press Step, then select Reread and press Step. Compare the two new Reward entries with your notes."
+        "You do not need to memorize Python. Select Run code with the supplied list and wait for the local Gymnasium runtime. In Program output find Start observation, then the first row: Observation, Action, Reward, Next. Find the last row and its Terminal flag.",
+        "Run code again without editing. A new execution resets the environment with the same settings, so this deterministic path gives the same trace. No learning takes place yet.",
+        "At the top change ACTIONS to [1, 2] and run. Inspect the last row: did the two-action route arrive at 15? The source calls the actual library; the output is generated from this edited list."
       ],
       "interpretation": [
-        "A decision is recorded only after you have made it. For each row you know the action taken and the feedback that followed; the alternative action's reward was not observed. The sum of the observed rewards describes the simulated choices so far, not a measure of your own learning.",
-        "The same seed and same actions reproduce the model's feedback. That is helpful when checking that an experiment can be repeated. Repeating one seed does not give new independent evidence about the better choice."
+        "The prepared sequence goes 0→4→8→9→13→14→15; the first five rewards are 0 and the last is 1. The changed two-action sequence goes 0→4→5, a hole, with reward 0 and natural terminal=True. A reward of0 is not by itself a guarantee of success or failure: read the ending observation and terminal flag.",
+        "You chose a list of moves, not a learning algorithm. We cannot directly observe the result of an action we did not take in the current transition. A known benchmark can run another specified choice as a new experiment."
       ],
       "change": [
-        "Change only Seed from 1 to 8. Press Reset, then repeat the same two Step actions (Recall, then Reread). Compare the new reward sequence with your notes. With this seed the sequence changes, although different seeds do not guarantee different rewards.",
-        "To collect the remaining decisions for that seed, leave Action set to Reread and press Run. This repeats the selected action until the configured Decisions limit is reached. Open Inspect the last transition and look at Truncated. It means the experiment's imposed limit stopped further decisions."
+        "Change the list to [0, 1, 1, 2, 1, 2, 2]. The first Left move at the boundary stays at 0. Run again: compare the extra step and eventual arrival with the original sequence. To restore the original starter, change the list back, or open Source and run details and select Restore draft."
       ],
-      "exercise": "Imagine a different simulation of choosing a language-practice activity. Before each decision you see how many activities have been tried. You try a vocabulary quiz and receive feedback of 1. In your notes, name the observation, action and reward. What can you say about the reward of the activity you did not try? Did the computer learn a decision rule from your choices in Manual mode?",
-      "feedback": "Observation: the number of earlier activities, known before the decision. Action: taking the vocabulary quiz. Reward: 1, received afterwards. The reward of the alternative activity was not observed and cannot be read from this result. In Manual mode you make the decisions; merely collecting feedback is not the same as a computer adapting its own way of choosing.",
-      "takeaway": "A trace records actual computations in a particular model. Replaying it is a check on reproducibility, not proof of real-world effectiveness. Next, compare ways to choose an action and see what it means for a program to learn.",
-      "preset": {
-        "seed": 1,
-        "horizon": 8,
-        "mode": "manual",
-        "source": "steps % 2"
+      "exercise": "Select Own exercise in Source draft, change ACTIONS to [1, 2] and Run code. Name the observation, action and reward on its second row. What was known before the choice? Does the program learn from the result? Transfer: name a possible observation, choice and outcome for your own benign everyday decision.",
+      "feedback": "The second row has observation 4, action 2 (Right), reward 0, next5 (hole), terminal=True. The starting observation and chosen move were known before feedback. The program executes your list only; it does not change a decision rule from experience. Reveal reference to compare a separate edited example. Return to Own exercise if saving your own source. For an everyday example, before a vocabulary quiz you know your chosen topic; the quiz is the action, and the actual check score is feedback.",
+      "takeaway": "A step is a real executed interaction: see an observation, choose an action, receive a reward and next observation. Next, let the code choose for you.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-00/choose-observe-repeat/starter.py",
+        "exercise": "examples/chapter-00/choose-observe-repeat/exercise.py",
+        "reference": "examples/chapter-00/choose-observe-repeat/reference.py"
       }
     },
     {
       "id": "rules-predictions-learners",
       "title": "Rules, predictions and learners",
-      "summary": "Compare a fixed decision rule with one that learns from observed study feedback.",
+      "summary": "Compare a fixed route choice with a program that adapts using actual Gymnasium episode returns.",
       "prerequisites": [
         "choose-observe-repeat"
       ],
       "objective": "Distinguish a policy that follows a fixed rule, an outcome prediction and a policy that adapts using experience, even when a short run favours the fixed rule.",
       "intro": [
-        "You chose every action in the first lesson. What if a program chose for you? A policy is a way of selecting actions. An always-Recall policy follows a fixed rule. A predictor might instead estimate the chance of success for each activity. Predictors can learn from data too, but an estimate is not a decision: a policy still has to choose.",
-        "A learner changes its estimates or preferences from feedback. This model's simple Learner mode tries Recall and then Reread so it has tried both. It then chooses the action with the larger observed mean reward; ties favour Recall. A mean is the sum of the rewards for an action divided by the number of times it has been chosen.",
-        "The model's actual success chances are still 75% and 25%. The learner does not see those values. It uses chosen actions and their feedback. We provide the model values here so you can understand what the experiment assumes, not because the learner is given the answer."
+        "A policy is a way of selecting actions. In the first lesson you supplied the move list. Here the decision is which of two entire route lists to try on the same standard FrozenLake map. Route A is the six-move successful path; Route B takes Down then Right. Choosing an entire route is a separate higher-level decision from individual environment steps. ROUTES is a list containing two smaller lists; each attempt executes one route from reset until its end. Index 0 means route A and index 1 means route B. If an edited route list ends before the environment stops, its feedback is only the recorded prefix return.",
+        "Fixed always selects A. Learner first tries A then B to get feedback. After that choose returns the index of whichever route has the higher observed mean return (ties favor A). The mean is the sum of past rewards divided by the count of samples. A prediction estimates expected feedback; a policy uses estimates or rules to choose. The learner updates its experience after every executed attempt. None means no samples yet; count[route] += 1 adds one to that selected count and totals[route] += feedback adds the observed return.",
+        "Neither rule receives the environment transition table in the code. Each trial calls actual env.reset and env.step. The known deterministic map and route A make Fixed a strong simple baseline. This is a tiny route-choice learner, not a general algorithm that discovers new move-by-move strategies."
       ],
       "workedExample": [
-        "Suppose an illustrative record of three Recall choices contains rewards 1, 0, 1. Its mean reward is (1 + 0 + 1) divided by 3, or two thirds. That estimate can change after another observation. It is not necessarily the same as the probability defined by the model."
+        "Illustrative route A returns [1,0,1] give mean 2/3; route B returns [1,1] give mean 1. A mean is an estimate from observed feedback. The rule choosing the larger mean selects B in this example."
       ],
-      "prediction": "Imagine that both actions have already been tried. Recall has a mean reward of 0 and Reread has a mean of 1. Predict which action Fixed and Learner would each choose next. Would one higher total in the real experiment prove that the corresponding policy is always better?",
+      "prediction": "After trying each route once, suppose the actual observed means are A=1, B=0. Predict which route the learner will choose on its third attempt. Will a learner that has to try B necessarily beat a fixed rule that already knows A?",
       "instructions": [
-        "Use Seed 1 and eight Decisions. Select Fixed in Mode, press Reset and then Run. Fixed always selects Recall. Open Inspect counts and mean feedback and read Times chosen for both actions. Note the final Total reward.",
-        "Select Learner in Mode, keep Seed and Decisions unchanged, and press Reset. Press Step twice. In the Decision timeline, inspect Action and Reward. Open Inspect counts and mean feedback if it is closed, then read Mean reward for each action. Each mean now uses one observation.",
-        "Before pressing Step a third time, predict which action the learner will choose from the two current means. If they are equal, it favours Recall. Press Step to check. Press Run to finish the remaining decisions and compare Total reward with the fixed rule."
+        "Run Starter. Read Fixed’s eight actual attempts and Counts/total reward. Then read Learner’s first two printed attempts. Each attempt calls the real FrozenLake environment and sums its rewards.",
+        "Inspect Learner attempt3: before means, chosen route and feedback. Compare later choices, counts and total reward with Fixed.",
+        "Find choose near the top of Python source. The last return implements action selection. The assertion at the bottom checks that this same function would choose B if its observed mean were larger."
       ],
       "interpretation": [
-        "The fixed policy selects Recall even if it receives a 0. If the current means are 0 for Recall and 1 for Reread, a learner that has tried both selects Reread. It accumulates feedback, updates the mean of the action just chosen and uses the available means for its next decision. An action with an early unlucky reward might be ignored for the rest of the session.",
-        "A simple rule is a useful comparison method, called a baseline. With the same seed, both modes encounter the same sequence of generated numbers; every number that gives success for Reread also gives success for Recall. Fixed always selects Recall, so it cannot score less than Learner on this particular matched comparison. Learner does not know the model's success chances. This deliberately simplified model favours the fixed rule by construction; it does not establish that fixed rules always win. Runs with different seeds may favour either policy simply because they had different opportunities."
+        "The known safe route always gets 1 on this deterministic benchmark. Fixed totals 8 from eight A choices; Learner tries B once (reward 0), then chooses A, totals 7. Trying alternatives costs a trial here. A fixed rule can be preferable when a known reliable policy solves the task.",
+        "A prediction alone does not choose anything; choose reads both means to make a decision. The observed means are not supplied to the learner as answers. The fixture tests a different input to ensure the decision function responds to evidence."
       ],
       "change": [
-        "Keep Decisions at eight; change Seed from 1 to 20. Press Reset and Run in Learner mode. Then select Fixed, Reset and Run with that same seed. Compare the totals: are they equal, or is the fixed rule ahead? Has the gap changed from Seed 1? Explain why the learner cannot take the lead on a matched run in this model, even though the gap can change.",
-        "Optional programming experiment: select Code in Mode. Put steps % 2 in Policy expression. The variable steps is the number of completed decisions; % means the remainder after division. Before the first decision steps is 0, so the expression yields 0 (Recall); then 1 (Reread), and so on. Press Reset and Run to inspect the actions.",
-        "Edit Policy expression to 1 - (steps % 2), press Reset, then Run. The first action should now be Reread and the sequence should still alternate. This is a change to an executed action-selection rule, not a change to the reward model. The expression cannot learn by itself; it depends only on the completed decision count."
+        "Swap the two route lists in ROUTES: [[1,2], [1,1,2,1,2,2]] and run. Fixed still chooses index 0, but now it is the bad path. Check actual third choice and total reward; the learner responds to the observed means. Restore the original list before continuing."
       ],
-      "exercise": "For a new device-choice simulation, a program estimates that a slow mode finishes correctly 9 times out of 10 and selects it every time using the same estimate. Is the estimate a prediction? Is the choice policy learning from feedback? Describe how you would tell whether an alternative learning policy was worthwhile without depending on one lucky run. Use your own example to explain how a prediction, rule and learner differ.",
-      "feedback": "The 9-out-of-10 estimate is a prediction about success. Always selecting slow mode is a fixed policy if the program never changes its estimate or choice in response to experience. To compare it with a learner, give both policies the same decision budget and match the conditions when possible, then compare recorded success totals over several seeds. Equal budgets matter because a policy with more attempts could collect more total reward for that reason alone. A predictor estimates an unknown outcome; a fixed rule always applies the same decision instructions; a learner changes something about how it chooses based on experience. An adaptive policy is not automatically preferable.",
-      "takeaway": "Learning means changing estimates or preferences from experience and using them for decisions. Comparing actual outcomes with a simple baseline helps decide whether the extra machinery is justified. In the next chapter, we will examine decisions that change what you can do later.",
-      "preset": {
-        "seed": 1,
-        "horizon": 8,
-        "mode": "fixed",
-        "source": "steps % 2"
+      "exercise": "Select Own exercise and run. The incorrect choose function returns 0 after the initial visits; the actual fixture fails. Repair the return line to choose the route with the higher observed mean, then run again. Explain how an outcome prediction, fixed schedule and adaptive choice differ in a benign device example.",
+      "feedback": "Use return 1 if totals[1]/count[1] > totals[0]/count[0] else 0. The fixture passes because when A mean 0 and B mean 1 it chooses B. In the swapped route experiment Fixed totals 0, Learner totals 7. A device predictor may estimate its quality rate; a fixed rule can ignore updates, while an adaptive policy changes its choice using new observed outcomes. Compare under the same conditions across predeclared trials, and do not infer that an adaptive method always wins. Reveal reference only to compare; select Own exercise again before saving your repair.",
+      "takeaway": "Learning changes a choice based on experience. Prefer a simple fixed rule when the known problem already has a satisfactory solution.",
+      "activity": "python",
+      "python": {
+        "profile": "gymnasium",
+        "starter": "examples/chapter-00/rules-predictions-learners/starter.py",
+        "exercise": "examples/chapter-00/rules-predictions-learners/exercise.py",
+        "reference": "examples/chapter-00/rules-predictions-learners/reference.py"
       }
     }
   ]

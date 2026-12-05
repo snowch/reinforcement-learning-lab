@@ -8,6 +8,12 @@ test('conceptual visual lessons expose the actual C model and browser worker wit
     ['reward-is-a-proxy','control.c','rl_room_step'],
   ]){
     await page.goto('lessons/'+slug+'/');
+    if(slug!=='reward-is-a-proxy'){
+      // Python is now the lesson experiment; the original visual source links
+      // and workbench remain reachable through the native inspector.
+      await page.getByRole('link',{name:'Open the native visual inspector',exact:true}).click();
+      await expect(page).toHaveURL(new RegExp('/inspectors/'+slug+'/$'));
+    }
     const jump=page.getByRole('link',{name:'Jump to experiment',exact:true});
     await expect(jump).toBeVisible();
     await jump.click();

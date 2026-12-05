@@ -89,7 +89,7 @@ const modelNames = {
   'battery-v1': ['Request send','Charge'],
 };
 async function lesson(page, id) {
-  await page.goto('lessons/' + id + '/');
+  await page.goto('inspectors/' + id + '/');
   await expect(btn(page, 'Run')).toBeEnabled(); // JS initialisation, not merely HTML.
 }
 async function reset(page) { await btn(page, 'Reset').click(); await expect(timeline(page)).toHaveCount(0); }
@@ -339,7 +339,7 @@ test('workbench holds controls until delayed script initializes; actual browser 
     intercepted=true;await gate;await route.continue();
   });
   try {
-    await page.goto('lessons/one-delivery-step/',{waitUntil:'commit'});
+    await page.goto('inspectors/one-delivery-step/',{waitUntil:'commit'});
     await expect.poll(()=>intercepted).toBe(true);
     await expect(btn(page,'Run')).toBeDisabled();
     await expect(btn(page,'Step')).toBeDisabled();

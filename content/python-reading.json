@@ -1,14 +1,34 @@
 {
   "title": "Read this Python",
-  "intro": "An optional, short reading guide for the first code-first lesson. You do not need to memorize or understand every line of the environment class before trying the algorithm. Start with the editable settings and the function named in your lesson.",
+  "intro": "An optional short guide. Start with the names, list of actions and loop in the opening Python program. You can run the Starter unchanged and edit just the line named in the lesson. Read the later function and NumPy-mask sections when you encounter them.",
   "sections": [
     {
       "title": "Imports, names and numbers",
       "paragraphs": [
-        "An import makes library features available. The statement import numpy as np gives NumPy the short name np, so np.array creates a NumPy array. An assignment stores a value in a name: alpha = 0.5 names the learning rate. A # comment explains something to the reader; Python ignores the rest of that line.",
-        "The lesson's runner already loads its pinned local libraries. You do not need to install them or import the same library twice."
+        "An import makes library features available. import gymnasium as gym gives Gymnasium the short name gym; import numpy as np gives NumPy the short name np. The runner loads the lesson’s pinned libraries when you select Run code; you do not need to install them.",
+        "An assignment puts a value in a name. seed = 11 stores the number 11; changing it changes the input. A # comment explains something to the reader and is not executed. print shows its arguments in Program output."
       ],
-      "code": "import numpy as np\nalpha = 0.5  # learning rate\nq = np.array([0.25, 0.8, 9.0])"
+      "code": "import gymnasium as gym\nseed = 11  # starting number\nprint(gym.__version__, seed)",
+      "expected": "If you execute this snippet in the opening lesson, it prints the actual loaded Gymnasium version and 11."
+    },
+    {
+      "title": "Lists, indices and repeated actions",
+      "paragraphs": [
+        "Square brackets create an ordered list. actions = [0, 1, 0] stores three choices. Python starts counting indices at zero, so actions[0] is the first choice and actions[1] is the second.",
+        "A for loop repeats its indented body for each item. Write four spaces at the start of each line inside the loop. range(3) gives 0, 1, 2; the end number 3 is excluded. enumerate(actions, start=1) gives a displayed step number starting at one along with each actual action.",
+        "if tests a condition before running the indented line below it. Use == to test equality and = to assign a value. else supplies the alternative when the condition is false."
+      ],
+      "code": "actions = [0, 1, 0]\nfor action in actions:\n    if action == 0:\n        print('first option')\n    else:\n        print('second option')",
+      "expected": "Predicted output: first option, second option, first option, each on its own line. Change the list and predict the new order before running."
+    },
+    {
+      "title": "Read a Gymnasium step",
+      "paragraphs": [
+        "gym.make constructs a standard environment. env.reset(seed=...) starts a fresh episode and returns an observation and an info dictionary. Python can assign multiple returned values to several names on one line.",
+        "env.step(action) returns the next observation, numeric reward, terminated flag, truncated flag and info. These are values produced by the actual environment, not numbers to fill in yourself. If terminated or truncated is True, the episode is over; break leaves the for loop instead of taking another action."
+      ],
+      "code": "state, info = env.reset(seed=11)\nfor action in actions:\n    state, reward, terminated, truncated, info = env.step(action)\n    print(state, reward)\n    if terminated or truncated:\n        break",
+      "expected": "This fragment assumes env and actions were defined earlier. The actual results depend on the environment, seed and action list."
     },
     {
       "title": "Functions, indentation and return",
@@ -22,11 +42,11 @@
     {
       "title": "NumPy masks: choose from permitted actions",
       "paragraphs": [
-        "The three entries in values are estimates for actions with indices 0, 1 and 2. A boolean mask says which actions are permitted: True allows an entry and False excludes it. values[allowed] selects only the entries at True positions. np.max then finds the largest selected value; action 2's larger estimate is irrelevant because it is not permitted.",
+        "Later lessons store estimates in NumPy arrays, for example values = np.array([0.25, 0.8, 9.0]). The three entries are estimates for actions with indices 0, 1 and 2. A boolean mask says which actions are permitted: True allows an entry and False excludes it. values[allowed] selects only the entries at True positions. np.max finds the largest selected value; action 2's larger estimate is irrelevant because it is not permitted.",
         "np.flatnonzero(allowed) returns the original permitted indices. If an algorithm uses np.argmax on a filtered array, that result is an index into the filtered array, not necessarily the original action index. When no actions are permitted (for example after a natural terminal state), do not take the maximum of an empty array."
       ],
-      "code": "values = np.array([0.25, 0.8, 9.0])\nallowed = np.array([True, True, False])\nprint(values[allowed])\nprint(np.max(values[allowed]))",
-      "expected": "With the earlier NumPy import, the selected values are [0.25 0.8 ] and their maximum is 0.8."
+      "code": "import numpy as np\nvalues = np.array([0.25, 0.8, 9.0])\nallowed = np.array([True, True, False])\nprint(values[allowed])\nprint(np.max(values[allowed]))",
+      "expected": "The selected values are [0.25 0.8 ] and their maximum is 0.8."
     },
     {
       "title": "Print, assertions and a complete tiny program",
@@ -40,7 +60,7 @@
     {
       "title": "Try a program without losing your drafts",
       "paragraphs": [
-        "Return to the lesson. Select Starter in Source draft, read the named settings and function, then choose Run code. Wait for the local runtime to load and read Program output. The source is not executed simply because the page opened.",
+        "Return to the lesson. Select Starter in Source draft, read the named settings or action list, then choose Run code. Wait for the local runtime to load and read Program output. The source is not executed simply because the page opened.",
         "Starter and Own exercise are separate editable drafts; switching between them does not erase your saved edits. Reveal reference opens a separate read-only solution. If you want to try the complete tiny example above, use Own exercise and first open Source and run details, then Download source to keep any edits you want to preserve. Replace the selected text with the complete example and Run code.",
         "Restore draft, in Source and run details, means replace only the selected editable draft with its original lesson version after confirmation. It is not an undo command for a custom saved draft. You can paste the contents of a previously downloaded Python file to recover that custom version. Run code again to execute the restored version; earlier output is marked stale when you change the source."
       ]

@@ -25,6 +25,9 @@ jobs:
       - run: npm --prefix engine test
       - run: npm run test:data
       - run: node --test tests/python-runner-page.test.mjs
+      - run: python3 examples/chapter-00/generate.py --check
+      - run: python3 examples/chapter-01/generate.py --check
+      - run: python3 examples/chapter-02/generate.py --check
       - run: python3 examples/chapter-03/generate.py --check
       - run: python3 examples/chapter-04/generate.py --check
       - run: python3 examples/chapter-05/generate.py --check
