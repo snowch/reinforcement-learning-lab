@@ -36,7 +36,7 @@ async function openLab(page) {
 async function configure(page, { seed = 1, horizon = 8, mode = 'code', source = 'steps % 2' } = {}) {
   await page.getByLabel('Seed', { exact: true }).fill(String(seed));
   await page.getByLabel('Decisions', { exact: true }).fill(String(horizon));
-  await page.getByLabel('Mode', { exact: true }).selectOption(mode);
+  await page.getByRole('combobox', { name: 'Mode', exact: true }).selectOption(mode);
   if (mode === 'code') await sourceField(page).fill(source);
 }
 
@@ -191,7 +191,7 @@ test('edit changes executed actions and reward; reset replays exact same seed an
 test('step is keyboard-operable and inspector distinguishes transition and horizon', async ({ page }) => {
   await openLab(page);
   await configure(page, { mode: 'manual', horizon: 2 });
-  await page.getByLabel('Action', { exact: true }).selectOption('0');
+  await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption('0');
   const step = button(page, 'Step');
   await step.focus();
   await expect(step).toBeFocused();
@@ -204,7 +204,7 @@ test('step is keyboard-operable and inspector distinguishes transition and horiz
   await expect(page.locator('#inspector')).toContainText(/Previous decisions/i);
   await expect(page.locator('#inspector')).toContainText(/Truncated/i);
 
-  await page.getByLabel('Action', { exact: true }).selectOption('1');
+  await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption('1');
   await step.focus();
   await page.keyboard.press('Enter');
   await expect(status(page)).toContainText(/Complete/i);
@@ -306,10 +306,10 @@ test('draft reload never starts a run; imported config is previewed and requires
 test('follow both published chapter-0 lessons from their unmodified starting presets', async ({ page }) => {
   await page.goto('lessons/choose-observe-repeat/');
   await expect(page.getByLabel('Seed', { exact: true })).toHaveValue('1');
-  await expect(page.getByLabel('Mode', { exact: true })).toHaveValue('manual');
+  await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toHaveValue('manual');
   await expect(page.getByLabel('Decisions', { exact: true })).toHaveValue('8');
   for (const action of ['0', '1']) {
-    await page.getByLabel('Action', { exact: true }).selectOption(action);
+    await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption(action);
     await button(page, 'Step').click();
     await expect(status(page)).toContainText(/Ready for another decision/i);
   }
@@ -317,7 +317,7 @@ test('follow both published chapter-0 lessons from their unmodified starting pre
   expect(firstTwo.map(r => [r.action, r.reward])).toEqual([[0, 1], [1, 0]]);
   await button(page, 'Reset').click();
   for (const action of ['0', '1']) {
-    await page.getByLabel('Action', { exact: true }).selectOption(action);
+    await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption(action);
     await button(page, 'Step').click();
     await expect(status(page)).toContainText(/Ready for another decision/i);
   }
@@ -325,7 +325,7 @@ test('follow both published chapter-0 lessons from their unmodified starting pre
   await page.getByLabel('Seed', { exact: true }).fill('8');
   await button(page, 'Reset').click();
   for (const action of ['0', '1']) {
-    await page.getByLabel('Action', { exact: true }).selectOption(action);
+    await page.getByRole('combobox', { name: 'Action', exact: true }).selectOption(action);
     await button(page, 'Step').click();
     await expect(status(page)).toContainText(/Ready for another decision/i);
   }
@@ -334,10 +334,10 @@ test('follow both published chapter-0 lessons from their unmodified starting pre
 
   // The second lesson's fixed baseline should start ready without user edits.
   await page.goto('lessons/rules-predictions-learners/');
-  await expect(page.getByLabel('Mode', { exact: true })).toHaveValue('fixed');
+  await expect(page.getByRole('combobox', { name: 'Mode', exact: true })).toHaveValue('fixed');
   await completeRun(page);
   await assertTimeline(page, studyFixture(1, allRecall));
-  await page.getByLabel('Mode', { exact: true }).selectOption('learner');
+  await page.getByRole('combobox', { name: 'Mode', exact: true }).selectOption('learner');
   await button(page, 'Reset').click();
   for (const _ of [0, 1]) {
     await button(page, 'Step').click();
@@ -360,7 +360,7 @@ test('follow both published chapter-0 lessons from their unmodified starting pre
   await completeRun(page);
   const learner20 = await exportRun(page);
   expect(learner20.transitions.reduce((sum, r) => sum + r.reward, 0)).toBe(6);
-  await page.getByLabel('Mode', { exact: true }).selectOption('fixed');
+  await page.getByRole('combobox', { name: 'Mode', exact: true }).selectOption('fixed');
   await button(page, 'Reset').click();
   await completeRun(page);
   await assertTimeline(page, studyFixture(20, allRecall));
@@ -369,7 +369,7 @@ test('follow both published chapter-0 lessons from their unmodified starting pre
 
   // The lesson's optional implementation activity changes the actual policy.
   await page.getByLabel('Seed', { exact: true }).fill('1');
-  await page.getByLabel('Mode', { exact: true }).selectOption('code');
+  await page.getByRole('combobox', { name: 'Mode', exact: true }).selectOption('code');
   await expect(sourceField(page)).toHaveValue('steps % 2');
   await button(page, 'Reset').click();
   await completeRun(page);
