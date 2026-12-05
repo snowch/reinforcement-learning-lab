@@ -108,11 +108,14 @@ test('homepage lesson link and direct playground execute genuine deterministic W
   const remote = [];
   const wasmResponses = [];
   let startedWorkers = 0;
-  page.on('pageerror', error => faults.push(error.message));
-  page.on('console', message => {
-    if (message.type() === 'error') faults.push(message.text());
-  });
-  page.on('worker', () => { startedWorkers += 1; });
+  function observe(activePage) {
+    activePage.on('pageerror', error => faults.push(error.message));
+    activePage.on('console', message => {
+      if (message.type() === 'error') faults.push(message.text());
+    });
+    activePage.on('worker', () => { startedWorkers += 1; });
+  }
+  observe(page);
   context.on('request', request => {
     const url = new URL(request.url());
     if (/^https?:$/.test(url.protocol) && url.origin !== new URL(baseURL).origin) remote.push(url.href);
@@ -156,14 +159,21 @@ test('homepage lesson link and direct playground execute genuine deterministic W
     body: JSON.stringify({ viewport: page.viewportSize(), pacedEightDecisionRunMs: elapsedMs, wasmBytes: bytes.length }, null, 2),
     contentType: 'application/json',
   });
-  await testInfo.attach('lesson.png', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
-
-  await openLab(page);
-  await configure(page);
-  await completeRun(page);
-  await assertTimeline(page, fixture);
+  // Keep the executed lesson available for evidence, and independently
+  // navigate a second actual page directly to the standalone workspace.
+  const playground = await context.newPage();
+  observe(playground);
+  await openLab(playground);
+  await configure(playground);
+  await completeRun(playground);
+  await assertTimeline(playground, fixture);
   expect(remote, 'No external HTTP requests from core routes').toEqual([]);
   expect(faults, 'No console errors / uncaught exceptions in normal execution').toEqual([]);
+
+  // Collect evidence only after both normal-run checks. WebKit Playwright's
+  // screenshot preparation injects a temporary stylesheet to sync animations,
+  // which an intentionally strict style-src CSP can block; it is not page code.
+  await testInfo.attach('lesson.png', { body: await page.screenshot({ fullPage: true, caret: 'initial' }), contentType: 'image/png' });
 });
 
 test('edit changes executed actions and reward; reset replays exact same seed and source', async ({ page }) => {
@@ -423,5 +433,5 @@ test('layout has no whole-page horizontal overflow; core controls and data have 
   expect(layout.body).toBeLessThanOrEqual(layout.viewport);
   await expect(page.locator('#timeline').getByRole('columnheader', { name: 'Reward', exact: true })).toBeVisible();
   await expect(page.getByRole('status')).not.toHaveCount(0);
-  await testInfo.attach('playground.png', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
+  await testInfo.attach('playground.png', { body: await page.screenshot({ fullPage: true, caret: 'initial' }), contentType: 'image/png' });
 });
