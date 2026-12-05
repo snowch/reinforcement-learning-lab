@@ -5,7 +5,7 @@ import {readFile} from 'node:fs/promises';
 // PYTHON_ACTIVITY_PATH may select the review fixture until a canonical lesson
 // route is wired into the course. The base URL is the ordinary Playwright
 // runtime setting and remains same-origin.
-const route=process.env.PYTHON_ACTIVITY_PATH??'';
+const route=process.env.PYTHON_ACTIVITY_PATH??'lessons/choose-and-update-a-q-cell/';
 const field=(p,id)=>p.locator('#python-'+id);
 const button=(p,name)=>p.getByRole('button',{name,exact:true});
 async function open(p){
